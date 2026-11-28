@@ -23,8 +23,8 @@ const HelpCenter = () => {
 
     const [searchQuery, setSearchQuery] = useState("");
     const [isSearchFocused, setIsSearchFocused] = useState(false);
+    const [searchOpen, setSearchOpen] = useState(false);
     const searchInputRef = useRef<HTMLInputElement>(null);
-
     /* ────────────────────────────────────────────────────────────── */
     /*  TUTOR-ONLY CATEGORIES — rendered above the general FAQ       */
     /* ────────────────────────────────────────────────────────────── */
@@ -665,8 +665,16 @@ const HelpCenter = () => {
 
     useEffect(() => {
         const handleKeyDown = (e: KeyboardEvent) => {
-            if ((e.ctrlKey || e.metaKey) && e.key === 'k') { e.preventDefault(); searchInputRef.current?.focus(); }
-            if (e.key === 'Escape') { setSearchQuery(''); searchInputRef.current?.blur(); }
+            if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
+                e.preventDefault();
+                setSearchOpen(true);
+                setTimeout(() => searchInputRef.current?.focus(), 50);
+            }
+            if (e.key === 'Escape') {
+                setSearchQuery('');
+                searchInputRef.current?.blur();
+                setSearchOpen(false);
+            }
         };
         window.addEventListener('keydown', handleKeyDown);
         return () => window.removeEventListener('keydown', handleKeyDown);
@@ -677,12 +685,12 @@ const HelpCenter = () => {
         if (element) {
             element.scrollIntoView({ behavior: 'smooth', block: 'center' });
             const trigger = element.querySelector('button');
-            if (trigger) setTimeout(() => trigger.click(), 300);
+            if (trigger) setTimeout(() => (trigger as HTMLButtonElement).click(), 300);
         }
         setSearchQuery('');
         setIsSearchFocused(false);
+        setSearchOpen(false);
     }, []);
-
     /* ────────────────────────────────────────────────────────────── */
     /*  RENDER                                                         */
     /* ────────────────────────────────────────────────────────────── */
@@ -720,90 +728,135 @@ const HelpCenter = () => {
 
     return (
         <div className="h-[100dvh] w-full flex flex-col bg-background overflow-hidden font-sans">
-            <header className="flex-shrink-0 w-full flex items-center gap-3 px-3 sm:px-6 py-2.5 sm:py-3
+            <header className="flex-shrink-0 w-full
+                px-3 sm:px-6 py-2 sm:py-2.5
                 border-b border-gray-100 dark:border-gray-800
                 bg-background/95 backdrop-blur-md supports-[backdrop-filter]:bg-background/80
-                z-30 safe-top">
-                <button
-                    onClick={handleBack}
-                    aria-label="Go back"
-                    className="flex items-center justify-center h-10 w-10 rounded-full
-                        bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700
-                        active:scale-95 transition-all touch-manipulation"
-                >
-                    <ChevronLeft className="w-5 h-5" />
-                </button>
-                <div className="min-w-0 flex-1">
-                    <h1 className="text-base sm:text-lg font-bold tracking-tight text-gray-900 dark:text-white truncate">
-                        Help Center
-                    </h1>
-                    <p className="text-[10px] sm:text-[11px] text-gray-500 dark:text-gray-400 truncate">
-                        {isTutor ? "Tutor guides, wallet, analytics & more" : "Search answers or browse by topic"}
-                    </p>
-                </div>
-            </header>
+                z-30 safe-top relative">
+                <div className="flex items-center gap-2 sm:gap-3">
 
-            <div className="flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden no-scrollbar">
-                {/* Sticky search */}
-                <div className="sticky top-0 z-[100] bg-background/95 dark:bg-background/90 backdrop-blur-lg p-3 md:p-5 border-b border-gray-100 dark:border-gray-800">
-                    <div className="max-w-full mx-auto">
-                        <div className="relative">
-                            <Search size={20} className="absolute left-3 md:left-4 top-1/2 -translate-y-1/2 text-gray-400 dark:text-gray-500" />
-                            <input
-                                ref={searchInputRef}
-                                type="text"
-                                placeholder={isTutor ? "Search tutor guides..." : "Search for answers..."}
-                                value={searchQuery}
-                                onChange={(e) => setSearchQuery(e.target.value)}
-                                onFocus={() => setIsSearchFocused(true)}
-                                onBlur={() => setTimeout(() => setIsSearchFocused(false), 200)}
-                                className="w-full pl-11 md:pl-12 pr-11 py-3 md:py-4 bg-white dark:bg-[#161b22] border-0 rounded-xl text-base placeholder:text-gray-400 dark:placeholder:text-gray-500 focus:outline-none focus:ring-2 focus:ring-gray-300 dark:focus:ring-gray-700 shadow-sm transition-all"
-                                autoComplete="off"
-                            />
-                            {searchQuery && (
-                                <button onClick={() => setSearchQuery('')} className="absolute right-3 md:right-4 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300 transition-colors">
-                                    <X size={18} />
-                                </button>
-                            )}
+                    {/* Back */}
+                    <button
+                        onClick={handleBack}
+                        aria-label="Go back"
+                        className="flex-shrink-0 flex items-center justify-center h-10 w-10 rounded-full
+                            bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700
+                            active:scale-95 transition-all touch-manipulation"
+                    >
+                        <ChevronLeft className="w-5 h-5" />
+                    </button>
 
-                            {searchResults && searchResults.length > 0 && isSearchFocused && (
-                                <div className="absolute top-full left-0 right-0 mt-2 bg-white dark:bg-[#161b22] rounded-2xl shadow-2xl max-h-[400px] overflow-y-auto z-50">
-                                    <div className="p-2">
-                                        <p className="text-xs uppercase tracking-wider text-gray-400 dark:text-gray-500 px-3 py-2 font-semibold">Found {searchResults.length} results</p>
-                                        {searchResults.map((result, idx) => (
-                                            <button key={idx} onClick={() => scrollToQuestion(result.categoryIndex, result.questionIndex)} className="w-full text-left px-3 py-3 hover:bg-gray-50 dark:hover:bg-gray-800 rounded-xl transition-colors group">
-                                                <div className="flex items-start gap-2">
-                                                    <span className="text-gray-500 dark:text-gray-400 mt-0.5 flex-shrink-0">{result.categoryIcon}</span>
-                                                    <div className="flex-1 min-w-0">
-                                                        <p className="text-base font-medium text-gray-800 dark:text-gray-200 group-hover:text-gray-900 dark:group-hover:text-white transition-colors line-clamp-2">{result.question}</p>
-                                                        <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">in <span className="font-medium">{result.category}</span></p>
+                    {/* Title — hidden on mobile while search is open */}
+                    <div className={`min-w-0 flex-1 transition-all duration-200 ${searchOpen ? 'hidden sm:block' : 'block'}`}>
+                        <h1 className="text-base sm:text-lg font-bold tracking-tight text-gray-900 dark:text-white truncate">
+                            Help Center
+                        </h1>
+                        <p className="text-[10px] sm:text-[11px] text-gray-500 dark:text-gray-400 truncate">
+                            {isTutor ? "Tutor guides, wallet, analytics & more" : "Search answers or browse by topic"}
+                        </p>
+                    </div>
+
+                    {/* Search — inline in header */}
+                    <div className="flex items-center flex-shrink-0">
+                        {!searchOpen && (
+                            <button
+                                onClick={() => {
+                                    setSearchOpen(true);
+                                    setTimeout(() => searchInputRef.current?.focus(), 50);
+                                }}
+                                aria-label="Search help"
+                                className="sm:hidden flex items-center justify-center h-10 w-10 rounded-full
+                                    bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700
+                                    active:scale-95 transition-all touch-manipulation"
+                            >
+                                <Search className="w-5 h-5 text-gray-700 dark:text-gray-300" />
+                            </button>
+                        )}
+
+                        <div className={`relative ${searchOpen ? 'block' : 'hidden sm:block'}`}>
+                            <div className="relative w-[220px] md:w-[280px] lg:w-[340px]">
+                                <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-gray-500 pointer-events-none" />
+                                <input
+                                    ref={searchInputRef}
+                                    type="text"
+                                    placeholder={isTutor ? "Search tutor guides..." : "Search help..."}
+                                    value={searchQuery}
+                                    onChange={(e) => setSearchQuery(e.target.value)}
+                                    onFocus={() => setIsSearchFocused(true)}
+                                    onBlur={() => setTimeout(() => setIsSearchFocused(false), 200)}
+                                    className="w-full pl-9 pr-9 py-2 bg-gray-100 dark:bg-gray-800 border-0 rounded-full
+                                        text-sm placeholder:text-gray-400 dark:placeholder:text-gray-500
+                                        focus:outline-none focus:ring-2 focus:ring-emerald-400 dark:focus:ring-emerald-600
+                                        transition-all"
+                                    autoComplete="off"
+                                />
+                                {searchQuery && (
+                                    <button
+                                        onClick={() => setSearchQuery('')}
+                                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300 transition-colors"
+                                    >
+                                        <X size={14} />
+                                    </button>
+                                )}
+                                {searchOpen && (
+                                    <button
+                                        onClick={() => { setSearchQuery(''); setSearchOpen(false); }}
+                                        aria-label="Close search"
+                                        className="sm:hidden absolute -right-1 -top-1 h-6 w-6 rounded-full
+                                            bg-red-500 text-white flex items-center justify-center shadow"
+                                    >
+                                        <X size={12} />
+                                    </button>
+                                )}
+                            </div>
+
+                            {searchResults && isSearchFocused && (
+                                <div className="absolute top-full right-0 mt-2 w-[min(90vw,400px)]
+                                    bg-white dark:bg-[#161b22] rounded-2xl shadow-2xl
+                                    max-h-[70vh] overflow-y-auto z-[200]">
+                                    {searchResults.length > 0 ? (
+                                        <div className="p-2">
+                                            <p className="text-xs uppercase tracking-wider text-gray-400 dark:text-gray-500 px-3 py-2 font-semibold">
+                                                Found {searchResults.length} results
+                                            </p>
+                                            {searchResults.map((result: any, idx: number) => (
+                                                <button
+                                                    key={idx}
+                                                    onClick={() => scrollToQuestion(result.categoryIndex, result.questionIndex)}
+                                                    className="w-full text-left px-3 py-3 hover:bg-gray-50 dark:hover:bg-gray-800 rounded-xl transition-colors group"
+                                                >
+                                                    <div className="flex items-start gap-2">
+                                                        <span className="text-gray-500 dark:text-gray-400 mt-0.5 flex-shrink-0">{result.categoryIcon}</span>
+                                                        <div className="flex-1 min-w-0">
+                                                            <p className="text-sm font-medium text-gray-800 dark:text-gray-200 group-hover:text-gray-900 dark:group-hover:text-white transition-colors line-clamp-2">{result.question}</p>
+                                                            <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">in <span className="font-medium">{result.category}</span></p>
+                                                        </div>
                                                     </div>
-                                                </div>
-                                            </button>
-                                        ))}
-                                    </div>
-                                </div>
-                            )}
-
-                            {searchResults && searchResults.length === 0 && isSearchFocused && (
-                                <div className="absolute top-full left-0 right-0 mt-2 bg-white dark:bg-[#161b22] rounded-2xl shadow-2xl z-50">
-                                    <div className="p-6 text-center">
-                                        <div className="w-16 h-16 bg-gray-100 dark:bg-[#21262d] rounded-full flex items-center justify-center mx-auto mb-3">
-                                            <Search size={28} className="text-gray-400 dark:text-gray-500" />
+                                                </button>
+                                            ))}
                                         </div>
-                                        <h4 className="font-bold text-gray-800 dark:text-gray-200 text-lg mb-1">No results found</h4>
-                                        <p className="text-base text-gray-500 dark:text-gray-400 mb-4">We couldn't find anything matching "{searchQuery}"</p>
-                                        <div className="flex flex-wrap gap-2 justify-center">
-                                            <a href="https://wa.me/254704473503" target="_blank" className="inline-flex items-center gap-2 text-sm bg-gray-800 hover:bg-gray-900 dark:bg-gray-800 dark:hover:bg-gray-700 text-white px-5 py-2.5 rounded-full font-medium transition-colors"><MessageCircle size={16} />WhatsApp Us</a>
-                                            <a href="mailto:medraenursing@gmail.com" className="inline-flex items-center gap-2 text-sm bg-gray-100 hover:bg-gray-200 dark:bg-gray-800 dark:hover:bg-gray-700 text-gray-800 dark:text-gray-200 px-5 py-2.5 rounded-full font-medium transition-colors"><Mail size={16} />Email Us</a>
+                                    ) : (
+                                        <div className="p-6 text-center">
+                                            <div className="w-14 h-14 bg-gray-100 dark:bg-[#21262d] rounded-full flex items-center justify-center mx-auto mb-3">
+                                                <Search size={24} className="text-gray-400 dark:text-gray-500" />
+                                            </div>
+                                            <h4 className="font-bold text-gray-800 dark:text-gray-200 text-base mb-1">No results found</h4>
+                                            <p className="text-sm text-gray-500 dark:text-gray-400 mb-4">We couldn't find anything matching "{searchQuery}"</p>
+                                            <div className="flex flex-wrap gap-2 justify-center">
+                                                <a href="https://wa.me/254704473503" target="_blank" className="inline-flex items-center gap-2 text-sm bg-gray-800 hover:bg-gray-900 dark:bg-gray-800 dark:hover:bg-gray-700 text-white px-4 py-2 rounded-full font-medium transition-colors"><MessageCircle size={14} />WhatsApp Us</a>
+                                                <a href="mailto:medraenursing@gmail.com" className="inline-flex items-center gap-2 text-sm bg-gray-100 hover:bg-gray-200 dark:bg-gray-800 dark:hover:bg-gray-700 text-gray-800 dark:text-gray-200 px-4 py-2 rounded-full font-medium transition-colors"><Mail size={14} />Email Us</a>
+                                            </div>
                                         </div>
-                                    </div>
+                                    )}
                                 </div>
                             )}
                         </div>
                     </div>
                 </div>
+            </header>
 
+            <div className="flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden no-scrollbar">
+                {/* MAIN */}
                 {/* MAIN */}
                 <div className="mx-auto w-full max-w-4xl px-4 sm:px-6 lg:px-8 py-4 md:py-6 space-y-3 md:space-y-4">
                     {/* Intro */}

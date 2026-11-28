@@ -69,6 +69,13 @@ export const MusicPlayer = ({ forceOpen = false }: { forceOpen?: boolean } = {})
         window.dispatchEvent(
             new CustomEvent("music-player-visibility", { detail: { open: isOpen } })
         );
+        return () => {
+            // When the player unmounts (route change, gate hides it, etc.)
+            // always tell listeners it's closed — otherwise the Footer stays hidden.
+            window.dispatchEvent(
+                new CustomEvent("music-player-visibility", { detail: { open: false } })
+            );
+        };
     }, [isOpen]);
     const [currentTime, setCurrentTime] = useState(0);
     const [totalTime, setTotalTime] = useState(0);

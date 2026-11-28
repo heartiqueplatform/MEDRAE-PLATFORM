@@ -407,10 +407,11 @@ const FooterGate = ({ user }: { user: any }) => {
 
   useEffect(() => {
     if (!user) { setShellReady(false); return; }
+    // Reset stale player state on every route change
+    setPlayerOpen(false);
     const t = setTimeout(() => setShellReady(true), 80);
     return () => clearTimeout(t);
   }, [user, location.pathname]);
-
   if (!user) return null;
   if (!shellReady) return null;
   if (playerOpen) return null;

@@ -198,7 +198,19 @@ export const EpisodesContent = React.memo(function EpisodesContent(props: any) {
                         const follow = getFollow?.(s.id) ?? { following: false, followerCount: 0 };
                         return (
                             <div key={s.id} className="shrink-0 flex flex-col items-center gap-1.5 group relative">
-                                <button onClick={() => handleSelectShow(s.id)} className="flex flex-col items-center gap-1.5 w-full" aria-label={s.title}>
+                                <div
+                                    role="button"
+                                    tabIndex={0}
+                                    onClick={() => handleSelectShow(s.id)}
+                                    onKeyDown={(e) => {
+                                        if (e.key === "Enter" || e.key === " ") {
+                                            e.preventDefault();
+                                            handleSelectShow(s.id);
+                                        }
+                                    }}
+                                    className="flex flex-col items-center gap-1.5 w-full cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-xl"
+                                    aria-label={s.title}
+                                >
                                     <div className={`relative w-28 h-28 md:w-32 md:h-32 rounded-xl p-[2px] transition-all ${active ? "bg-gradient-to-tr from-blue-500 via-blue-400 to-blue-600" : "bg-transparent"}`}>
                                         <div className="relative w-full h-full rounded-[14px] overflow-hidden bg-gh-l-hover dark:bg-gh-hover">
                                             {s.artwork_url ? (
@@ -211,6 +223,7 @@ export const EpisodesContent = React.memo(function EpisodesContent(props: any) {
                                             {!active && <div className="absolute inset-0 bg-black/10 group-hover:bg-black/0 transition-colors" />}
                                             {onToggleFollow && (
                                                 <button
+                                                    type="button"
                                                     onClick={(e) => { e.stopPropagation(); onToggleFollow(s.id); }}
                                                     className={`absolute top-1.5 right-1.5 h-8 w-8 md:h-6 md:w-6 rounded-full flex items-center justify-center transition-all ${follow.following ? "bg-blue-600 text-white" : "bg-white/90 dark:bg-slate-900/90 text-gh-l-text dark:text-gh-text"}`}
                                                     aria-label={follow.following ? "Unfollow" : "Follow"}
@@ -237,7 +250,7 @@ export const EpisodesContent = React.memo(function EpisodesContent(props: any) {
                                     <span className={`text-[10px] font-bold truncate max-w-[72px] text-center leading-tight ${active ? "text-blue-600 dark:text-blue-400" : "text-gh-l-text dark:text-gh-text"}`}>
                                         {s.title}
                                     </span>
-                                </button>
+                                </div>
                             </div>
                         );
                     })}
