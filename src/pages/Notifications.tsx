@@ -20,6 +20,9 @@ import {
   RefreshCw,
   Inbox,
   ChevronLeft,
+  Gift,
+  TrendingUp,
+  Wallet,
 } from "lucide-react";
 import { useUser } from "@supabase/auth-helpers-react";
 import { toast } from "sonner";
@@ -38,9 +41,12 @@ import {
 
 const CACHE_PREFIX = "notifs_page_";
 
-// ---------------------------------------------------------------
-// Skeleton
-// ---------------------------------------------------------------
+const REFERRAL_TYPES = new Set([
+  "referral_referrer",
+  "referral_referee",
+  "referral_nudge",
+]);
+
 function NotificationSkeleton() {
   return (
     <div className="space-y-2">
@@ -64,9 +70,6 @@ function NotificationSkeleton() {
   );
 }
 
-// ---------------------------------------------------------------
-// Type styles
-// ---------------------------------------------------------------
 const TYPE_STYLES: Record<
   string,
   { icon: React.ReactNode; color: string; bg: string; label: string }
@@ -125,15 +128,30 @@ const TYPE_STYLES: Record<
     bg: "bg-slate-500/10",
     label: "System",
   },
+  referral_referrer: {
+    icon: <Gift className="h-4 w-4" strokeWidth={2.5} />,
+    color: "text-emerald-600 dark:text-emerald-400",
+    bg: "bg-emerald-500/10",
+    label: "Referral",
+  },
+  referral_referee: {
+    icon: <Gift className="h-4 w-4" strokeWidth={2.5} />,
+    color: "text-blue-600 dark:text-blue-400",
+    bg: "bg-blue-500/10",
+    label: "Welcome Bonus",
+  },
+  referral_nudge: {
+    icon: <TrendingUp className="h-4 w-4" strokeWidth={2.5} />,
+    color: "text-violet-600 dark:text-violet-400",
+    bg: "bg-violet-500/10",
+    label: "Earn More",
+  },
 };
 
 function typeStyle(t: string) {
   return TYPE_STYLES[t] ?? TYPE_STYLES.system;
 }
 
-// ---------------------------------------------------------------
-// Main
-// ---------------------------------------------------------------
 export function Notifications() {
   const navigate = useNavigate();
   const user = useUser();
@@ -151,7 +169,6 @@ export function Notifications() {
   const [busyIds, setBusyIds] = useState<Set<string>>(new Set());
 
   const mounted = useRef(true);
-  // Guards against out-of-order fetch responses overwriting a newer one.
   const fetchSeq = useRef(0);
 
   useEffect(() => {
@@ -211,7 +228,6 @@ export function Notifications() {
     }
   }, [userId, cacheWrite]);
 
-  // Seed from cache, then fetch
   useEffect(() => {
     if (!userId) {
       setLoading(false);
@@ -228,9 +244,6 @@ export function Notifications() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userId]);
 
-  // -----------------------------------------------------------
-  // Actions
-  // -----------------------------------------------------------
   const bumpBusy = (id: string, on: boolean) => {
     setBusyIds((prev) => {
       const next = new Set(prev);
@@ -302,19 +315,20 @@ export function Notifications() {
 
   const handleClick = (n: NotificationRow) => {
     tap();
+    if (n.link_url && REFERRAL_TYPES.has(n.type ?? "")) {
+      if (!n.is_read) markOne(n.id);
+      navigate(n.link_url);
+      return;
+    }
     setSelected(n);
     if (!n.is_read) markOne(n.id);
   };
 
   const unreadCount = notifications.filter((n) => !n.is_read).length;
 
-  // -----------------------------------------------------------
-  // Render
-  // -----------------------------------------------------------
   return (
     <>
       <div className="fixed inset-0 flex flex-col bg-transparent">
-        {/* Header */}
         <header className="shrink-0 bg-transparent backdrop-blur-xl border-b border-slate-200/70 dark:border-white/[0.06] z-30">
           <div className="flex items-center gap-2 px-2 h-14">
             <button
@@ -353,7 +367,6 @@ export function Notifications() {
           </div>
         </header>
 
-        {/* Body */}
         <main className="flex-1 min-h-0 overflow-y-auto no-scrollbar">
           <div className="max-w-2xl mx-auto px-4 py-3 pb-24 space-y-2">
             {fetchState === "loading" && notifications.length === 0 && (
@@ -485,7 +498,6 @@ export function Notifications() {
         </main>
       </div>
 
-      {/* Detail modal */}
       <CenteredModal
         open={!!selected}
         onClose={() => setSelected(null)}
@@ -539,6 +551,23 @@ export function Notifications() {
                   >
                     Close
                   </button>
+
+                  {selected.link_url && (
+                    <button
+                      onClick={() => {
+                        tap();
+                        const href = selected.link_url!;
+                        setSelected(null);
+                        navigate(href);
+                      }}
+                      className="flex-1 h-10 rounded-xl bg-violet-600 text-white text-[12px] font-bold flex items-center justify-center gap-1.5 active:scale-[0.97]"
+                      style={{ touchAction: "manipulation" }}
+                    >
+                      <Wallet className="h-3.5 w-3.5" strokeWidth={2.5} />
+                      View wallet
+                    </button>
+                  )}
+
                   <button
                     onClick={() => removeOne(selected.id)}
                     disabled={isBusy}

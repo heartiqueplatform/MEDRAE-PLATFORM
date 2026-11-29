@@ -48,6 +48,8 @@ import StudentAnalyticsPage from "@/pages/analytics/StudentAnalyticsPage";
 import StudentLanding from "./pages/landing/StudentLanding";
 import StaffLanding from "./pages/landing/StaffLanding";
 import TutorLanding from "./pages/landing/TutorLanding";
+import { useReferralOverlayTrigger } from "@/hooks/useReferralOverlayTrigger";
+import { ReferralOverlay } from "@/components/referral/ReferralOverlay";
 // Import your new pages
 import SurvivalHubDashboard from './pages/survival-hub/index';
 import HousingPage from './pages/survival-hub/Housing';
@@ -450,6 +452,9 @@ const AppContent = () => {
   const { user, loading } = useAuth();
   const [forceLogout, setForceLogout] = useState(false);
 
+  // 🔔 Referral overlay — fires anywhere in the app when a referral
+  //    notification arrives. Mounted once here so it survives routes.
+  const overlay = useReferralOverlayTrigger({ userId: user?.id ?? null });
   // 🔔 Global security notice — shows on ANY page (/, /login, /dashboard, etc.)
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -915,6 +920,13 @@ const AppContent = () => {
           of everything (drawers, modals, toasts). Only shows when the
           ConnectivityProvider reports a real offline state. */}
       <OfflineOverlay />
+      {/* 🎯 Referral overlay — mounted once at app root so it fires on
+          every route. Sits above everything (z-[9999]). */}
+      <ReferralOverlay
+        show={overlay.show}
+        variant={overlay.variant}
+        onDismiss={overlay.dismiss}
+      />
     </>
   );
 };

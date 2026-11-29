@@ -12,45 +12,104 @@ if (!supabaseUrl || !supabaseAnonKey) {
   );
 }
 
+// ─────────────────────────────────────────────────────────────
+// Friendly, human-readable network errors.
+// These replace raw AbortError / Failed to fetch in the UI.
+// ─────────────────────────────────────────────────────────────
+export class OfflineError extends Error {
+  constructor(message = "You're offline. Check your internet connection and try again.") {
+    super(message);
+    this.name = 'OfflineError';
+  }
+}
+
+export class TimeoutError extends Error {
+  constructor(message = 'Connection timed out. Check your internet and try again.') {
+    super(message);
+    this.name = 'TimeoutError';
+  }
+}
+
+/** Translates any error into a user-facing message. */
+export function humanErrorMessage(error: unknown, fallback = 'Something went wrong. Try again.'): string {
+  if (!error) return fallback;
+
+  const name = (error as any)?.name;
+  const message = (error as any)?.message ?? String(error);
+
+  if (name === 'OfflineError' || name === 'TimeoutError') return message;
+
+  if (name === 'AbortError') {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return "You're offline. Check your internet connection and try again.";
+    }
+    return 'Connection timed out. Check your internet and try again.';
+  }
+
+  if (
+    message.includes('Failed to fetch') ||
+    message.includes('NetworkError') ||
+    message.includes('Load failed')
+  ) {
+    return "You're offline. Check your internet connection and try again.";
+  }
+
+  if ((error as any)?.code) {
+    const code = (error as any).code;
+    if (code === '23505') return 'This already exists.';
+    if (code === '23503') return 'Related item not found.';
+    if (code === '42501') return "You don't have permission for this.";
+    return fallback;
+  }
+
+  return message || fallback;
+}
+
 // Lazy initialization
 let supabaseInstance: ReturnType<typeof createClient> | null = null;
 
 const pendingRequests = new Map<string, Promise<any>>();
 const queryCache = new Map<string, { data: any; timestamp: number; ttl: number }>();
-const DEFAULT_CACHE_TTL = 5 * 60 * 1000; // 5 minutes
-const LONG_CACHE_TTL = 60 * 60 * 1000; // 1 hour for static data
+const DEFAULT_CACHE_TTL = 5 * 60 * 1000;
+const LONG_CACHE_TTL = 60 * 60 * 1000;
 
 const isOffline = (): boolean =>
   typeof navigator !== 'undefined' && navigator.onLine === false;
 
-// 🔧 Shared reachability probe. Cheap, cached for 10s, and — crucially —
-// used to decide whether we should even attempt a token refresh.
+// Shared reachability probe (10s cache)
 let _reachability: { value: boolean; at: number } | null = null;
 const REACHABILITY_TTL = 10 * 1000;
 
-export async function isReallyOnline(timeoutMs = 2500): Promise<boolean> {
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-    return false;
-  }
-  if (_reachability && Date.now() - _reachability.at < REACHABILITY_TTL) {
-    return _reachability.value;
-  }
+async function probe(url: string, timeoutMs: number): Promise<boolean> {
   try {
     const controller = new AbortController();
     const t = setTimeout(() => controller.abort(), timeoutMs);
-    await fetch('https://www.google.com/generate_204', {
-      method: 'HEAD',
-      mode: 'no-cors',
+    await fetch(url, {
+      method: 'GET',
       cache: 'no-store',
       signal: controller.signal,
     });
     clearTimeout(t);
-    _reachability = { value: true, at: Date.now() };
     return true;
   } catch {
-    _reachability = { value: false, at: Date.now() };
     return false;
   }
+}
+
+export async function isReallyOnline(timeoutMs = 2500): Promise<boolean> {
+  if (isOffline()) return false;
+  if (_reachability && Date.now() - _reachability.at < REACHABILITY_TTL) {
+    return _reachability.value;
+  }
+
+  // Try Google first, then own origin (covers firewalled networks)
+  let result = await probe('https://www.google.com/generate_204', timeoutMs);
+  if (!result && typeof window !== 'undefined') {
+    result = await probe(`${window.location.origin}/favicon.ico`, timeoutMs);
+  }
+
+  _reachability = { value: result, at: Date.now() };
+  return result;
 }
 
 const getCacheTTL = (query: string): number => {
@@ -70,7 +129,6 @@ const cachedFetch = async (
 
   if (!options?.bypassCache) {
     const cached = queryCache.get(cacheKey);
-    // Offline: serve in-memory cache regardless of TTL.
     if (
       cached &&
       (isOffline() || Date.now() - cached.timestamp < (options?.ttl || cached.ttl))
@@ -93,7 +151,6 @@ const cachedFetch = async (
   try {
     result = await promise;
   } catch (err) {
-    // Network failed → return stale cache if we have it, otherwise rethrow.
     const stale = queryCache.get(cacheKey);
     if (stale) return stale.data;
     throw err;
@@ -129,9 +186,7 @@ export const invalidateCache = (pattern?: string) => {
   }
 };
 
-// 🔧 Auth URL detection. We use this to *never* intercept auth traffic
-// with our fake-response fallback, and to give auth requests a much
-// shorter timeout than data requests.
+// Auth URL detection
 const AUTH_URL_PATTERN = /\/(auth|token|refresh)\b|grant_type=/i;
 
 export const getSupabase = () => {
@@ -139,17 +194,11 @@ export const getSupabase = () => {
     supabaseInstance = createClient(supabaseUrl, supabaseAnonKey, {
       auth: {
         persistSession: true,
-        // 🔧 CRITICAL FIX: Disable automatic token refresh.
-        // The auto-refresher fires SIGNED_OUT when it can't reach the
-        // server (offline, captive portal, sleeping device), which
-        // nukes the cached session. We drive refresh manually below,
-        // only when we've confirmed we're actually online.
         autoRefreshToken: false,
         detectSessionInUrl: true,
         storageKey: 'medrae_auth',
         flowType: 'pkce',
       },
-      // 🚀 COMPLETELY DISABLE REALTIME - NO WEBSOCKETS AT ALL
       realtime: {
         enabled: false,
       },
@@ -159,23 +208,15 @@ export const getSupabase = () => {
           'X-Client-Version': '1.0.16',
         },
         fetch: (url, options) => {
-          // 🔧 Respect the caller's signal. Supabase's auth client
-          // passes its own AbortSignal for refresh timeouts; if we
-          // ignore it, we can hang a refresh for 15s when it should
-          // give up in 5s, and we'll retry it — which makes things worse.
           const callerSignal = (options as any)?.signal as AbortSignal | undefined;
-
           const isAuthRequest = AUTH_URL_PATTERN.test(String(url));
 
-          // 🔧 Auth requests: short timeout, no retry, honor caller abort.
-          // Data requests: longer timeout, one retry on real network errors.
           const timeoutMs = isAuthRequest ? 6000 : 15000;
           const maxRetries = isAuthRequest ? 0 : 1;
 
           const controller = new AbortController();
           const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
-          // If the caller aborts, abort us too.
           const onCallerAbort = () => controller.abort();
           if (callerSignal) {
             if (callerSignal.aborted) controller.abort();
@@ -190,6 +231,12 @@ export const getSupabase = () => {
           };
 
           const fetchWithRetry = async (retries: number): Promise<Response> => {
+            // 🔧 Fail fast when offline — no 15s wait for an AbortError
+            if (isOffline()) {
+              cleanup();
+              throw new OfflineError();
+            }
+
             try {
               const response = await fetch(url, {
                 ...options,
@@ -200,11 +247,11 @@ export const getSupabase = () => {
             } catch (error) {
               const name = (error as Error).name;
 
-              // 🔧 Never retry an abort — it's either our timeout or the
-              // caller's, and retrying just delays the failure.
               if (name === 'AbortError') {
                 cleanup();
-                throw error;
+                // 🔧 Translate raw AbortError → human-friendly error
+                if (isOffline()) throw new OfflineError();
+                throw new TimeoutError();
               }
 
               if (retries > 0) {
@@ -226,10 +273,7 @@ export const getSupabase = () => {
 export const supabase = getSupabase();
 
 // ─────────────────────────────────────────────────────────────
-// 🔧 MANUAL TOKEN REFRESH
-// Only runs when we've confirmed we're really online. Never runs
-// while offline. Never throws — logs and lets the app continue
-// with the cached session.
+// MANUAL TOKEN REFRESH
 // ─────────────────────────────────────────────────────────────
 let _refreshing: Promise<void> | null = null;
 
@@ -238,26 +282,39 @@ export async function refreshSessionIfOnline(): Promise<void> {
 
   _refreshing = (async () => {
     try {
+      // 🔧 Fail fast if offline — no AbortError noise in the console
+      if (isOffline()) return;
+
       const online = await isReallyOnline();
       if (!online) return;
 
       const { data: { session } } = await supabase.auth.getSession();
       if (!session) return;
 
-      // Refresh if expiring within the next 5 minutes.
       const expiresAt = session.expires_at ?? 0;
       const now = Math.floor(Date.now() / 1000);
       if (expiresAt - now < 300) {
         const { error } = await supabase.auth.refreshSession();
         if (error) {
-          // 🔧 Do NOT propagate. A failed refresh while we *think* we're
-          // online is almost always a transient network issue. Supabase
-          // will fire SIGNED_OUT; authManager's guards will suppress it
-          // if we're actually offline.
+          // 🔧 Never spam AbortError to console — it's just a timeout
+          if (
+            error.message?.toLowerCase().includes('aborted') ||
+            error.message?.toLowerCase().includes('abort')
+          ) {
+            return;
+          }
           console.warn('[supabase] refreshSession failed:', error.message);
         }
       }
-    } catch (err) {
+    } catch (err: any) {
+      // 🔧 Benign — network was flaky, don't spam
+      if (
+        err?.name === 'AbortError' ||
+        err?.name === 'TimeoutError' ||
+        err?.name === 'OfflineError'
+      ) {
+        return;
+      }
       console.warn('[supabase] refreshSessionIfOnline threw:', err);
     } finally {
       _refreshing = null;
@@ -267,8 +324,7 @@ export async function refreshSessionIfOnline(): Promise<void> {
   return _refreshing;
 }
 
-// 🔧 Refresh cadence: check every 4 minutes, and immediately on
-// network recovery. Skipped entirely while offline.
+// Refresh loop (4 min cadence, network-aware)
 if (typeof window !== 'undefined') {
   const REFRESH_INTERVAL = 4 * 60 * 1000;
   let refreshTimer: ReturnType<typeof setInterval> | null = null;
@@ -298,10 +354,8 @@ if (typeof window !== 'undefined') {
     stopRefreshLoop();
   });
 
-  // Only start the loop if we're plausibly online at boot.
   if (typeof navigator === 'undefined' || navigator.onLine) {
     startRefreshLoop();
-    // Do one refresh attempt shortly after boot — but don't block.
     setTimeout(() => {
       refreshSessionIfOnline().catch(() => { });
     }, 3000);
@@ -309,7 +363,7 @@ if (typeof window !== 'undefined') {
 }
 
 // ============================================
-// QUERY HELPERS (No realtime)
+// QUERY HELPERS
 // ============================================
 
 export async function queryWithCache<T>(
@@ -330,7 +384,7 @@ export async function queryWithCache<T>(
     );
     return result;
   } catch (error) {
-    console.error(`Query error for ${table}:`, error);
+    console.error(`Query error for ${table}:`, humanErrorMessage(error));
     return null;
   }
 }
@@ -359,7 +413,7 @@ export async function fetchUserProfile(userId: string) {
 }
 
 // ============================================
-// BATCH & PAGINATION (No realtime)
+// BATCH & PAGINATION
 // ============================================
 
 export async function batchQueries<T extends any[]>(
@@ -392,7 +446,7 @@ export async function paginatedQuery<T>(
   const { data, error } = await query;
 
   if (error) {
-    console.error(`Pagination error for ${table}:`, error);
+    console.error(`Pagination error for ${table}:`, humanErrorMessage(error));
     return { data: [], nextCursor: null, hasMore: false };
   }
 
@@ -424,17 +478,11 @@ export interface CachedData<T> {
   timestamp: number;
 }
 
-/**
- * Reads a cached entry from localStorage.
- * Offline: TTL is ignored — the entry is always returned if present.
- * Online:  TTL is still enforced by callers via `isCacheExpired`.
- */
 export function getCachedData<T>(key: string): CachedData<T> | null {
   try {
     const cached = localStorage.getItem(key);
     if (!cached) return null;
     const parsed: CachedData<T> = JSON.parse(cached);
-    if (isOffline()) return parsed;
     return parsed;
   } catch {
     return null;
@@ -486,13 +534,13 @@ export const onConnectionChange = (
 
 if (typeof window !== 'undefined') {
   const handleOnline = () => {
-    console.log('🌐 Connection restored - invalidating cache');
-    queryCache.clear(); // Clear cache on reconnect to get fresh data
+    console.log('🌐 Connection restored');
+    queryCache.clear();
     connectionListener?.(true);
   };
 
   const handleOffline = () => {
-    console.log('⚠️ Connection lost - using cached data');
+    console.log('⚠️ Connection lost — using cached data');
     connectionListener?.(false);
   };
 

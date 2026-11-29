@@ -7,28 +7,9 @@ import {
     type CelebrationNotice,
 } from "@/hooks/useCelebrationNotification";
 
-// ============================================================
-// 🎉 CELEBRATION OVERLAY — driven by real notifications
-// ============================================================
-// Fires when an UNREAD notification with `celebrate = true`
-// exists for the logged-in user. Refreshes on:
-//   - initial mount
-//   - route change (react-router)
-//   - tab regaining focus (visibilitychange)
-//
-// Dismissal = mark the row `is_read = true` in the DB, so the
-// overlay stays gone across refreshes and across devices.
-//
-// Plays /sounds/Trivia.mp3 when the overlay opens.
-//
-// FORCE SHOW (for testing):
-//   - Add ?notice=1 to any URL
-// ============================================================
-
 const SOUND_SRC = "/sounds/Toast.mp3";
-const SOUND_VOLUME = 0.55; // 0.0 – 1.0
+const SOUND_VOLUME = 0.55;
 
-// Per-type copy: emoji, CTA label, fallback link, tip
 const TYPE_COPY: Record<
     string,
     { emoji: string; ctaLabel: string; ctaHrefFallback: string; tip: string }
@@ -65,8 +46,18 @@ const TYPE_COPY: Record<
     },
 };
 
+/** Safe haptic wrapper. Never throws, no-ops on unsupported devices. */
+function vibrate(pattern: number | number[] = 40) {
+    if (typeof navigator === "undefined" || !("vibrate" in navigator)) return;
+    try {
+        navigator.vibrate(pattern);
+    } catch {
+        /* ignore */
+    }
+}
+
 // ============================================================
-// 🎊 CONFETTI ENGINE
+// 🎊 CONFETTI ENGINE — minimal, calm, tasteful
 // ============================================================
 function fireConfetti(canvas: HTMLCanvasElement) {
     const ctx = canvas.getContext("2d");
@@ -81,9 +72,13 @@ function fireConfetti(canvas: HTMLCanvasElement) {
     canvas.style.height = `${H}px`;
     ctx.scale(dpr, dpr);
 
+    // Softer palette — no harsh neon
     const COLORS = [
-        "#FF1F1F", "#FF5757", "#FFD700", "#FFA500",
-        "#00C9A7", "#4D96FF", "#B983FF", "#FFFFFF",
+        "#FFD700",  // gold
+        "#FFA500",  // amber
+        "#4D96FF",  // blue
+        "#00C9A7",  // teal
+        "#FFFFFF",  // white
     ];
 
     type Piece = {
@@ -94,34 +89,34 @@ function fireConfetti(canvas: HTMLCanvasElement) {
     };
 
     const pieces: Piece[] = [];
-    const count = 180;
+    const count = 60;   // reduced from 180 → calmer, less "ragging"
 
     for (let i = 0; i < count; i++) {
         const fromLeft = i % 2 === 0;
         const angle = fromLeft
             ? -Math.PI / 3 + (Math.random() - 0.5) * 0.5
             : (-Math.PI * 2) / 3 + (Math.random() - 0.5) * 0.5;
-        const speed = 9 + Math.random() * 9;
+        const speed = 7 + Math.random() * 7;
 
         pieces.push({
             x: fromLeft ? 0 : W,
             y: H * 0.75,
             vx: Math.cos(angle) * speed,
             vy: Math.sin(angle) * speed,
-            w: 6 + Math.random() * 6,
-            h: 4 + Math.random() * 8,
+            w: 5 + Math.random() * 5,
+            h: 4 + Math.random() * 6,
             rot: Math.random() * Math.PI * 2,
-            vrot: (Math.random() - 0.5) * 0.35,
+            vrot: (Math.random() - 0.5) * 0.3,
             color: COLORS[Math.floor(Math.random() * COLORS.length)],
-            shape: Math.random() < 0.7 ? "rect" : Math.random() < 0.5 ? "circle" : "ribbon",
+            shape: Math.random() < 0.8 ? "rect" : Math.random() < 0.5 ? "circle" : "ribbon",
             life: 0,
-            maxLife: 180 + Math.random() * 90,
+            maxLife: 100 + Math.random() * 60,   // shorter life — finishes fast
         });
     }
 
     let raf = 0;
-    const gravity = 0.32;
-    const drag = 0.992;
+    const gravity = 0.28;
+    const drag = 0.99;
 
     const tick = () => {
         ctx.clearRect(0, 0, W, H);
@@ -139,7 +134,7 @@ function fireConfetti(canvas: HTMLCanvasElement) {
             p.y += p.vy;
             p.rot += p.vrot;
 
-            const alpha = Math.max(0, 1 - p.life / p.maxLife);
+            const alpha = Math.max(0, 1 - p.life / p.maxLife) * 0.85;
             ctx.save();
             ctx.globalAlpha = alpha;
             ctx.translate(p.x, p.y);
@@ -175,6 +170,13 @@ function fireConfetti(canvas: HTMLCanvasElement) {
 export default function MaintenanceNotice() {
     const navigate = useNavigate();
     const { notice, markRead } = useCelebrationNotification();
+    const REFERRAL_TYPES = new Set([
+        "referral_referrer",
+        "referral_referee",
+        "referral_nudge",
+    ]);
+    const isReferral = notice ? REFERRAL_TYPES.has(notice.type) : false;
+    const safeNotice = isReferral ? null : notice;
 
     const [burstKey, setBurstKey] = useState(0);
     const [canvasEl, setCanvasEl] = useState<HTMLCanvasElement | null>(null);
@@ -189,9 +191,8 @@ export default function MaintenanceNotice() {
         }
     }, []);
 
-    // Pick whichever is active: real notice, or the forced demo
     const activeNotice: CelebrationNotice | null =
-        notice ??
+        safeNotice ??
         (forceOpen
             ? {
                 id: "demo-" + Date.now(),
@@ -208,12 +209,9 @@ export default function MaintenanceNotice() {
     const copy = TYPE_COPY[activeNotice?.type || "system"] || TYPE_COPY.system;
     const ctaHref = activeNotice?.link_url || copy.ctaHrefFallback;
 
-    // ---------------------------------------------------------
-    // 🔊 Play /sounds/Trivia.mp3 whenever the overlay opens
-    // ---------------------------------------------------------
+    // 🔊 Play sound on open
     useEffect(() => {
         if (!open) {
-            // Overlay closed → stop any playing sound
             const a = audioRef.current;
             if (a) {
                 a.pause();
@@ -222,7 +220,6 @@ export default function MaintenanceNotice() {
             return;
         }
 
-        // Lazily create the audio element once
         if (!audioRef.current) {
             const a = new Audio(SOUND_SRC);
             a.volume = SOUND_VOLUME;
@@ -234,8 +231,6 @@ export default function MaintenanceNotice() {
         try {
             audio.currentTime = 0;
             const p = audio.play();
-            // Browsers may block autoplay until user interaction —
-            // we swallow the rejection so it doesn't spam the console.
             if (p && typeof p.catch === "function") {
                 p.catch(() => { /* autoplay blocked, ignore */ });
             }
@@ -244,7 +239,6 @@ export default function MaintenanceNotice() {
         }
 
         return () => {
-            // On unmount / close: stop the sound
             try {
                 audio.pause();
                 audio.currentTime = 0;
@@ -252,14 +246,21 @@ export default function MaintenanceNotice() {
         };
     }, [open, activeNotice?.id]);
 
-    // Fire confetti shortly after the card mounts
+    // 🔔 Haptic on open — celebration feels "landed"
+    useEffect(() => {
+        if (!open) return;
+        // Double pulse pattern: feels like a victory beat
+        vibrate([40, 30, 60]);
+    }, [open, activeNotice?.id]);
+
+    // Fire confetti shortly after card mounts
     useEffect(() => {
         if (!open) return;
         const t = setTimeout(() => setBurstKey((k) => k + 1), 220);
         return () => clearTimeout(t);
     }, [open]);
 
-    // Lock body scroll while open
+    // Lock body scroll
     useEffect(() => {
         if (!open) return;
         const original = document.body.style.overflow;
@@ -286,7 +287,6 @@ export default function MaintenanceNotice() {
     }, [burstKey, open, canvasEl]);
 
     const dismiss = () => {
-        // Stop the sound immediately
         const a = audioRef.current;
         if (a) {
             try {
@@ -295,8 +295,6 @@ export default function MaintenanceNotice() {
             } catch { /* ignore */ }
         }
 
-        // Real notification → mark it read in the DB.
-        // Demo (?notice=1) → just close, don't touch DB.
         if (activeNotice && !activeNotice.id.startsWith("demo-")) {
             markRead(activeNotice.id);
         }
@@ -308,7 +306,6 @@ export default function MaintenanceNotice() {
         if (ctaHref) navigate(ctaHref);
     };
 
-    // SSR guard
     const isClient = useMemo(() => typeof window !== "undefined", []);
     if (!open || !isClient || !activeNotice) return null;
 
@@ -320,7 +317,6 @@ export default function MaintenanceNotice() {
             className="fixed inset-0 z-[10000] flex items-center justify-center p-4"
             style={{ backgroundColor: "rgba(0,0,0,0.6)", backdropFilter: "blur(8px)" }}
         >
-            {/* 🎊 Confetti canvas */}
             <canvas
                 ref={setCanvasEl}
                 className="pointer-events-none fixed inset-0"
@@ -328,7 +324,6 @@ export default function MaintenanceNotice() {
                 aria-hidden="true"
             />
 
-            {/* Card */}
             <div
                 className="relative w-full max-w-md rounded-2xl bg-white dark:bg-[#0d0d10] p-6 text-left overflow-hidden"
                 style={{
@@ -338,7 +333,6 @@ export default function MaintenanceNotice() {
                     animation: "medrae-notice-in 320ms cubic-bezier(0.2,0.8,0.2,1) both",
                 }}
             >
-                {/* Red glow */}
                 <div
                     aria-hidden="true"
                     className="pointer-events-none absolute -top-24 -right-24 w-56 h-56 rounded-full"
@@ -348,7 +342,6 @@ export default function MaintenanceNotice() {
                     }}
                 />
 
-                {/* Close button */}
                 <button
                     onClick={dismiss}
                     aria-label="Dismiss announcement"
@@ -359,7 +352,6 @@ export default function MaintenanceNotice() {
                     </svg>
                 </button>
 
-                {/* Title */}
                 <h2
                     id="announcement-title"
                     className="mt-3 text-[22px] md:text-[24px] font-semibold tracking-tight text-slate-900 dark:text-white"
@@ -368,12 +360,10 @@ export default function MaintenanceNotice() {
                     {activeNotice.title}
                 </h2>
 
-                {/* Body */}
                 <p className="mt-2 text-[14px] md:text-[15px] leading-relaxed text-slate-600 dark:text-slate-300 whitespace-pre-wrap">
                     {activeNotice.message}
                 </p>
 
-                {/* Tip */}
                 {copy.tip && (
                     <div className="mt-4 rounded-xl bg-slate-50 dark:bg-white/[0.03] p-3.5">
                         <p className="text-[13px] md:text-[14px] leading-relaxed text-slate-700 dark:text-slate-300">
@@ -382,7 +372,6 @@ export default function MaintenanceNotice() {
                     </div>
                 )}
 
-                {/* Timestamp */}
                 <div className="mt-4 flex items-center gap-2 text-[12px] md:text-[13px] text-slate-500 dark:text-slate-400">
                     <svg viewBox="0 0 24 24" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                         <circle cx="12" cy="12" r="9" />
@@ -398,7 +387,6 @@ export default function MaintenanceNotice() {
                     </span>
                 </div>
 
-                {/* Actions */}
                 <div className="mt-6 flex flex-col sm:flex-row gap-2.5">
                     <button
                         onClick={goTo}
