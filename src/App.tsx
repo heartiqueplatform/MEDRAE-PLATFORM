@@ -358,7 +358,7 @@ const FOOTER_HIDDEN_PREFIXES = [
   "/chat",
   "/medtube",
   "/quiz",
-
+  "/404",
   "/cpd",
   "/subscription",
   "/grouppay",
@@ -880,7 +880,9 @@ const AppContent = () => {
                         <Route path="/live-classes/:id" element={<ClassDetails />} />
                         <Route path="/live-classes" element={<LiveClassesDashboard />} />
                         <Route path="/live-classes/create" element={<CreateClass />} />
-                        <Route path="*" element={<NotFound />} />
+                        {/* 👇 404 — dedicated URL so the Footer/BottomBar can hide it */}
+                        <Route path="/404" element={<NotFound />} />
+                        <Route path="*" element={<Navigate to="/404" replace />} />
                       </Routes>
                       {/* ✅ Global music player — mounted once, above routes.
                           Survives every navigation except the hidden prefixes. */}
