@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Layers, WifiOff, ImageOff } from "lucide-react";
+import { Layers, ImageOff, RefreshCw } from "lucide-react";
 import { playSound } from "@/lib/soundManager";
+import OfflineLottie from "@/components/OfflineLottie";
 
 interface Props {
     feedImages: any[];
@@ -24,6 +25,99 @@ const tap = () => {
     vibrate(12);
 };
 
+/* ------------------------------------------------------------------ */
+/*  Offline empty state — mirrors FeedQuestionsTab's QuestionsEmpty    */
+/*  Same Lottie hero + violet Try again button + cache note.          */
+/* ------------------------------------------------------------------ */
+function OfflineImagesEmpty({
+    loading,
+    onRetry,
+}: {
+    loading: boolean;
+    onRetry: () => void;
+}) {
+    return (
+        <div className="w-full max-w-4xl mx-auto px-1">
+            <div
+                className="rounded-2xl bg-white dark:bg-[#161b22]
+                           px-5 py-10 sm:py-14
+                           flex flex-col items-center text-center
+                           mb-2"
+            >
+                {/* Lottie — same asset as the OfflineOverlay */}
+                <div className="w-40 h-40 sm:w-52 sm:h-52 md:w-60 md:h-60 shrink-0">
+                    <OfflineLottie />
+                </div>
+
+                <h3
+                    className="mt-5 text-lg sm:text-xl font-bold tracking-tight
+                               text-slate-900 dark:text-white"
+                >
+                    No images loaded yet
+                </h3>
+
+                <p
+                    className="mt-2 max-w-sm text-sm leading-relaxed
+                               text-slate-500 dark:text-slate-400"
+                >
+                    You're offline and we haven't cached any images for this
+                    feed yet. Move to a stronger connection and we'll load them
+                    automatically.
+                </p>
+
+                <button
+                    type="button"
+                    onClick={() => {
+                        tap();
+                        onRetry();
+                    }}
+                    disabled={loading}
+                    className="mt-6 h-11 px-5 rounded-2xl
+                               bg-violet-600 text-white text-sm font-bold
+                               flex items-center justify-center gap-2
+                               active:scale-[0.97] transition-transform
+                               disabled:opacity-60
+                               focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60"
+                    style={{ touchAction: "manipulation" }}
+                >
+                    <RefreshCw
+                        className={`h-4 w-4 ${loading ? "animate-spin" : ""}`}
+                        strokeWidth={2.4}
+                    />
+                    {loading ? "Retrying…" : "Try again"}
+                </button>
+
+                <p className="mt-3 text-[11px] text-slate-400 dark:text-slate-500">
+                    Cached images will still work offline once loaded.
+                </p>
+            </div>
+        </div>
+    );
+}
+
+/* ------------------------------------------------------------------ */
+/*  Online empty state — compact chip, no Lottie                       */
+/* ------------------------------------------------------------------ */
+function OnlineImagesEmpty() {
+    return (
+        <div className="flex flex-col items-center justify-center py-16 px-6 text-center">
+            <div
+                className="h-14 w-14 rounded-full
+                           bg-slate-100 dark:bg-white/[0.06]
+                           flex items-center justify-center mb-3"
+            >
+                <ImageOff className="h-6 w-6 text-slate-400 dark:text-slate-500" />
+            </div>
+            <p className="text-sm font-bold text-slate-700 dark:text-slate-200">
+                No images yet
+            </p>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 max-w-[240px] leading-snug">
+                Be the first to share a visual
+            </p>
+        </div>
+    );
+}
+
 export default function FeedImagesGrid({
     feedImages,
     loadedImages,
@@ -38,6 +132,12 @@ export default function FeedImagesGrid({
     const [isOnline, setIsOnline] = useState<boolean>(
         typeof navigator !== "undefined" ? navigator.onLine : true
     );
+
+    // Prevent offline card flashing during hydration
+    const [booted, setBooted] = useState(false);
+    useEffect(() => {
+        setBooted(true);
+    }, []);
 
     useEffect(() => {
         const handleOnline = () => setIsOnline(true);
@@ -90,115 +190,84 @@ export default function FeedImagesGrid({
         return () => obs.disconnect();
     }, [hasMoreImages, isLoadingImages, onLoadMore]);
 
+    // Single source of truth for empty state
+    const showEmpty = booted && posts.length === 0 && !isLoadingImages;
+    const showOfflineEmpty = showEmpty && !isOnline;
+    const showOnlineEmpty = showEmpty && isOnline;
+
     return (
         <div className="w-full max-w-4xl mx-auto px-1">
+            {/* ── Offline empty → Lottie hero ──────────────── */}
+            {showOfflineEmpty && (
+                <OfflineImagesEmpty
+                    loading={isLoadingImages}
+                    onRetry={onLoadMore}
+                />
+            )}
+
+            {/* ── Online empty → compact chip ──────────────── */}
+            {showOnlineEmpty && <OnlineImagesEmpty />}
+
             {/* ── Grid ──────────────────────────────────────── */}
-            <div className="grid grid-cols-3 gap-1">
-                {posts.map((post, i) => {
-                    const cover = post.cover;
-                    const isMulti = post.images.length > 1;
-                    const isLoaded = loadedImages[cover.id];
-                    const thumbSrc = cover.image_url?.includes("cloudinary")
-                        ? cover.image_url.replace(
-                            "/upload/",
-                            "/upload/w_400,h_400,c_fill,f_auto,q_auto/"
-                        )
-                        : cover.image_url;
+            {posts.length > 0 && (
+                <div className="grid grid-cols-3 gap-1">
+                    {posts.map((post, i) => {
+                        const cover = post.cover;
+                        const isMulti = post.images.length > 1;
+                        const isLoaded = loadedImages[cover.id];
+                        const thumbSrc = cover.image_url?.includes("cloudinary")
+                            ? cover.image_url.replace(
+                                "/upload/",
+                                "/upload/w_400,h_400,c_fill,f_auto,q_auto/"
+                            )
+                            : cover.image_url;
 
-                    return (
-                        <button
-                            key={post.key}
-                            onClick={() => {
-                                tap();
-                                onOpenPost(post.key, post.images);
-                            }}
-                            className="relative aspect-square overflow-hidden rounded-lg
-                                       bg-slate-100 dark:bg-white/[0.06]
-                                       active:scale-[0.97] transition-transform"
-                            style={{ touchAction: "manipulation" }}
-                            aria-label={`Open post ${i + 1}`}
-                        >
-                            {!isLoaded && (
-                                <div className="absolute inset-0 bg-slate-100 dark:bg-white/[0.06] animate-pulse" />
-                            )}
-
-                            <img
-                                src={thumbSrc}
-                                alt={cover.title || "Feed image"}
-                                loading="lazy"
-                                decoding="async"
-                                draggable={false}
-                                onLoad={() =>
-                                    setLoadedImages((prev) => ({
-                                        ...prev,
-                                        [cover.id]: true,
-                                    }))
-                                }
-                                className={`w-full h-full object-cover transition-opacity duration-200 ${isLoaded ? "opacity-100" : "opacity-0"
-                                    }`}
-                            />
-
-                            {/* Multi-image count — always visible, no hover dependency */}
-                            {isMulti && (
-                                <div className="absolute top-1.5 right-1.5
-                                                inline-flex items-center gap-0.5
-                                                bg-black/60 text-white
-                                                text-[10px] font-bold tabular-nums
-                                                px-1.5 py-0.5 rounded">
-                                    <Layers size={10} strokeWidth={2.5} />
-                                    <span>{post.images.length}</span>
-                                </div>
-                            )}
-                        </button>
-                    );
-                })}
-            </div>
-
-            {/* ── Empty state ───────────────────────────────── */}
-            {posts.length === 0 && !isLoadingImages && (
-                <div className="flex flex-col items-center justify-center py-16 px-6 text-center">
-                    <div className="h-14 w-14 rounded-full
-                                    bg-slate-100 dark:bg-white/[0.06]
-                                    flex items-center justify-center mb-3">
-                        {!isOnline ? (
-                            <WifiOff className="h-6 w-6 text-slate-400 dark:text-slate-500" />
-                        ) : (
-                            <ImageOff className="h-6 w-6 text-slate-400 dark:text-slate-500" />
-                        )}
-                    </div>
-
-                    {!isOnline ? (
-                        <>
-                            <p className="text-sm font-bold text-slate-700 dark:text-slate-200">
-                                You're offline
-                            </p>
-                            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 max-w-[240px] leading-snug">
-                                Check your internet connection and try again
-                            </p>
+                        return (
                             <button
+                                key={post.key}
                                 onClick={() => {
                                     tap();
-                                    onLoadMore();
+                                    onOpenPost(post.key, post.images);
                                 }}
-                                className="mt-4 h-10 px-4 rounded-xl
-                                           bg-blue-600 text-white
-                                           text-[12px] font-bold
+                                className="relative aspect-square overflow-hidden rounded-lg
+                                           bg-slate-100 dark:bg-white/[0.06]
                                            active:scale-[0.97] transition-transform"
                                 style={{ touchAction: "manipulation" }}
+                                aria-label={`Open post ${i + 1}`}
                             >
-                                Retry
+                                {!isLoaded && (
+                                    <div className="absolute inset-0 bg-slate-100 dark:bg-white/[0.06] animate-pulse" />
+                                )}
+
+                                <img
+                                    src={thumbSrc}
+                                    alt={cover.title || "Feed image"}
+                                    loading="lazy"
+                                    decoding="async"
+                                    draggable={false}
+                                    onLoad={() =>
+                                        setLoadedImages((prev) => ({
+                                            ...prev,
+                                            [cover.id]: true,
+                                        }))
+                                    }
+                                    className={`w-full h-full object-cover transition-opacity duration-200 ${isLoaded ? "opacity-100" : "opacity-0"
+                                        }`}
+                                />
+
+                                {isMulti && (
+                                    <div className="absolute top-1.5 right-1.5
+                                                    inline-flex items-center gap-0.5
+                                                    bg-black/60 text-white
+                                                    text-[10px] font-bold tabular-nums
+                                                    px-1.5 py-0.5 rounded">
+                                        <Layers size={10} strokeWidth={2.5} />
+                                        <span>{post.images.length}</span>
+                                    </div>
+                                )}
                             </button>
-                        </>
-                    ) : (
-                        <>
-                            <p className="text-sm font-bold text-slate-700 dark:text-slate-200">
-                                No images yet
-                            </p>
-                            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 max-w-[240px] leading-snug">
-                                Be the first to share a visual
-                            </p>
-                        </>
-                    )}
+                        );
+                    })}
                 </div>
             )}
 
