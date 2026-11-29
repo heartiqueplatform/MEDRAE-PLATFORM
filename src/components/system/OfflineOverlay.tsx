@@ -59,15 +59,15 @@ export function OfflineOverlay() {
         return (
             <div className="fixed top-3 inset-x-0 z-[9999] px-3 pointer-events-none flex justify-center">
                 <div
-                    className="pointer-events-auto rounded-2xl px-3 py-2
-                               bg-emerald-50 dark:bg-emerald-400/10
-                               flex items-center gap-2"
+                    className="pointer-events-auto rounded-full px-2.5 py-1
+                           bg-emerald-50 dark:bg-emerald-400/10
+                           flex items-center gap-1.5"
                     role="status"
                     aria-live="polite"
                 >
-                    <Wifi className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" strokeWidth={2.2} />
-                    <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
-                        Back online. Syncing now.
+                    <Wifi className="h-3 w-3 text-emerald-600 dark:text-emerald-400 shrink-0" strokeWidth={2.4} />
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
+                        Online
                     </span>
                 </div>
             </div>
