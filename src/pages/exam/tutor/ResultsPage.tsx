@@ -24,7 +24,8 @@ import {
     ServerCrash,
 } from "lucide-react";
 import { playSound } from "@/lib/soundManager";
-
+import { useConnectivity } from "@/context/ConnectivityContext";
+import OfflineLottie from "@/components/OfflineLottie";
 type StudentResult = any;
 type PaperResults = {
     paper: { id: string; title: string; is_released: boolean };
@@ -98,14 +99,20 @@ const ExamResultsPage = () => {
     const [refreshing, setRefreshing] = useState(false);
     const [errorMessage, setErrorMessage] = useState("");
     const [errorType, setErrorType] = useState<"auth" | "network" | "server" | "general">("general");
-
+    const { isOnline } = useConnectivity();
     const handleBack = useCallback(() => {
         tap();
         if (window.history.length > 1) navigate(-1);
         else navigate("/tutor/exams", { replace: true });
     }, [navigate]);
-
     const fetchResults = async () => {
+        // ── OFFLINE: never wait, never call Supabase ──
+        if (!isOnline) {
+            setLoading(false);
+            setErrorMessage("You're offline.");   // ✅ non-empty triggers the render branch
+            setErrorType("network");
+            return;
+        }
         setLoading(true);
         setErrorMessage("");
         try {
@@ -113,7 +120,6 @@ const ExamResultsPage = () => {
                 .from("exam_papers")
                 .select("id, title, is_released")
                 .order("created_at", { ascending: false });
-
             if (paperErr) {
                 if (paperErr.message?.includes("fetch") || !navigator.onLine) {
                     setErrorMessage("Oops! Looks like you're offline. Check your connection and try again.");
@@ -230,8 +236,9 @@ const ExamResultsPage = () => {
         setRefreshing(false);
     };
 
-    useEffect(() => { fetchResults(); }, []);
-
+    useEffect(() => {
+        fetchResults();
+    }, [isOnline]);   // 👈 re-run when connection changes
     const releaseResults = async (paperId: string) => {
         tap();
         const paper = resultsByPaper.find((p) => p.paper.id === paperId);
@@ -288,7 +295,66 @@ const ExamResultsPage = () => {
             general: "Oops!",
         };
         const ErrorIcon = errorIcons[errorType];
+        // ── UNIFIED OFFLINE STATE (overrides everything else) ──
+        if (errorType === "network") {
+            return (
+                <div
+                    className="fixed inset-0 flex flex-col bg-slate-50 dark:bg-[#0d1117] text-slate-900 dark:text-white"
+                >
+                    {/* Header — same as always, back button kept */}
+                    <header className="shrink-0 flex items-center gap-2 px-2 h-14
+                               bg-white dark:bg-[#0d1117] border-0 z-30 safe-top">
+                        <button
+                            onClick={handleBack}
+                            aria-label="Go back"
+                            className="h-10 w-10 rounded-full flex items-center justify-center
+                               text-slate-700 dark:text-slate-200
+                               active:bg-slate-100 dark:active:bg-white/5
+                               transition-colors shrink-0"
+                            style={{ touchAction: "manipulation" }}
+                        >
+                            <ChevronLeft className="h-5 w-5" strokeWidth={2.5} />
+                        </button>
+                        <div className="flex-1 min-w-0">
+                            <h1 className="text-base font-bold leading-tight truncate">
+                                Exam results
+                            </h1>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-tight truncate">
+                                Offline
+                            </p>
+                        </div>
+                    </header>
 
+                    {/* Lottie + message */}
+                    <main className="flex-1 min-h-0 overflow-y-auto no-scrollbar flex items-center justify-center px-6 py-6">
+                        <div className="text-center max-w-sm">
+                            <div className="w-40 h-40 sm:w-52 sm:h-52 mx-auto">
+                                <OfflineLottie />
+                            </div>
+                            <h2 className="mt-4 text-base font-bold mb-2">
+                                You're offline
+                            </h2>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 mb-5 leading-relaxed">
+                                Exam results need a connection to load. Come back when you're online.
+                            </p>
+                            <button
+                                onClick={refreshResults}
+                                disabled={!isOnline}
+                                className="h-10 px-4 rounded-xl bg-blue-600 text-white
+                                   text-sm font-bold
+                                   flex items-center justify-center gap-1.5 mx-auto
+                                   active:scale-[0.97] transition-transform
+                                   disabled:opacity-50 disabled:active:scale-100"
+                                style={{ touchAction: "manipulation" }}
+                            >
+                                <RefreshCw className="h-3.5 w-3.5" />
+                                Try again
+                            </button>
+                        </div>
+                    </main>
+                </div>
+            );
+        }
         return (
             <div className="fixed inset-0 flex flex-col bg-slate-50 dark:bg-[#0d1117] text-slate-900 dark:text-white">
                 <header className="shrink-0 flex items-center gap-2 px-2 h-14

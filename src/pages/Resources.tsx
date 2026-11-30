@@ -20,6 +20,7 @@ import { defaultLayoutPlugin } from '@react-pdf-viewer/default-layout';
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import OfflineLottie from "@/components/OfflineLottie";
 import {
   Tabs,
   TabsContent,
@@ -1053,7 +1054,7 @@ export function Resources() {
       <div className="h-[100dvh] w-full flex flex-col bg-background overflow-hidden">
 
         {/* Sticky top bar with back arrow */}
-        <header className="flex-shrink-0 w-full flex items-center gap-3 px-3 sm:px-6 py-2.5 sm:py-3
+        <header className="flex-shrink-0 w-full flex items-center gap-3 px-3 sm:px-6 pt-3 py-2.5 sm:py-3
             border-b border-gray-100 dark:border-gray-800
             bg-background/95 backdrop-blur-md supports-[backdrop-filter]:bg-background/80
             z-30 safe-top">
@@ -1089,7 +1090,7 @@ export function Resources() {
 
 
               {/* REMOVED PADDING FROM CONTENT ON MOBILE */}
-              <CardContent className="space-y-4 md:space-y-6 px-3 sm:px-4 md:px-0 pb-4 md:pb-6">
+              <CardContent className="space-y-4 md:space-y-6 px-3 sm:px-4 md:px-0 pb-4 pt-2 md:pb-6">
                 {/* ============ OFFLINE / SYNC-FAILED BANNER ============ */}
                 {(!isOnline || lastSyncFailed) && (
                   <div className="flex items-center gap-2 bg-amber-50 dark:bg-amber-950/40 border-0 text-amber-800 dark:text-amber-300 text-xs md:text-sm font-semibold px-3 py-2 rounded-xl mx-2 md:mx-0">
@@ -1631,8 +1632,21 @@ export function Resources() {
                                 <UnitPics position={index + 1} />
                               </React.Fragment>
                             ))
+                          ) : !isOnline ? (
+                            // ── UNIFIED OFFLINE STATE (takes priority) ──
+                            <div className="col-span-full flex flex-col items-center justify-center py-12 px-6">
+                              <div className="w-40 h-40 sm:w-52 sm:h-52 shrink-0">
+                                <OfflineLottie />
+                              </div>
+                              <CardTitle className="mt-4 text-base md:text-lg text-muted-foreground">
+                                You're offline
+                              </CardTitle>
+                              <CardDescription className="text-xs md:text-sm max-w-sm text-center">
+                                Notes &amp; Resources need a connection to load. Any downloads you saved earlier are still available offline.
+                              </CardDescription>
+                            </div>
                           ) : isSearching ? (
-                            // No matches for search
+                            // ── Search, no matches, ONLINE ──
                             <div className="col-span-full flex flex-col items-center justify-center py-12 px-6">
                               <Search className="w-8 h-8 text-gray-400 mb-3" />
                               <CardTitle className="text-base md:text-lg text-muted-foreground">
@@ -1642,17 +1656,8 @@ export function Resources() {
                                 Try a different keyword or clear the search.
                               </CardDescription>
                             </div>
-                          ) : !isOnline ? (
-                            <div className="col-span-full flex flex-col items-center justify-center py-12 px-6">
-                              <Info className="w-8 h-8 text-amber-500 mb-3" />
-                              <CardTitle className="text-base md:text-lg text-muted-foreground">
-                                You're offline
-                              </CardTitle>
-                              <CardDescription className="text-xs md:text-sm">
-                                Cached notes will appear here once you're back online.
-                              </CardDescription>
-                            </div>
                           ) : lastSyncFailed ? (
+                            // ── Server unreachable (online but sync failed) ──
                             <div className="col-span-full flex flex-col items-center justify-center py-12 px-6">
                               <Info className="w-8 h-8 text-amber-500 mb-3" />
                               <CardTitle className="text-base md:text-lg text-muted-foreground">
@@ -1666,6 +1671,7 @@ export function Resources() {
                               </Button>
                             </div>
                           ) : notes.length === 0 ? (
+                            // ── No resources exist at all ──
                             <div className="col-span-full flex flex-col items-center justify-center py-12 px-6">
                               <FileText className="w-8 h-8 text-gray-400 mb-3" />
                               <CardTitle className="text-base md:text-lg text-muted-foreground">
@@ -1676,7 +1682,7 @@ export function Resources() {
                               </CardDescription>
                             </div>
                           ) : (
-                            // Has notes globally but none in this specific block
+                            // ── Block is empty, but other blocks have content ──
                             <div className="col-span-full flex flex-col items-center justify-center py-12 px-6">
                               <Layers className="w-8 h-8 text-gray-400 mb-3" />
                               <CardTitle className="text-base md:text-lg text-muted-foreground">

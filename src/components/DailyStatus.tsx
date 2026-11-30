@@ -13,6 +13,8 @@ import { formatDistanceToNow } from "date-fns";
 import { motion, AnimatePresence } from "framer-motion";
 import { toast } from "sonner";
 import Cropper from "react-easy-crop";
+import { useConnectivity } from "@/context/ConnectivityContext";
+import OfflineLottie from "@/components/OfflineLottie";
 import {
     User,
     ChevronDown,
@@ -436,6 +438,7 @@ function CommentsDrawer({ post, onClose, currentUser, currentProfile, onCountCha
 
 export default function DailyStatus() {
     const user = useUser();
+    const { isOnline } = useConnectivity();
     const [isOpen, setIsOpen] = useState(false);
     const [dailyContent, setDailyContent] = useState("");
     const [dailyDuration, setDailyDuration] = useState("24h");
@@ -485,6 +488,7 @@ export default function DailyStatus() {
     // ── Load algorithmically ranked feed ──
     const loadRankedFeed = useCallback(async () => {
         if (!user?.id) return;
+        if (!isOnline) { setLoading(false); return; }
         if (isFetchingRef.current) return;
         isFetchingRef.current = true;
 
@@ -551,11 +555,15 @@ export default function DailyStatus() {
         toast.success("Feed refreshed");
     }, [loadRankedFeed]);
 
-    // ── Initial load ──
     useEffect(() => {
-        if (user?.id) loadRankedFeed();
-    }, [user?.id, loadRankedFeed]);
-
+        if (!user?.id) return;
+        if (!isOnline) {
+            // Offline → skip the RPC entirely (no waiting, no error noise)
+            setLoading(false);
+            return;
+        }
+        loadRankedFeed();
+    }, [user?.id, loadRankedFeed, isOnline]);
     // ── Refresh on focus / visibility ──
     useEffect(() => {
         const onFocus = () => {
@@ -1423,6 +1431,21 @@ export default function DailyStatus() {
                                         </motion.div>
                                     );
                                 })
+                            ) : !isOnline ? (
+                                // Offline — friendly Lottie + message
+                                <div className="w-full py-10">
+                                    <div className="flex flex-col items-center text-center px-6 max-w-sm mx-auto">
+                                        <div className="w-40 h-40 sm:w-52 sm:h-52 shrink-0">
+                                            <OfflineLottie />
+                                        </div>
+                                        <p className="mt-4 font-semibold text-slate-700 dark:text-slate-300">
+                                            You're offline
+                                        </p>
+                                        <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+                                            Community Pulse needs a connection. Posts you already loaded will stay visible.
+                                        </p>
+                                    </div>
+                                </div>
                             ) : (
                                 <div className="text-center py-10">
                                     <p className="text-sm font-medium text-slate-400">

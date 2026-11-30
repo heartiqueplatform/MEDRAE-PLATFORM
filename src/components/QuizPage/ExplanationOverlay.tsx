@@ -124,7 +124,7 @@ export function ExplanationOverlay({
 
         if (sentences.length <= 2) {
             return (
-                <p className="text-[15px] leading-[1.6] text-slate-700 dark:text-slate-300 font-medium">
+                <p className="text-[14px] leading-[1.6] text-slate-700 dark:text-slate-300 font-medium">
                     {text}
                 </p>
             );
@@ -135,7 +135,7 @@ export function ExplanationOverlay({
                 {sentences.map((sentence, idx) => (
                     <div
                         key={idx}
-                        className="text-[15px] leading-[1.6] text-slate-700 dark:text-slate-300 font-medium"
+                        className="text-[14px] leading-[1.6] text-slate-700 dark:text-slate-300 font-medium"
                     >
                         {sentence}
                     </div>
@@ -150,7 +150,7 @@ export function ExplanationOverlay({
 
         if (sentences.length <= 2) {
             return (
-                <p className="whitespace-pre-wrap text-sm leading-relaxed text-slate-600 dark:text-slate-400 italic">
+                <p className="whitespace-pre-wrap text-[13px] leading-relaxed text-slate-600 dark:text-slate-400 italic">
                     {text}
                 </p>
             );
@@ -161,7 +161,7 @@ export function ExplanationOverlay({
                 {sentences.map((sentence, idx) => (
                     <li
                         key={idx}
-                        className="whitespace-pre-wrap text-sm leading-relaxed text-slate-600 dark:text-slate-400 italic"
+                        className="whitespace-pre-wrap text-[13px] leading-relaxed text-slate-600 dark:text-slate-400 italic"
                     >
                         {sentence}
                     </li>
@@ -193,7 +193,7 @@ export function ExplanationOverlay({
                 <div className="flex items-start gap-3 min-w-0">
                     <div className="min-w-0">
                         <div className="flex items-center gap-2">
-                            <h2 className="font-bold text-lg leading-tight text-slate-900 dark:text-white">
+                            <h2 className="font-bold text-base leading-tight text-slate-900 dark:text-white">
                                 {verdict}
                             </h2>
                             {isCorrect ? (
@@ -203,7 +203,7 @@ export function ExplanationOverlay({
                             )}
                         </div>
 
-                        <p className="text-sm font-medium text-slate-500 dark:text-slate-400 mt-1">
+                        <p className="text-[13px] font-medium text-slate-500 dark:text-slate-400 mt-1">
                             {isCorrect ? (
                                 <>
                                     You selected{" "}
@@ -334,7 +334,7 @@ export function ExplanationOverlay({
                 <button
                     onClick={onClose}
                     className={`block mx-auto w-full max-w-xs sm:max-w-sm
-                                py-2.5 px-6 rounded-full font-bold text-sm
+                                py-2.5 px-6 rounded-full font-bold text-[13px]
                                 transition-transform active:scale-[0.98]
                                 ${hasScrolledToBottom
                             ? "bg-emerald-600 text-white"

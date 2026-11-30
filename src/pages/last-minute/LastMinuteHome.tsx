@@ -26,7 +26,8 @@ import { UserProfileModal } from "@/components/UserProfileModal";
 import HeroLottie from "@/components/HeroLottie";
 import UpgradeLottie from "@/components/UpgradeLottie";
 import { getCachedPremium, resolveSubscription } from "@/lib/subscription";
-
+import { useConnectivity } from "@/context/ConnectivityContext";
+import OfflineLottie from "@/components/OfflineLottie";
 // ─────────────────────────────────────────────────────────────
 // Types
 // ─────────────────────────────────────────────────────────────
@@ -116,7 +117,7 @@ export default function LastMinuteHome() {
     const navigate = useNavigate();
     const home = useHomeRoute();
     const user = useUser();
-
+    const { isOnline } = useConnectivity();
     const { role } = useUserRole();
     const mode: LastMinuteMode = role === "tutor" ? "tutor" : "student";
     const copy = useMemo(() => getLastMinuteCopy(mode), [mode]);
@@ -147,6 +148,10 @@ export default function LastMinuteHome() {
     // Load
     // ─────────────────────────────────────────────────────────────
     const reload = useCallback(async () => {
+        if (!isOnline) {                   // 👈 NEW
+            setLoading(false);
+            return;
+        }
         setLoading(true);
         setError(null);
 
@@ -205,7 +210,7 @@ export default function LastMinuteHome() {
             setTokens(profile?.tokens ?? 0);
         }
         setLoading(false);
-    }, [user?.id]);
+    }, [user?.id, isOnline]);   // 👈 add isOnline
 
     useEffect(() => { reload(); }, [reload]);
     // Resolve premium status — seed from cache, refresh in background
@@ -493,6 +498,18 @@ export default function LastMinuteHome() {
                                         </div>
                                     </div>
                                 ))}
+                            </div>
+                        ) : !isOnline ? (
+                            <div className="text-center py-12 px-4">
+                                <div className="w-40 h-40 sm:w-52 sm:h-52 mx-auto">
+                                    <OfflineLottie />
+                                </div>
+                                <p className="mt-4 font-semibold text-gray-700 dark:text-gray-300">
+                                    You're offline
+                                </p>
+                                <p className="mt-1 text-sm text-gray-500 dark:text-gray-400 max-w-xs mx-auto">
+                                    Last-Minute papers need a connection to load. Come back when you're online.
+                                </p>
                             </div>
                         ) : error ? (
                             <div className="text-center py-12 px-4">

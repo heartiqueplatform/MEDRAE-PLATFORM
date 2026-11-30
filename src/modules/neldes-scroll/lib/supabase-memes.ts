@@ -57,8 +57,8 @@ export async function recordInteraction(
     const { error } = await supabase.from("memes_interactions").insert(payload);
 
     if (error && error.code !== "23505") {
-        console.error("[recordInteraction]", error.code, error.message, error.details, "payload:", payload);
-        if (action === "like" || action === "save") throw new Error(error.message);
+        console.error("[recordInteraction]", action, error.code, error.message, "payload:", payload);
+        throw new Error(error.message);
     }
 }
 

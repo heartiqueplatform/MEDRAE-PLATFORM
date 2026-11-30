@@ -357,6 +357,8 @@ const FOOTER_HIDDEN_PREFIXES = [
   "/reset-password",
   "/menu",
   "/listen",
+  "/terms",
+  "/privacy",
   "/chat",
   "/medtube",
   "/quiz",

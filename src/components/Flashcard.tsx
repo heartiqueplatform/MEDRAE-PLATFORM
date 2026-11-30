@@ -14,7 +14,8 @@ import {
 import { supabase } from "@/lib/supabaseClient";
 import { useSession } from "@supabase/auth-helpers-react";
 import { getCardTheme, type CardTheme } from "@/lib/flashcardThemes";
-
+import { useConnectivity } from "@/context/ConnectivityContext";
+import OfflineLottie from "@/components/OfflineLottie";
 // ============================================================
 // TYPES
 // ============================================================
@@ -288,7 +289,7 @@ export const Flashcard = memo(function Flashcard({ cardId }: { cardId?: string }
     const isDark = useDarkMode();
     const viewedCardsRef = useRef<Set<string>>(new Set());
     const lastTapRef = useRef(0);
-
+    const { isOnline } = useConnectivity();
     const playTap = useCallback(() => {
         if (!tapSound || isMobile) return;
         const now = Date.now();
@@ -312,11 +313,16 @@ export const Flashcard = memo(function Flashcard({ cardId }: { cardId?: string }
     // ── Load card ──────────────────────────────────────────
     useEffect(() => {
         if (!user?.id) { setLoading(false); return; }
+
+        // 👇 MOVE THIS HERE — skip the 7s RPC when offline
+        if (!isOnline) { setLoading(false); setNoCard(true); return; }
+
         isMounted.current = true;
         const load = async () => {
             setLoading(true);
             try {
                 const picked = await pickFlashcard(user.id);
+                // 👈 REMOVE the `if (!isOnline)` line that was here
                 if (!isMounted.current) return;
                 if (!picked) { setNoCard(true); return; }
                 setCard({ ...picked, views_count: picked.views_count + 1 });
@@ -344,7 +350,7 @@ export const Flashcard = memo(function Flashcard({ cardId }: { cardId?: string }
         };
         load();
         return () => { isMounted.current = false; };
-    }, [user?.id, cardId]);
+    }, [user?.id, cardId, isOnline]);
 
     // ── Save ───────────────────────────────────────────────
     const handleSave = useCallback(async () => {
@@ -584,6 +590,25 @@ export const Flashcard = memo(function Flashcard({ cardId }: { cardId?: string }
     if (loading) return LoadingSkeleton;
 
     if (noCard || !card) {
+        // 👇 NEW: distinguish offline from "all done"
+        if (!isOnline) {
+            return (
+                <div className="w-full py-10 rounded-none bg-muted border border-border">
+                    <div className="flex flex-col items-center text-center px-6">
+                        <div className="w-40 h-40 shrink-0">
+                            <OfflineLottie />
+                        </div>
+                        <p className="mt-4 text-muted-foreground font-semibold">
+                            You're offline
+                        </p>
+                        <p className="mt-1 text-sm text-muted-foreground max-w-xs">
+                            Flashcards need a connection to load. Come back when you're online.
+                        </p>
+                    </div>
+                </div>
+            );
+        }
+
         return (
             <div className="w-full py-10 rounded-none bg-muted border border-border">
                 <p className="text-center text-muted-foreground font-semibold">
@@ -592,7 +617,6 @@ export const Flashcard = memo(function Flashcard({ cardId }: { cardId?: string }
             </div>
         );
     }
-
     return (
         <>
             {/* 🔥 Shell — per-unit gradient */}

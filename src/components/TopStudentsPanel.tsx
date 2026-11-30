@@ -12,6 +12,7 @@ import { useNavigate } from "react-router-dom";
 import { UserProfileModal } from "@/components/UserProfileModal";
 import { useToast } from "@/components/ui/use-toast";
 import HeroLottie from "@/components/HeroLottie";
+import OfflineLottie from "./OfflineLottie";
 interface TriviaQuestion {
     id: string;
     question_text: string;
@@ -456,7 +457,7 @@ const TriviaEmptyState = memo(({
 }) => (
     <div className="w-full min-h-[320px] flex flex-col items-center justify-center px-4 py-8 text-center">
         <div className="w-full max-w-[180px] mx-auto">
-            <HeroLottie />
+            <OfflineLottie />
         </div>
 
         <h3 className="mt-2 text-base font-bold text-slate-900 dark:text-white">

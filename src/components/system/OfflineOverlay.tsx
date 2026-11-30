@@ -128,14 +128,16 @@ export function OfflineOverlay() {
                         <p
                             id="offline-desc"
                             className="
-                                text-sm sm:text-base
-                                text-slate-500 dark:text-slate-400
-                                leading-relaxed
-                            "
+        text-sm sm:text-base
+        text-slate-500 dark:text-slate-400
+        leading-relaxed
+    "
                         >
-                            No internet connection detected. You can still browse
-                            what's already loaded. New content will sync once
-                            you're back online.
+                            <span className="font-bold text-red-600 dark:text-red-500">Medrae</span>{" "}
+                            <span className="font-bold text-slate-900 dark:text-white">Nursing</span>{" "}
+                            works best when connected. No internet connection detected you
+                            can still browse what's already loaded. New content will sync
+                            once you're back online.
                         </p>
                     </div>
 

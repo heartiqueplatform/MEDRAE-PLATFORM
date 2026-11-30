@@ -7,7 +7,6 @@ import { useCallback, useState } from "react";
 import {
     recordInteraction,
     removeInteraction,
-    incrementShare,
 } from "../lib/supabase-memes";
 import { watermarkImage, downloadBlob } from "../lib/image-watermark";
 import { shareImageUrl } from "../lib/cloudinary";
@@ -103,19 +102,17 @@ export function usePostInteraction({ post, onUpdate }: UsePostInteractionArgs) {
             setError(null);
 
             // ── Optimistic: bump shares_count immediately ──
+            // The DB trigger (memes_bump_counter) will bump the real
+            // shares_count once when the interaction row lands.
             const prevShares = postArg.shares_count ?? 0;
             onUpdate(postArg.id, { shares_count: prevShares + 1 });
 
-            // ── Analytics (fire-and-forget, ignore 23505/409) ──
+            // ── Record the share (trigger bumps shares_count) ──
+            // Single owner — do NOT also call incrementShare().
             recordInteraction(postArg.id, "share", target).catch((err) => {
-                console.warn("[share] analytics failed:", err);
-            });
-
-            // ── DB counter bump (every tap counts) ──
-            incrementShare(postArg.id).catch((err) => {
                 // Revert the optimistic bump on failure
                 onUpdate(postArg.id, { shares_count: prevShares });
-                console.warn("[share] counter bump failed:", err);
+                console.warn("[share] counter failed:", err);
             });
 
             try {
@@ -209,6 +206,9 @@ export function usePostInteraction({ post, onUpdate }: UsePostInteractionArgs) {
         if (!post.image_url) return;
         setDownloading(true);
         setError(null);
+
+        const prevCount = post.downloads_count ?? 0;
+
         try {
             const blob = await watermarkImage(shareImageUrl(post.image_url), {
                 title: post.title,
@@ -216,15 +216,31 @@ export function usePostInteraction({ post, onUpdate }: UsePostInteractionArgs) {
                 linkUrl: postUrl(post.id),
             });
             downloadBlob(blob, `medrae-${post.id}.jpg`);
-            recordInteraction(post.id, "download").catch((err) => {
-                console.warn("[download] analytics failed:", err);
-            });
+
+            // Optimistic +1 — matches the DB trigger's +1
+            onUpdate(post.id, { downloads_count: prevCount + 1 });
+
+            // Trigger bumps downloads_count once. If it fails, revert.
+            try {
+                await recordInteraction(post.id, "download");
+            } catch (err: any) {
+                onUpdate(post.id, { downloads_count: prevCount });
+                console.warn("[download] counter failed:", err);
+                // File already saved — don't surface a scary error.
+            }
         } catch (e: any) {
             setError(e?.message ?? "Could not download");
         } finally {
             setDownloading(false);
         }
-    }, [post.id, post.image_url, post.title, post.caption]);
+    }, [
+        post.id,
+        post.image_url,
+        post.title,
+        post.caption,
+        post.downloads_count,
+        onUpdate,
+    ]);
 
     return {
         toggleLike,

@@ -2,6 +2,8 @@
 import { useEffect, useState, useCallback } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { supabase } from "@/lib/supabaseClient";
+import { useConnectivity } from "@/context/ConnectivityContext";
+import OfflineLottie from "@/components/OfflineLottie";
 import {
     ChevronLeft,
     ChevronDown,
@@ -85,6 +87,9 @@ const StudentResultsPage = () => {
     const [errorMessage, setErrorMessage] = useState("");
     const [errorType, setErrorType] = useState<"auth" | "network" | "server" | "general">("general");
 
+    // 👇 Unified connectivity source
+    const { isOnline } = useConnectivity();
+
     const handleBack = useCallback(() => {
         tap();
         if (window.history.length > 1) navigate(-1);
@@ -93,6 +98,14 @@ const StudentResultsPage = () => {
 
     useEffect(() => {
         const fetchData = async () => {
+            // ── OFFLINE: never wait, never call Supabase ──
+            if (!isOnline) {
+                setLoading(false);
+                setErrorMessage("Oops! Looks like you're offline. Check your connection and try again.");
+                setErrorType("network");
+                return;
+            }
+
             try {
                 if (!paper_id || !/^[0-9a-fA-F-]{36}$/.test(paper_id)) {
                     setErrorMessage("This exam link doesn't look right. Please check and try again.");
@@ -129,8 +142,13 @@ const StudentResultsPage = () => {
                     .maybeSingle();
 
                 if (paperErr) {
-                    setErrorMessage("Having trouble loading this exam. Pull down to refresh!");
-                    setErrorType("server");
+                    if (paperErr.message?.includes("fetch") || paperErr.message?.includes("network") || !navigator.onLine) {
+                        setErrorMessage("Oops! Looks like you're offline. Check your connection and try again.");
+                        setErrorType("network");
+                    } else {
+                        setErrorMessage("Having trouble loading this exam. Pull down to refresh!");
+                        setErrorType("server");
+                    }
                     setLoading(false);
                     return;
                 }
@@ -158,14 +176,19 @@ const StudentResultsPage = () => {
                     .eq("user_id", user.id);
                 setAnswers(answersData || []);
             } catch (err) {
-                setErrorMessage("Something unexpected happened. Please try again.");
-                setErrorType("general");
+                if (!isOnline || !navigator.onLine) {
+                    setErrorMessage("Oops! Looks like you're offline. Check your connection and try again.");
+                    setErrorType("network");
+                } else {
+                    setErrorMessage("Something unexpected happened. Please try again.");
+                    setErrorType("general");
+                }
             } finally {
                 setLoading(false);
             }
         };
         fetchData();
-    }, [paper_id]);
+    }, [paper_id, isOnline]);
 
     /* ─── LOADING ───────────────────────────────────────────── */
     if (loading) return <ResultsDetailSkeleton />;
@@ -193,6 +216,63 @@ const StudentResultsPage = () => {
         };
         const ErrorIcon = errorIcons[errorType];
 
+        // ── UNIFIED OFFLINE STATE (overrides everything else) ──
+        if (errorType === "network") {
+            return (
+                <div className="fixed inset-0 flex flex-col bg-slate-50 dark:bg-[#0d1117] text-slate-900 dark:text-white">
+                    <header className="shrink-0 flex items-center gap-2 px-2 h-14
+                                       bg-white dark:bg-[#0d1117] border-0 z-30 safe-top">
+                        <button
+                            onClick={handleBack}
+                            aria-label="Go back"
+                            className="h-10 w-10 rounded-full flex items-center justify-center
+                                       text-slate-700 dark:text-slate-200
+                                       active:bg-slate-100 dark:active:bg-white/5
+                                       transition-colors shrink-0"
+                            style={{ touchAction: "manipulation" }}
+                        >
+                            <ChevronLeft className="h-5 w-5" strokeWidth={2.5} />
+                        </button>
+                        <div className="flex-1 min-w-0">
+                            <h1 className="text-base font-bold leading-tight truncate">
+                                Results
+                            </h1>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-tight truncate">
+                                Offline
+                            </p>
+                        </div>
+                    </header>
+                    <main className="flex-1 min-h-0 overflow-y-auto no-scrollbar flex items-center justify-center px-6 py-6">
+                        <div className="text-center max-w-sm">
+                            <div className="w-40 h-40 sm:w-52 sm:h-52 mx-auto">
+                                <OfflineLottie />
+                            </div>
+                            <h2 className="mt-4 text-base font-bold mb-2">
+                                You're offline
+                            </h2>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 mb-5 leading-relaxed">
+                                Exam results need a connection to load. Come back when you're online.
+                            </p>
+                            <button
+                                onClick={() => { tap(); window.location.reload(); }}
+                                disabled={!isOnline}
+                                className="h-10 px-4 rounded-xl bg-blue-600 text-white
+                                           text-sm font-bold
+                                           flex items-center justify-center gap-1.5 mx-auto
+                                           active:scale-[0.97] transition-transform
+                                           disabled:opacity-50 disabled:active:scale-100"
+                                style={{ touchAction: "manipulation" }}
+                            >
+                                <RefreshCw className="h-3.5 w-3.5" />
+                                Try again
+                            </button>
+                        </div>
+                    </main>
+                </div>
+            );
+        }
+
+        // ── Other errors — keep original UI ──
         return (
             <div className="fixed inset-0 flex flex-col bg-slate-50 dark:bg-[#0d1117] text-slate-900 dark:text-white">
                 <header className="shrink-0 flex items-center gap-2 px-2 h-14
@@ -232,19 +312,6 @@ const StudentResultsPage = () => {
                             {errorMessage}
                         </p>
                         <div className="flex gap-2 justify-center flex-wrap">
-                            {errorType === "network" && (
-                                <button
-                                    onClick={() => { tap(); window.location.reload(); }}
-                                    className="h-10 px-4 rounded-xl bg-blue-600 text-white
-                                               text-sm font-bold
-                                               flex items-center justify-center gap-1.5
-                                               active:scale-[0.97] transition-transform"
-                                    style={{ touchAction: "manipulation" }}
-                                >
-                                    <RefreshCw className="h-3.5 w-3.5" />
-                                    Try again
-                                </button>
-                            )}
                             {errorType === "auth" && (
                                 <button
                                     onClick={() => { tap(); navigate("/login"); }}
