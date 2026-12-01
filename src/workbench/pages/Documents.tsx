@@ -7,22 +7,22 @@ import { useAuth } from "@/context/AuthProvider";
 import { db, type WorkbenchDocument, type Attachment } from "../db/schema";
 import { createRecord, updateRecord, softDeleteRecord } from "../db/repo";
 import { getDeviceId } from "../db/device";
-import { Card } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import {
-    Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
-} from "@/components/ui/dialog";
 import {
     Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
-import { Plus, Trash2, FileText, Paperclip, Download, AlertCircle } from "lucide-react";
+import {
+    Plus, Trash2, FileText, Paperclip, Download, AlertCircle,
+    FilePlus2, X,
+} from "lucide-react";
 import { EmptyState } from "../components/EmptyState";
 import { ConfirmDialog } from "../components/ConfirmDialog";
-import { useToast } from "@/components/ui/use-toast";
+import { SheetPanel, SheetField, SheetGrid, SheetFooter } from "../components/SheetPanel";
+import {
+    CARD, BTN_PRIMARY, BTN_SOFT, BTN_GHOST, BTN_DANGER,
+    H1, INPUT, TEXTAREA,
+} from "../ui/tokens";
 
 const MAX_BYTES = 5 * 1024 * 1024; // 5 MB per file
 const ACCEPTED_MIMES = [
@@ -69,9 +69,14 @@ function daysUntilExpiry(ms: number | null): number | null {
     return Math.ceil((ms - Date.now()) / (24 * 60 * 60 * 1000));
 }
 
+function formatBytes(bytes: number): string {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 export default function DocumentsPage() {
     const { user } = useAuth();
-    const { toast } = useToast();
     const uid = user?.id ?? "";
     const [params] = useSearchParams();
 
@@ -81,6 +86,7 @@ export default function DocumentsPage() {
     const [pendingFile, setPendingFile] = useState<File | null>(null);
     const [busy, setBusy] = useState(false);
     const [confirmDelete, setConfirmDelete] = useState<WorkbenchDocument | null>(null);
+    const [fileError, setFileError] = useState<string | null>(null);
 
     const documents = useLiveQuery(
         () =>
@@ -106,6 +112,7 @@ export default function DocumentsPage() {
         setEditing(null);
         setForm(emptyForm());
         setPendingFile(null);
+        setFileError(null);
         setEditorOpen(true);
     }
 
@@ -120,36 +127,29 @@ export default function DocumentsPage() {
             notes: d.notes,
         });
         setPendingFile(null);
+        setFileError(null);
         setEditorOpen(true);
     }
 
     async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
         const file = e.target.files?.[0];
         if (!file) return;
+        setFileError(null);
         if (file.size > MAX_BYTES) {
-            toast({
-                title: "File too large",
-                description: `Max ${MAX_BYTES / (1024 * 1024)} MB.`,
-                variant: "destructive",
-            });
+            setFileError(`File is too large. Max ${MAX_BYTES / (1024 * 1024)} MB.`);
+            e.target.value = "";
             return;
         }
         if (!ACCEPTED_MIMES.includes(file.type)) {
-            toast({
-                title: "Unsupported file type",
-                description: "Use PDF, JPG, PNG, WEBP, DOC or DOCX.",
-                variant: "destructive",
-            });
+            setFileError("Unsupported type. Use PDF, JPG, PNG, WEBP, DOC or DOCX.");
+            e.target.value = "";
             return;
         }
         setPendingFile(file);
     }
 
     async function handleSave() {
-        if (!form.title.trim()) {
-            toast({ title: "Title required", variant: "destructive" });
-            return;
-        }
+        if (!form.title.trim()) return;
         if (!uid) return;
         setBusy(true);
         try {
@@ -158,7 +158,6 @@ export default function DocumentsPage() {
             let attachment_size = editing?.attachment_size ?? null;
 
             if (pendingFile) {
-                // Remove old attachment if replacing
                 if (editing?.attachment_blob_id) {
                     await db.attachments.delete(editing.attachment_blob_id);
                 }
@@ -201,13 +200,6 @@ export default function DocumentsPage() {
             }
             setEditorOpen(false);
             setPendingFile(null);
-            toast({ title: editing ? "Document updated" : "Document added" });
-        } catch (err: any) {
-            toast({
-                title: "Could not save",
-                description: err?.message ?? "Try again.",
-                variant: "destructive",
-            });
         } finally {
             setBusy(false);
         }
@@ -222,7 +214,6 @@ export default function DocumentsPage() {
             }
             await softDeleteRecord("document", confirmDelete.id);
             setConfirmDelete(null);
-            toast({ title: "Document deleted" });
         } finally {
             setBusy(false);
         }
@@ -231,10 +222,7 @@ export default function DocumentsPage() {
     async function handleDownload(d: WorkbenchDocument) {
         if (!d.attachment_blob_id) return;
         const att = await db.attachments.get(d.attachment_blob_id);
-        if (!att) {
-            toast({ title: "File not found", variant: "destructive" });
-            return;
-        }
+        if (!att) return;
         const url = URL.createObjectURL(att.blob);
         const a = document.createElement("a");
         a.href = url;
@@ -244,22 +232,29 @@ export default function DocumentsPage() {
     }
 
     return (
-        <div className="space-y-4">
-            <div className="flex items-center justify-between gap-2">
-                <h1 className="text-lg font-semibold tracking-tight">Documents</h1>
-                <Button onClick={openNew} size="sm" className="rounded-xl h-9">
-                    <Plus className="h-4 w-4 mr-1" /> New
-                </Button>
+        <div className="space-y-5 px-4 md:px-6 pb-24">
+            {/* header */}
+            <div className="flex items-center justify-between gap-3 pt-1">
+                <h1 className={H1}>Documents</h1>
+                <button
+                    onClick={openNew}
+                    className={`${BTN_PRIMARY} px-3.5 inline-flex items-center gap-1.5 text-sm`}
+                >
+                    <Plus className="h-4 w-4" /> New
+                </button>
             </div>
 
+            {/* expiring banner — tint only */}
             {expiringSoon.length > 0 && (
-                <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-3 flex items-start gap-2">
-                    <AlertCircle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
-                    <div className="flex-1 text-xs">
-                        <strong className="text-amber-900 dark:text-amber-200">
+                <div className="rounded-2xl bg-amber-500/[0.08] dark:bg-amber-400/[0.10] p-3.5 flex items-start gap-3">
+                    <div className="h-7 w-7 rounded-full bg-amber-500/15 dark:bg-amber-400/20 flex items-center justify-center shrink-0">
+                        <AlertCircle className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                        <p className="text-xs font-semibold text-amber-900 dark:text-amber-200">
                             {expiringSoon.length} document{expiringSoon.length === 1 ? "" : "s"} expiring soon
-                        </strong>
-                        <p className="text-muted-foreground mt-0.5">
+                        </p>
+                        <p className="text-[11px] text-amber-800/80 dark:text-amber-200/70 mt-0.5 leading-relaxed truncate">
                             {expiringSoon.slice(0, 2).map((d) => d.title).join(", ")}
                             {expiringSoon.length > 2 && ` +${expiringSoon.length - 2} more`}
                         </p>
@@ -267,6 +262,7 @@ export default function DocumentsPage() {
                 </div>
             )}
 
+            {/* list */}
             {documents.length === 0 ? (
                 <EmptyState
                     icon={FileText}
@@ -276,51 +272,76 @@ export default function DocumentsPage() {
                     onAction={openNew}
                 />
             ) : (
-                <div className="space-y-2">
+                <div className="space-y-2.5">
                     {documents.map((d) => {
                         const days = daysUntilExpiry(d.expiry_date);
                         const expired = days !== null && days < 0;
                         const soon = days !== null && days >= 0 && days <= 60;
                         return (
-                            <Card key={d.id} className="rounded-xl">
-                                <div className="flex items-start gap-3 p-3">
-                                    <div className="h-9 w-9 rounded-lg bg-blue-500/10 flex items-center justify-center shrink-0">
+                            <div
+                                key={d.id}
+                                className={`${CARD} group overflow-hidden transition-all active:scale-[0.995]`}
+                            >
+                                <div className="flex items-start gap-3 p-3.5">
+                                    {/* icon well */}
+                                    <div className="h-9 w-9 rounded-xl bg-blue-500/10 dark:bg-blue-400/10 flex items-center justify-center shrink-0">
                                         <FileText className="h-4 w-4 text-blue-600 dark:text-blue-400" />
                                     </div>
-                                    <button onClick={() => openEdit(d)} className="flex-1 min-w-0 text-left">
-                                        <div className="flex items-center gap-2 flex-wrap">
+
+                                    {/* body */}
+                                    <button
+                                        onClick={() => openEdit(d)}
+                                        className="flex-1 min-w-0 text-left"
+                                    >
+                                        <div className="flex items-center gap-1.5 flex-wrap">
                                             <p className="text-sm font-medium truncate">{d.title}</p>
                                             {expired && (
-                                                <Badge variant="secondary" className="text-[10px] px-1.5 py-0 h-4 border-0 bg-rose-500/15 text-rose-600">
+                                                <span className="inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider bg-rose-500/10 text-rose-600 dark:text-rose-400">
+                                                    <span className="h-1 w-1 rounded-full bg-rose-500" />
                                                     Expired
-                                                </Badge>
+                                                </span>
                                             )}
                                             {soon && (
-                                                <Badge variant="secondary" className="text-[10px] px-1.5 py-0 h-4 border-0 bg-amber-500/15 text-amber-700">
+                                                <span className="inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider bg-amber-500/10 text-amber-700 dark:text-amber-400">
+                                                    <span className="h-1 w-1 rounded-full bg-amber-500" />
                                                     {days}d left
-                                                </Badge>
+                                                </span>
                                             )}
                                         </div>
-                                        <p className="text-[11px] text-muted-foreground mt-0.5">
+                                        <p className="text-[11px] text-muted-foreground mt-1 tabular-nums">
                                             {d.category}
-                                            {d.issuer && ` · ${d.issuer}`}
+                                            {d.issuer && <> · {d.issuer}</>}
                                             {d.expiry_date && (
-                                                <> · expires {new Date(d.expiry_date).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}</>
+                                                <>
+                                                    {" · "}
+                                                    expires{" "}
+                                                    {new Date(d.expiry_date).toLocaleDateString(undefined, {
+                                                        day: "numeric",
+                                                        month: "short",
+                                                        year: "numeric",
+                                                    })}
+                                                </>
                                             )}
                                         </p>
                                         {d.attachment_blob_id && (
-                                            <p className="text-[10px] text-muted-foreground mt-1 flex items-center gap-1">
-                                                <Paperclip className="h-2.5 w-2.5" /> Attachment ·{" "}
-                                                {((d.attachment_size ?? 0) / 1024).toFixed(0)} KB
+                                            <p className="text-[10px] text-muted-foreground/70 mt-1.5 flex items-center gap-1">
+                                                <Paperclip className="h-2.5 w-2.5" />
+                                                Attachment
+                                                <span className="text-muted-foreground/40">·</span>
+                                                <span className="tabular-nums">
+                                                    {formatBytes(d.attachment_size ?? 0)}
+                                                </span>
                                             </p>
                                         )}
                                     </button>
-                                    <div className="flex flex-col gap-0.5">
+
+                                    {/* actions */}
+                                    <div className="flex flex-col gap-0.5 shrink-0">
                                         {d.attachment_blob_id && (
                                             <button
                                                 onClick={() => handleDownload(d)}
                                                 aria-label="Download attachment"
-                                                className="h-7 w-7 rounded-lg flex items-center justify-center text-muted-foreground hover:bg-muted"
+                                                className={`${BTN_GHOST} h-7 w-7`}
                                             >
                                                 <Download className="h-3.5 w-3.5" />
                                             </button>
@@ -328,131 +349,180 @@ export default function DocumentsPage() {
                                         <button
                                             onClick={() => setConfirmDelete(d)}
                                             aria-label="Delete document"
-                                            className="h-7 w-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                                            className={`${BTN_DANGER} h-7 w-7 opacity-60 md:opacity-0 md:group-hover:opacity-100 transition-opacity`}
                                         >
                                             <Trash2 className="h-3.5 w-3.5" />
                                         </button>
                                     </div>
                                 </div>
-                            </Card>
+                            </div>
                         );
                     })}
                 </div>
             )}
 
-            <Dialog open={editorOpen} onOpenChange={setEditorOpen}>
-                <DialogContent className="rounded-2xl max-w-md max-h-[90dvh] overflow-y-auto">
-                    <DialogHeader>
-                        <DialogTitle className="text-base">
-                            {editing ? "Edit document" : "New document"}
-                        </DialogTitle>
-                    </DialogHeader>
-                    <div className="space-y-3">
-                        <div>
-                            <Label className="text-xs">Title</Label>
+            {/* editor sheet */}
+            <SheetPanel
+                open={editorOpen}
+                onOpenChange={setEditorOpen}
+                title={editing ? "Edit document" : "New document"}
+                description={editing ? "Update the details below." : "Files stay on this device only."}
+                footer={
+                    <SheetFooter>
+                        <button
+                            onClick={() => setEditorOpen(false)}
+                            className={`${BTN_SOFT} flex-1 text-sm`}
+                            disabled={busy}
+                        >
+                            Cancel
+                        </button>
+                        <button
+                            onClick={handleSave}
+                            className={`${BTN_PRIMARY} flex-[1.5] text-sm disabled:opacity-50`}
+                            disabled={busy || !form.title.trim()}
+                        >
+                            {busy ? "Saving…" : editing ? "Save changes" : "Add document"}
+                        </button>
+                    </SheetFooter>
+                }
+            >
+                <div className="space-y-4 pt-1">
+                    <SheetField label="Title">
+                        <Input
+                            value={form.title}
+                            onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
+                            placeholder="e.g. NCK practising licence"
+                            className={INPUT}
+                            autoFocus
+                        />
+                    </SheetField>
+
+                    <SheetField label="Category">
+                        <Select
+                            value={form.category}
+                            onValueChange={(v) => setForm((f) => ({ ...f, category: v }))}
+                        >
+                            <SelectTrigger className={`${INPUT} w-full`}>
+                                <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                                {CATEGORIES.map((c) => (
+                                    <SelectItem key={c} value={c}>{c}</SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+                    </SheetField>
+
+                    <SheetGrid>
+                        <SheetField label="Issue date">
                             <Input
-                                value={form.title}
-                                onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
-                                placeholder="e.g. NCK practising licence"
-                                className="mt-1 h-10 rounded-xl"
-                                autoFocus
+                                type="date"
+                                value={form.issue_date}
+                                onChange={(e) => setForm((f) => ({ ...f, issue_date: e.target.value }))}
+                                className={INPUT}
                             />
-                        </div>
-                        <div>
-                            <Label className="text-xs">Category</Label>
-                            <Select
-                                value={form.category}
-                                onValueChange={(v) => setForm((f) => ({ ...f, category: v }))}
-                            >
-                                <SelectTrigger className="mt-1 h-10 rounded-xl">
-                                    <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    {CATEGORIES.map((c) => (
-                                        <SelectItem key={c} value={c}>{c}</SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
-                        </div>
-                        <div className="grid grid-cols-2 gap-2">
-                            <div>
-                                <Label className="text-xs">Issue date</Label>
-                                <Input
-                                    type="date"
-                                    value={form.issue_date}
-                                    onChange={(e) => setForm((f) => ({ ...f, issue_date: e.target.value }))}
-                                    className="mt-1 h-10 rounded-xl"
-                                />
-                            </div>
-                            <div>
-                                <Label className="text-xs">Expiry date</Label>
-                                <Input
-                                    type="date"
-                                    value={form.expiry_date}
-                                    onChange={(e) => setForm((f) => ({ ...f, expiry_date: e.target.value }))}
-                                    className="mt-1 h-10 rounded-xl"
-                                />
-                            </div>
-                        </div>
-                        <div>
-                            <Label className="text-xs">Issuer</Label>
+                        </SheetField>
+                        <SheetField label="Expiry date">
                             <Input
-                                value={form.issuer}
-                                onChange={(e) => setForm((f) => ({ ...f, issuer: e.target.value }))}
-                                placeholder="Optional"
-                                className="mt-1 h-10 rounded-xl"
+                                type="date"
+                                value={form.expiry_date}
+                                onChange={(e) => setForm((f) => ({ ...f, expiry_date: e.target.value }))}
+                                className={INPUT}
                             />
-                        </div>
-                        <div>
-                            <Label className="text-xs">Notes</Label>
-                            <Textarea
-                                value={form.notes}
-                                onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))}
-                                rows={2}
-                                className="mt-1 rounded-xl resize-none"
-                            />
-                        </div>
-                        <div>
-                            <Label className="text-xs">Attachment (local only)</Label>
+                        </SheetField>
+                    </SheetGrid>
+
+                    <SheetField label="Issuer" hint="Optional">
+                        <Input
+                            value={form.issuer}
+                            onChange={(e) => setForm((f) => ({ ...f, issuer: e.target.value }))}
+                            placeholder="Issuing body"
+                            className={INPUT}
+                        />
+                    </SheetField>
+
+                    <SheetField label="Notes" hint="Optional">
+                        <Textarea
+                            value={form.notes}
+                            onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))}
+                            placeholder="Anything worth remembering…"
+                            rows={2}
+                            className={TEXTAREA}
+                        />
+                    </SheetField>
+
+                    {/* attachment picker — custom, no native file input visible */}
+                    <div>
+                        <p className="text-[11px] font-medium text-muted-foreground px-0.5 mb-1.5">
+                            Attachment
+                        </p>
+
+                        {/* current or picked file */}
+                        {(pendingFile || (editing?.attachment_blob_id && !pendingFile)) && (
+                            <div className="rounded-2xl bg-muted/40 px-3.5 py-3 flex items-center gap-3 mb-2">
+                                <div className="h-8 w-8 rounded-xl bg-primary/10 dark:bg-primary/15 flex items-center justify-center shrink-0">
+                                    <FileText className="h-4 w-4 text-primary" />
+                                </div>
+                                <div className="flex-1 min-w-0">
+                                    <p className="text-xs font-medium truncate">
+                                        {pendingFile
+                                            ? pendingFile.name
+                                            : "Existing attachment"}
+                                    </p>
+                                    <p className="text-[10px] text-muted-foreground tabular-nums mt-0.5">
+                                        {pendingFile
+                                            ? formatBytes(pendingFile.size)
+                                            : formatBytes(editing?.attachment_size ?? 0)}
+                                    </p>
+                                </div>
+                                {pendingFile ? (
+                                    <button
+                                        type="button"
+                                        onClick={() => setPendingFile(null)}
+                                        aria-label="Remove file"
+                                        className="h-6 w-6 rounded-full bg-muted-foreground/10 hover:bg-muted-foreground/20 flex items-center justify-center shrink-0 transition-colors"
+                                    >
+                                        <X className="h-3 w-3 text-muted-foreground" />
+                                    </button>
+                                ) : null}
+                            </div>
+                        )}
+
+                        {/* picker button — label wraps hidden input */}
+                        <label
+                            className="flex items-center justify-center gap-2 h-10 rounded-xl bg-muted/50 text-sm font-medium text-foreground hover:bg-muted/70 active:scale-[0.98] transition-all cursor-pointer"
+                        >
+                            <FilePlus2 className="h-4 w-4 text-muted-foreground" />
+                            {pendingFile || editing?.attachment_blob_id
+                                ? "Replace file"
+                                : "Choose file"}
                             <input
                                 type="file"
                                 accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx"
                                 onChange={handleFileChange}
-                                className="mt-1 w-full text-xs file:h-9 file:rounded-lg file:border-0 file:bg-primary file:text-primary-foreground file:text-xs file:font-medium file:px-3 file:mr-2"
+                                className="sr-only"
                             />
-                            {pendingFile && (
-                                <p className="text-[10px] text-muted-foreground mt-1">
-                                    {pendingFile.name} · {(pendingFile.size / 1024).toFixed(0)} KB
-                                </p>
-                            )}
-                            {editing?.attachment_blob_id && !pendingFile && (
-                                <p className="text-[10px] text-muted-foreground mt-1">
-                                    Existing attachment will be replaced if you pick a new file.
-                                </p>
-                            )}
-                        </div>
+                        </label>
+
+                        {fileError && (
+                            <p className="text-[10px] text-rose-600 dark:text-rose-400 mt-1.5 px-0.5">
+                                {fileError}
+                            </p>
+                        )}
+                        {!fileError && (
+                            <p className="text-[10px] text-muted-foreground/70 mt-1.5 px-0.5">
+                                PDF, JPG, PNG, WEBP, DOC, DOCX · up to 5 MB
+                            </p>
+                        )}
                     </div>
-                    <DialogFooter className="gap-2">
-                        <Button
-                            variant="outline"
-                            onClick={() => setEditorOpen(false)}
-                            className="rounded-xl h-10"
-                            disabled={busy}
-                        >
-                            Cancel
-                        </Button>
-                        <Button onClick={handleSave} className="rounded-xl h-10" disabled={busy}>
-                            {busy ? "Saving…" : editing ? "Save" : "Add"}
-                        </Button>
-                    </DialogFooter>
-                </DialogContent>
-            </Dialog>
+                </div>
+            </SheetPanel>
 
             <ConfirmDialog
                 open={!!confirmDelete}
                 onOpenChange={(v) => !v && setConfirmDelete(null)}
                 title="Delete this document?"
-                description="This removes the record AND any attached file from this device."
+                description="This removes the record and any attached file from this device."
                 onConfirm={handleDelete}
                 busy={busy}
             />

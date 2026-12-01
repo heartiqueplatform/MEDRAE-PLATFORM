@@ -17,6 +17,7 @@ import { DeferredMount } from "@/components/DeferredMount";
 import StudentFilters, { type StudentFilter } from "@/components/student/StudentFilters";
 import StudentSections from "@/components/student/StudentSections";
 import StudentCommunityCards from "@/components/student/StudentCommunityCards";
+import { WorkbenchCard } from "@/components/workbench/WorkbenchCard";
 
 /* ============================================================
    Rank Celebration Overlay (unchanged)
@@ -563,6 +564,8 @@ export default function StudentDashboard() {
       <Referral />
 
       <div className="w-full space-y-2 md:px-4 lg:px-6">
+
+
         <StudentFilters activeId={activeFilter} onChange={handleFilterChange} />
 
         {/* ✅ ALL filterable sections including Proctorium now live inside StudentSections */}

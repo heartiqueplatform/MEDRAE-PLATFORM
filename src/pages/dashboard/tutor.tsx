@@ -28,6 +28,7 @@ import { UserProfileModal } from "@/components/UserProfileModal";
 
 import { fetchWithDedupe, lsGet, lsSet, cacheInvalidate } from "@/lib/tutor/cache";
 import { tap } from "@/lib/tutor/tap";
+import { WorkbenchCard } from "@/components/workbench/WorkbenchCard";
 
 // ---------------------------------------------------------------
 // Types (server shapes)
@@ -413,7 +414,7 @@ export default function TutorDashboard() {
           bestStreak={bestStreak}
           studentCount={totalStudents}
         />
-
+        <WorkbenchCard variant="hero" />
         <TutorQuickAction />
         <TutorShare />
 

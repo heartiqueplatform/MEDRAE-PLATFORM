@@ -5,24 +5,20 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { useAuth } from "@/context/AuthProvider";
 import { db, type ClinicalLog, type ExperienceLevel } from "../db/schema";
 import { createRecord, updateRecord, softDeleteRecord } from "../db/repo";
-import { Card } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import {
-    Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
-} from "@/components/ui/dialog";
 import {
     Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
 import {
-    Plus, Trash2, Search, ShieldAlert, Stethoscope, CheckCircle2,
+    Plus, Trash2, Search, ShieldAlert, Stethoscope, CheckCircle2, X,
 } from "lucide-react";
 import { EmptyState } from "../components/EmptyState";
 import { ConfirmDialog } from "../components/ConfirmDialog";
-import { useToast } from "@/components/ui/use-toast";
+import { SheetPanel, SheetField, SheetGrid, SheetFooter } from "../components/SheetPanel";
+import {
+    CARD, BTN_PRIMARY, BTN_SOFT, BTN_DANGER, H1, INPUT, TEXTAREA,
+} from "../ui/tokens";
 
 const CATEGORIES = [
     "Patient assessment", "Medication administration", "Wound care",
@@ -31,11 +27,31 @@ const CATEGORIES = [
     "Clinical procedures", "Other",
 ];
 
-const LEVEL_META: Record<ExperienceLevel, { label: string; color: string }> = {
-    observed: { label: "Observed", color: "bg-slate-500/15 text-slate-600 dark:text-slate-400" },
-    assisted: { label: "Assisted", color: "bg-blue-500/15 text-blue-600 dark:text-blue-400" },
-    supervised: { label: "Supervised", color: "bg-amber-500/15 text-amber-600 dark:text-amber-400" },
-    independent: { label: "Independent", color: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400" },
+const LEVEL_META: Record<ExperienceLevel, { label: string; tint: string; text: string; dot: string }> = {
+    observed: {
+        label: "Observed",
+        tint: "bg-slate-500/10 dark:bg-slate-400/10",
+        text: "text-slate-600 dark:text-slate-400",
+        dot: "bg-slate-500",
+    },
+    assisted: {
+        label: "Assisted",
+        tint: "bg-blue-500/10 dark:bg-blue-400/10",
+        text: "text-blue-600 dark:text-blue-400",
+        dot: "bg-blue-500",
+    },
+    supervised: {
+        label: "Supervised",
+        tint: "bg-amber-500/10 dark:bg-amber-400/10",
+        text: "text-amber-600 dark:text-amber-400",
+        dot: "bg-amber-500",
+    },
+    independent: {
+        label: "Independent",
+        tint: "bg-emerald-500/10 dark:bg-emerald-400/10",
+        text: "text-emerald-600 dark:text-emerald-400",
+        dot: "bg-emerald-500",
+    },
 };
 
 const VERIFICATION_LABEL = {
@@ -85,7 +101,6 @@ const emptyForm = (): FormState => ({
 
 export default function ClinicalLogPage() {
     const { user } = useAuth();
-    const { toast } = useToast();
     const uid = user?.id ?? "";
     const [params] = useSearchParams();
 
@@ -148,10 +163,7 @@ export default function ClinicalLogPage() {
     }
 
     async function handleSave() {
-        if (!form.title.trim()) {
-            toast({ title: "Activity title is required", variant: "destructive" });
-            return;
-        }
+        if (!form.title.trim()) return;
         if (!uid) return;
         setBusy(true);
         try {
@@ -176,13 +188,6 @@ export default function ClinicalLogPage() {
                 await createRecord("clinical_log", uid, payload);
             }
             setEditorOpen(false);
-            toast({ title: editing ? "Entry updated" : "Entry recorded" });
-        } catch (err: any) {
-            toast({
-                title: "Could not save",
-                description: err?.message ?? "Try again.",
-                variant: "destructive",
-            });
         } finally {
             setBusy(false);
         }
@@ -194,48 +199,61 @@ export default function ClinicalLogPage() {
         try {
             await softDeleteRecord("clinical_log", confirmDelete.id);
             setConfirmDelete(null);
-            toast({ title: "Entry deleted" });
         } finally {
             setBusy(false);
         }
     }
 
     return (
-        <div className="space-y-4">
-            <div className="flex items-center justify-between gap-2">
-                <h1 className="text-lg font-semibold tracking-tight">Clinical logbook</h1>
-                <Button onClick={openNew} size="sm" className="rounded-xl h-9">
-                    <Plus className="h-4 w-4 mr-1" /> New
-                </Button>
+        <div className="space-y-5 px-4 md:px-6 pb-24">
+            {/* header */}
+            <div className="flex items-center justify-between gap-3 pt-1">
+                <h1 className={H1}>Clinical logbook</h1>
+                <button
+                    onClick={openNew}
+                    className={`${BTN_PRIMARY} px-3.5 inline-flex items-center gap-1.5 text-sm`}
+                >
+                    <Plus className="h-4 w-4" /> New
+                </button>
             </div>
 
+            {/* privacy banner — tint + icon only, no border */}
             {showPrivacy && (
-                <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-3 flex items-start gap-2">
-                    <ShieldAlert className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
-                    <div className="flex-1 text-xs text-amber-900 dark:text-amber-200 leading-relaxed">
-                        <strong>De-identify everything.</strong> Never write patient names,
-                        ID numbers, phone numbers, or any identifiable details. Record your
-                        learning, not the patient.
+                <div className="rounded-2xl bg-amber-500/[0.08] dark:bg-amber-400/[0.10] p-3.5 flex items-start gap-3">
+                    <div className="h-7 w-7 rounded-full bg-amber-500/15 dark:bg-amber-400/20 flex items-center justify-center shrink-0">
+                        <ShieldAlert className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                        <p className="text-xs font-semibold text-amber-900 dark:text-amber-200">
+                            De-identify everything
+                        </p>
+                        <p className="text-[11px] text-amber-800/80 dark:text-amber-200/70 mt-0.5 leading-relaxed">
+                            Never write patient names, IDs, phone numbers, or identifiable details.
+                            Record the learning, not the patient.
+                        </p>
                     </div>
                     <button
                         onClick={() => setShowPrivacy(false)}
-                        className="text-[10px] text-amber-700 dark:text-amber-300 font-medium"
+                        aria-label="Dismiss"
+                        className="h-6 w-6 rounded-full bg-amber-500/10 hover:bg-amber-500/20 dark:bg-amber-400/10 dark:hover:bg-amber-400/20 flex items-center justify-center shrink-0 transition-colors"
                     >
-                        Dismiss
+                        <X className="h-3 w-3 text-amber-700 dark:text-amber-300" />
                     </button>
                 </div>
             )}
 
+            {/* search */}
             <div className="relative">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground/70 pointer-events-none" />
                 <Input
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                     placeholder="Search activities…"
-                    className="pl-9 h-10 rounded-xl"
+                    className={`pl-10 ${INPUT}`}
                 />
             </div>
 
+            {/* list */}
             {filtered.length === 0 ? (
                 <EmptyState
                     icon={Stethoscope}
@@ -245,234 +263,248 @@ export default function ClinicalLogPage() {
                     onAction={openNew}
                 />
             ) : (
-                <div className="space-y-2">
-                    {filtered.map((l) => (
-                        <Card key={l.id} className="rounded-xl">
-                            <div className="flex items-start gap-3 p-3">
-                                <div className="h-9 w-9 rounded-lg bg-emerald-500/10 flex items-center justify-center shrink-0">
-                                    <Stethoscope className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-                                </div>
-                                <button onClick={() => openEdit(l)} className="flex-1 min-w-0 text-left">
-                                    <div className="flex items-center gap-2 flex-wrap">
-                                        <p className="text-sm font-medium truncate">{l.title}</p>
-                                        <Badge
-                                            variant="secondary"
-                                            className={`text-[10px] px-1.5 py-0 h-4 border-0 ${LEVEL_META[l.experience_level].color}`}
-                                        >
-                                            {LEVEL_META[l.experience_level].label}
-                                        </Badge>
-                                        {l.verification !== "self" && (
-                                            <Badge
-                                                variant="secondary"
-                                                className="text-[10px] px-1.5 py-0 h-4 border-0 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
-                                            >
-                                                <CheckCircle2 className="h-2.5 w-2.5 mr-1" />
-                                                {VERIFICATION_LABEL[l.verification]}
-                                            </Badge>
-                                        )}
+                <div className="space-y-2.5">
+                    {filtered.map((l) => {
+                        const level = LEVEL_META[l.experience_level];
+                        return (
+                            <div
+                                key={l.id}
+                                className={`${CARD} group overflow-hidden transition-all active:scale-[0.995]`}
+                            >
+                                <div className="flex items-start gap-3 p-3.5">
+                                    {/* icon */}
+                                    <div className="h-9 w-9 rounded-xl bg-emerald-500/10 dark:bg-emerald-400/10 flex items-center justify-center shrink-0">
+                                        <Stethoscope className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                                     </div>
-                                    <p className="text-[11px] text-muted-foreground mt-0.5">
-                                        {new Date(l.activity_date).toLocaleDateString(undefined, {
-                                            day: "numeric",
-                                            month: "short",
-                                            year: "numeric",
-                                        })}
-                                        {l.competency && <> · {l.competency}</>}
-                                        {l.department && <> · {l.department}</>}
-                                    </p>
-                                    {l.description && (
-                                        <p className="text-xs text-muted-foreground mt-1 line-clamp-2">
-                                            {l.description}
+
+                                    {/* body */}
+                                    <button
+                                        onClick={() => openEdit(l)}
+                                        className="flex-1 min-w-0 text-left"
+                                    >
+                                        <div className="flex items-center gap-1.5 flex-wrap">
+                                            <p className="text-sm font-medium truncate">{l.title}</p>
+                                            <span
+                                                className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider ${level.tint} ${level.text}`}
+                                            >
+                                                <span className={`h-1 w-1 rounded-full ${level.dot}`} />
+                                                {level.label}
+                                            </span>
+                                            {l.verification !== "self" && (
+                                                <span className="inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                                                    <CheckCircle2 className="h-2.5 w-2.5" />
+                                                    {VERIFICATION_LABEL[l.verification]}
+                                                </span>
+                                            )}
+                                        </div>
+                                        <p className="text-[11px] text-muted-foreground mt-1 tabular-nums">
+                                            {new Date(l.activity_date).toLocaleDateString(undefined, {
+                                                day: "numeric",
+                                                month: "short",
+                                                year: "numeric",
+                                            })}
+                                            {l.competency && <> · {l.competency}</>}
+                                            {l.department && <> · {l.department}</>}
                                         </p>
-                                    )}
-                                </button>
-                                <button
-                                    onClick={() => setConfirmDelete(l)}
-                                    aria-label="Delete entry"
-                                    className="h-7 w-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-destructive/10 shrink-0"
-                                >
-                                    <Trash2 className="h-3.5 w-3.5" />
-                                </button>
+                                        {l.description && (
+                                            <p className="text-xs text-muted-foreground/80 mt-1.5 line-clamp-2 leading-relaxed">
+                                                {l.description}
+                                            </p>
+                                        )}
+                                    </button>
+
+                                    {/* delete */}
+                                    <button
+                                        onClick={() => setConfirmDelete(l)}
+                                        aria-label="Delete entry"
+                                        className={`${BTN_DANGER} mt-0.5 opacity-60 md:opacity-0 md:group-hover:opacity-100 transition-opacity`}
+                                    >
+                                        <Trash2 className="h-3.5 w-3.5" />
+                                    </button>
+                                </div>
                             </div>
-                        </Card>
-                    ))}
+                        );
+                    })}
                 </div>
             )}
 
-            <Dialog open={editorOpen} onOpenChange={setEditorOpen}>
-                <DialogContent className="rounded-2xl max-w-md max-h-[90dvh] overflow-y-auto">
-                    <DialogHeader>
-                        <DialogTitle className="text-base">
-                            {editing ? "Edit clinical entry" : "Record clinical activity"}
-                        </DialogTitle>
-                    </DialogHeader>
-                    <div className="space-y-3">
-                        <div className="rounded-xl bg-amber-500/10 p-2 text-[11px] text-amber-900 dark:text-amber-200 flex items-start gap-1.5">
-                            <ShieldAlert className="h-3.5 w-3.5 shrink-0 mt-0.5" />
-                            No patient identifiers. Describe the learning, not the person.
-                        </div>
-                        <div>
-                            <Label className="text-xs">Activity title</Label>
-                            <Input
-                                value={form.title}
-                                onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
-                                placeholder="e.g. Inserted urinary catheter"
-                                className="mt-1 h-10 rounded-xl"
-                                autoFocus
-                            />
-                        </div>
-                        <div className="grid grid-cols-2 gap-2">
-                            <div>
-                                <Label className="text-xs">Category</Label>
-                                <Select
-                                    value={form.category}
-                                    onValueChange={(v) => setForm((f) => ({ ...f, category: v }))}
-                                >
-                                    <SelectTrigger className="mt-1 h-10 rounded-xl">
-                                        <SelectValue />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        {CATEGORIES.map((c) => (
-                                            <SelectItem key={c} value={c}>{c}</SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
-                            </div>
-                            <div>
-                                <Label className="text-xs">Competency</Label>
-                                <Input
-                                    value={form.competency}
-                                    onChange={(e) => setForm((f) => ({ ...f, competency: e.target.value }))}
-                                    placeholder="Specific skill"
-                                    className="mt-1 h-10 rounded-xl"
-                                />
-                            </div>
-                        </div>
-                        <div className="grid grid-cols-2 gap-2">
-                            <div>
-                                <Label className="text-xs">Date</Label>
-                                <Input
-                                    type="date"
-                                    value={form.activity_date}
-                                    onChange={(e) => setForm((f) => ({ ...f, activity_date: e.target.value }))}
-                                    className="mt-1 h-10 rounded-xl"
-                                />
-                            </div>
-                            <div>
-                                <Label className="text-xs">Level</Label>
-                                <Select
-                                    value={form.experience_level}
-                                    onValueChange={(v) =>
-                                        setForm((f) => ({ ...f, experience_level: v as ExperienceLevel }))
-                                    }
-                                >
-                                    <SelectTrigger className="mt-1 h-10 rounded-xl">
-                                        <SelectValue />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="observed">Observed</SelectItem>
-                                        <SelectItem value="assisted">Assisted</SelectItem>
-                                        <SelectItem value="supervised">Under supervision</SelectItem>
-                                        <SelectItem value="independent">Independent</SelectItem>
-                                    </SelectContent>
-                                </Select>
-                            </div>
-                        </div>
-                        <div className="grid grid-cols-2 gap-2">
-                            <div>
-                                <Label className="text-xs">Facility</Label>
-                                <Input
-                                    value={form.facility}
-                                    onChange={(e) => setForm((f) => ({ ...f, facility: e.target.value }))}
-                                    placeholder="Optional"
-                                    className="mt-1 h-10 rounded-xl"
-                                />
-                            </div>
-                            <div>
-                                <Label className="text-xs">Department</Label>
-                                <Input
-                                    value={form.department}
-                                    onChange={(e) => setForm((f) => ({ ...f, department: e.target.value }))}
-                                    placeholder="Optional"
-                                    className="mt-1 h-10 rounded-xl"
-                                />
-                            </div>
-                        </div>
-                        <div>
-                            <Label className="text-xs">Description</Label>
-                            <Textarea
-                                value={form.description}
-                                onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
-                                placeholder="What did you do? (De-identified)"
-                                rows={3}
-                                className="mt-1 rounded-xl resize-none"
-                            />
-                        </div>
-                        <div>
-                            <Label className="text-xs">Reflection</Label>
-                            <Textarea
-                                value={form.reflection}
-                                onChange={(e) => setForm((f) => ({ ...f, reflection: e.target.value }))}
-                                placeholder="What did you learn? What went well?"
-                                rows={2}
-                                className="mt-1 rounded-xl resize-none"
-                            />
-                        </div>
-                        <div>
-                            <Label className="text-xs">Learning outcome</Label>
-                            <Textarea
-                                value={form.learning_outcome}
-                                onChange={(e) => setForm((f) => ({ ...f, learning_outcome: e.target.value }))}
-                                placeholder="Key takeaway"
-                                rows={2}
-                                className="mt-1 rounded-xl resize-none"
-                            />
-                        </div>
-                        <div className="grid grid-cols-2 gap-2">
-                            <div>
-                                <Label className="text-xs">Supervisor (optional)</Label>
-                                <Input
-                                    value={form.supervisor_name}
-                                    onChange={(e) => setForm((f) => ({ ...f, supervisor_name: e.target.value }))}
-                                    placeholder="Name"
-                                    className="mt-1 h-10 rounded-xl"
-                                />
-                            </div>
-                            <div>
-                                <Label className="text-xs">Verification</Label>
-                                <Select
-                                    value={form.verification}
-                                    onValueChange={(v) =>
-                                        setForm((f) => ({ ...f, verification: v as FormState["verification"] }))
-                                    }
-                                >
-                                    <SelectTrigger className="mt-1 h-10 rounded-xl">
-                                        <SelectValue />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="self">Self-recorded</SelectItem>
-                                        <SelectItem value="supervisor_confirmed">Supervisor confirmed</SelectItem>
-                                        <SelectItem value="institution_verified">Institution verified</SelectItem>
-                                    </SelectContent>
-                                </Select>
-                            </div>
-                        </div>
-                    </div>
-                    <DialogFooter className="gap-2">
-                        <Button
-                            variant="outline"
+            {/* editor sheet */}
+            <SheetPanel
+                open={editorOpen}
+                onOpenChange={setEditorOpen}
+                title={editing ? "Edit clinical entry" : "Record activity"}
+                description={editing ? "Update the details below." : "De-identified learning only."}
+                footer={
+                    <SheetFooter>
+                        <button
                             onClick={() => setEditorOpen(false)}
-                            className="rounded-xl h-10"
+                            className={`${BTN_SOFT} flex-1 text-sm`}
                             disabled={busy}
                         >
                             Cancel
-                        </Button>
-                        <Button onClick={handleSave} className="rounded-xl h-10" disabled={busy}>
-                            {busy ? "Saving…" : editing ? "Save" : "Record"}
-                        </Button>
-                    </DialogFooter>
-                </DialogContent>
-            </Dialog>
+                        </button>
+                        <button
+                            onClick={handleSave}
+                            className={`${BTN_PRIMARY} flex-[1.5] text-sm disabled:opacity-50`}
+                            disabled={busy || !form.title.trim()}
+                        >
+                            {busy ? "Saving…" : editing ? "Save changes" : "Record"}
+                        </button>
+                    </SheetFooter>
+                }
+            >
+                <div className="space-y-4 pt-1">
+                    {/* inline privacy reminder — tint only */}
+                    <div className="rounded-2xl bg-amber-500/[0.08] dark:bg-amber-400/[0.10] px-3.5 py-2.5 flex items-start gap-2.5">
+                        <ShieldAlert className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                        <p className="text-[11px] text-amber-900 dark:text-amber-200 leading-relaxed">
+                            No patient identifiers. Describe the learning, not the person.
+                        </p>
+                    </div>
+
+                    <SheetField label="Activity title">
+                        <Input
+                            value={form.title}
+                            onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
+                            placeholder="e.g. Inserted urinary catheter"
+                            className={INPUT}
+                            autoFocus
+                        />
+                    </SheetField>
+
+                    <SheetGrid>
+                        <SheetField label="Category">
+                            <Select
+                                value={form.category}
+                                onValueChange={(v) => setForm((f) => ({ ...f, category: v }))}
+                            >
+                                <SelectTrigger className={`${INPUT} w-full`}>
+                                    <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    {CATEGORIES.map((c) => (
+                                        <SelectItem key={c} value={c}>{c}</SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                        </SheetField>
+                        <SheetField label="Competency">
+                            <Input
+                                value={form.competency}
+                                onChange={(e) => setForm((f) => ({ ...f, competency: e.target.value }))}
+                                placeholder="Specific skill"
+                                className={INPUT}
+                            />
+                        </SheetField>
+                    </SheetGrid>
+
+                    <SheetGrid>
+                        <SheetField label="Date">
+                            <Input
+                                type="date"
+                                value={form.activity_date}
+                                onChange={(e) => setForm((f) => ({ ...f, activity_date: e.target.value }))}
+                                className={INPUT}
+                            />
+                        </SheetField>
+                        <SheetField label="Level">
+                            <Select
+                                value={form.experience_level}
+                                onValueChange={(v) =>
+                                    setForm((f) => ({ ...f, experience_level: v as ExperienceLevel }))
+                                }
+                            >
+                                <SelectTrigger className={`${INPUT} w-full`}>
+                                    <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="observed">Observed</SelectItem>
+                                    <SelectItem value="assisted">Assisted</SelectItem>
+                                    <SelectItem value="supervised">Under supervision</SelectItem>
+                                    <SelectItem value="independent">Independent</SelectItem>
+                                </SelectContent>
+                            </Select>
+                        </SheetField>
+                    </SheetGrid>
+
+                    <SheetGrid>
+                        <SheetField label="Facility" hint="Optional">
+                            <Input
+                                value={form.facility}
+                                onChange={(e) => setForm((f) => ({ ...f, facility: e.target.value }))}
+                                placeholder="Hospital"
+                                className={INPUT}
+                            />
+                        </SheetField>
+                        <SheetField label="Department" hint="Optional">
+                            <Input
+                                value={form.department}
+                                onChange={(e) => setForm((f) => ({ ...f, department: e.target.value }))}
+                                placeholder="Ward"
+                                className={INPUT}
+                            />
+                        </SheetField>
+                    </SheetGrid>
+
+                    <SheetField label="Description">
+                        <Textarea
+                            value={form.description}
+                            onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
+                            placeholder="What did you do? (De-identified)"
+                            rows={3}
+                            className={TEXTAREA}
+                        />
+                    </SheetField>
+
+                    <SheetField label="Reflection">
+                        <Textarea
+                            value={form.reflection}
+                            onChange={(e) => setForm((f) => ({ ...f, reflection: e.target.value }))}
+                            placeholder="What did you learn? What went well?"
+                            rows={2}
+                            className={TEXTAREA}
+                        />
+                    </SheetField>
+
+                    <SheetField label="Learning outcome">
+                        <Textarea
+                            value={form.learning_outcome}
+                            onChange={(e) => setForm((f) => ({ ...f, learning_outcome: e.target.value }))}
+                            placeholder="Key takeaway"
+                            rows={2}
+                            className={TEXTAREA}
+                        />
+                    </SheetField>
+
+                    <SheetGrid>
+                        <SheetField label="Supervisor" hint="Optional">
+                            <Input
+                                value={form.supervisor_name}
+                                onChange={(e) => setForm((f) => ({ ...f, supervisor_name: e.target.value }))}
+                                placeholder="Name"
+                                className={INPUT}
+                            />
+                        </SheetField>
+                        <SheetField label="Verification">
+                            <Select
+                                value={form.verification}
+                                onValueChange={(v) =>
+                                    setForm((f) => ({ ...f, verification: v as FormState["verification"] }))
+                                }
+                            >
+                                <SelectTrigger className={`${INPUT} w-full`}>
+                                    <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="self">Self-recorded</SelectItem>
+                                    <SelectItem value="supervisor_confirmed">Supervisor confirmed</SelectItem>
+                                    <SelectItem value="institution_verified">Institution verified</SelectItem>
+                                </SelectContent>
+                            </Select>
+                        </SheetField>
+                    </SheetGrid>
+                </div>
+            </SheetPanel>
 
             <ConfirmDialog
                 open={!!confirmDelete}

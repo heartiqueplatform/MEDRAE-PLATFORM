@@ -5,23 +5,21 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { useAuth } from "@/context/AuthProvider";
 import { db, type Shift } from "../db/schema";
 import { createRecord, updateRecord, softDeleteRecord } from "../db/repo";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import {
-    Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
-} from "@/components/ui/dialog";
 import {
     Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
 import {
-    ChevronLeft, ChevronRight, Plus, Clock, Moon, Trash2, Banknote,
+    ChevronLeft, ChevronRight, Plus, Clock, Moon, Trash2,
 } from "lucide-react";
 import { EmptyState } from "../components/EmptyState";
 import { ConfirmDialog } from "../components/ConfirmDialog";
-import { useToast } from "@/components/ui/use-toast";
+import { SheetPanel, SheetField, SheetGrid, SheetFooter } from "../components/SheetPanel";
+import {
+    CARD, CARD_HERO, BTN_PRIMARY, BTN_SOFT, BTN_GHOST, BTN_DANGER,
+    LABEL, H1, INPUT, TEXTAREA,
+} from "../ui/tokens";
 
 const SHIFT_TYPES = [
     { key: "day", label: "Day" },
@@ -33,10 +31,9 @@ const SHIFT_TYPES = [
     { key: "custom", label: "Custom" },
 ];
 
-// Compute total paid hours; handles midnight crossing and unpaid breaks.
 function computeHours(startAt: number, endAt: number, breakMinutes: number): number {
     let ms = endAt - startAt;
-    if (ms < 0) ms += 24 * 60 * 60 * 1000; // crossed midnight
+    if (ms < 0) ms += 24 * 60 * 60 * 1000;
     const grossHours = ms / (1000 * 60 * 60);
     return Math.max(0, grossHours - breakMinutes / 60);
 }
@@ -47,7 +44,6 @@ function startOfDay(d: Date): number {
     return x.getTime();
 }
 
-// "HH:MM" strings ↔ epoch ms for a given base day
 function timeToMs(baseMs: number, hhmm: string): number {
     const [h, m] = hhmm.split(":").map(Number);
     const d = new Date(baseMs);
@@ -64,9 +60,9 @@ function msToTime(ms: number): string {
 type FormState = {
     facility: string;
     department: string;
-    shift_date: string; // yyyy-mm-dd
+    shift_date: string;
     shift_type: string;
-    start_time: string; // HH:MM
+    start_time: string;
     end_time: string;
     break_minutes: string;
     is_night: boolean;
@@ -99,7 +95,6 @@ const emptyForm = (): FormState => ({
 
 export default function ShiftsPage() {
     const { user } = useAuth();
-    const { toast } = useToast();
     const uid = user?.id ?? "";
     const [params] = useSearchParams();
 
@@ -134,7 +129,6 @@ export default function ShiftsPage() {
         [uid, monthStart, monthEnd],
     ) ?? [];
 
-    // ── summary numbers ─────────────────────────────────────
     const totals = useMemo(() => {
         let hours = 0, nights = 0, overtime = 0, allowance = 0;
         for (const s of shifts) {
@@ -173,14 +167,11 @@ export default function ShiftsPage() {
 
     async function handleSave() {
         if (!uid) return;
-        if (!form.shift_date || !form.start_time || !form.end_time) {
-            toast({ title: "Fill in date and times", variant: "destructive" });
-            return;
-        }
+        if (!form.shift_date || !form.start_time || !form.end_time) return;
         const dayMs = new Date(`${form.shift_date}T00:00:00`).getTime();
         const startAt = timeToMs(dayMs, form.start_time);
         let endAt = timeToMs(dayMs, form.end_time);
-        if (endAt <= startAt) endAt += 24 * 60 * 60 * 1000; // crossed midnight
+        if (endAt <= startAt) endAt += 24 * 60 * 60 * 1000;
         const breakMin = Math.max(0, parseInt(form.break_minutes || "0", 10) || 0);
         const totalHours = computeHours(startAt, endAt, breakMin);
         const overtime = Math.max(0, parseFloat(form.overtime_hours || "0") || 0);
@@ -209,13 +200,6 @@ export default function ShiftsPage() {
                 await createRecord("shift", uid, payload);
             }
             setEditorOpen(false);
-            toast({ title: editing ? "Shift updated" : "Shift recorded" });
-        } catch (err: any) {
-            toast({
-                title: "Could not save",
-                description: err?.message ?? "Try again.",
-                variant: "destructive",
-            });
         } finally {
             setBusy(false);
         }
@@ -227,7 +211,6 @@ export default function ShiftsPage() {
         try {
             await softDeleteRecord("shift", confirmDelete.id);
             setConfirmDelete(null);
-            toast({ title: "Shift deleted" });
         } finally {
             setBusy(false);
         }
@@ -248,12 +231,11 @@ export default function ShiftsPage() {
     })();
 
     return (
-        <div className="space-y-4">
+        <div className="space-y-5 px-4 md:px-6 pb-24">
             {/* header */}
-            <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1">
-                    <Button
-                        variant="ghost" size="icon" className="h-8 w-8 rounded-lg"
+            <div className="flex items-center justify-between gap-3 pt-1">
+                <div className="flex items-center gap-0.5">
+                    <button
                         onClick={() =>
                             setCursor((c) => {
                                 const m = c.month - 1;
@@ -262,14 +244,15 @@ export default function ShiftsPage() {
                                     : { year: c.year, month: m };
                             })
                         }
+                        className={BTN_GHOST}
+                        aria-label="Previous month"
                     >
                         <ChevronLeft className="h-4 w-4" />
-                    </Button>
-                    <span className="text-sm font-semibold min-w-[140px] text-center">
+                    </button>
+                    <span className="text-sm font-semibold tracking-tight min-w-[140px] text-center">
                         {monthLabel}
                     </span>
-                    <Button
-                        variant="ghost" size="icon" className="h-8 w-8 rounded-lg"
+                    <button
                         onClick={() =>
                             setCursor((c) => {
                                 const m = c.month + 1;
@@ -278,44 +261,43 @@ export default function ShiftsPage() {
                                     : { year: c.year, month: m };
                             })
                         }
+                        className={BTN_GHOST}
+                        aria-label="Next month"
                     >
                         <ChevronRight className="h-4 w-4" />
-                    </Button>
+                    </button>
                 </div>
-                <Button onClick={openNew} size="sm" className="rounded-xl h-9">
-                    <Plus className="h-4 w-4 mr-1" /> New
-                </Button>
+                <button
+                    onClick={openNew}
+                    className={`${BTN_PRIMARY} px-3.5 inline-flex items-center gap-1.5 text-sm`}
+                >
+                    <Plus className="h-4 w-4" /> New
+                </button>
             </div>
 
-            {/* summary */}
-            <Card className="rounded-2xl">
-                <CardContent className="p-4">
-                    <div className="grid grid-cols-4 gap-2 text-center">
-                        <div>
-                            <p className="text-[10px] text-muted-foreground uppercase tracking-wide">Hours</p>
-                            <p className="text-lg font-semibold tabular-nums">
-                                {totals.hours.toFixed(1)}
+            {/* summary hero */}
+            <div className={`${CARD_HERO} p-5`}>
+                <div className="grid grid-cols-4 gap-2 text-center">
+                    {[
+                        ["Hours", totals.hours.toFixed(1), ""],
+                        ["Nights", String(totals.nights), ""],
+                        ["Overtime", totals.overtime.toFixed(1), "h"],
+                        ["Allowance", totals.allowance.toFixed(0), ""],
+                    ].map(([label, value, suffix]) => (
+                        <div key={label}>
+                            <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-muted-foreground/70 mb-1.5">
+                                {label}
+                            </p>
+                            <p className="text-xl font-semibold tracking-tight tabular-nums leading-none">
+                                {value}
+                                {suffix && (
+                                    <span className="text-sm text-muted-foreground ml-0.5">{suffix}</span>
+                                )}
                             </p>
                         </div>
-                        <div>
-                            <p className="text-[10px] text-muted-foreground uppercase tracking-wide">Nights</p>
-                            <p className="text-lg font-semibold tabular-nums">{totals.nights}</p>
-                        </div>
-                        <div>
-                            <p className="text-[10px] text-muted-foreground uppercase tracking-wide">Overtime</p>
-                            <p className="text-lg font-semibold tabular-nums">
-                                {totals.overtime.toFixed(1)}h
-                            </p>
-                        </div>
-                        <div>
-                            <p className="text-[10px] text-muted-foreground uppercase tracking-wide">Allowance</p>
-                            <p className="text-lg font-semibold tabular-nums">
-                                {totals.allowance.toFixed(0)}
-                            </p>
-                        </div>
-                    </div>
-                </CardContent>
-            </Card>
+                    ))}
+                </div>
+            </div>
 
             {/* shifts list */}
             {shifts.length === 0 ? (
@@ -327,207 +309,247 @@ export default function ShiftsPage() {
                     onAction={openNew}
                 />
             ) : (
-                <div className="space-y-2">
+                <div className="space-y-2.5">
                     {shifts.map((s) => {
                         const d = new Date(s.shift_date);
                         return (
-                            <Card key={s.id} className="rounded-xl">
-                                <div className="flex items-start gap-3 p-3">
-                                    <div className="flex flex-col items-center justify-center shrink-0 w-10">
-                                        <span className="text-[10px] uppercase text-muted-foreground">
+                            <div
+                                key={s.id}
+                                className={`${CARD} group overflow-hidden transition-all active:scale-[0.995]`}
+                            >
+                                <div className="flex items-start gap-3 p-3.5">
+                                    {/* date block */}
+                                    <div className="flex flex-col items-center justify-center shrink-0 w-10 pt-0.5">
+                                        <span className="text-[9px] font-bold uppercase tracking-wider text-muted-foreground/70">
                                             {d.toLocaleDateString(undefined, { month: "short" })}
                                         </span>
-                                        <span className="text-lg font-semibold leading-none">
+                                        <span className="text-lg font-semibold leading-none tabular-nums mt-0.5">
                                             {d.getDate()}
                                         </span>
                                     </div>
-                                    <button onClick={() => openEdit(s)} className="flex-1 min-w-0 text-left">
-                                        <div className="flex items-center gap-2 flex-wrap">
+
+                                    {/* body */}
+                                    <button
+                                        onClick={() => openEdit(s)}
+                                        className="flex-1 min-w-0 text-left"
+                                    >
+                                        <div className="flex items-center gap-1.5 flex-wrap">
                                             <p className="text-sm font-medium truncate capitalize">
                                                 {s.shift_type.replace("_", " ")}
                                                 {s.department && <> · {s.department}</>}
                                             </p>
                                             {s.is_night && (
-                                                <Moon className="h-3 w-3 text-indigo-500 shrink-0" />
+                                                <Moon className="h-3 w-3 text-indigo-500 dark:text-indigo-400 shrink-0" />
                                             )}
                                         </div>
-                                        <p className="text-[11px] text-muted-foreground mt-0.5">
-                                            {msToTime(s.start_at)} – {msToTime(s.end_at)} ·{" "}
+                                        <p className="text-[11px] text-muted-foreground mt-0.5 tabular-nums truncate">
+                                            {msToTime(s.start_at)} – {msToTime(s.end_at)}
+                                            {" · "}
                                             {s.total_hours.toFixed(1)}h
                                             {s.facility && <> · {s.facility}</>}
                                         </p>
                                     </button>
+
+                                    {/* delete */}
                                     <button
                                         onClick={() => setConfirmDelete(s)}
                                         aria-label="Delete shift"
-                                        className="h-7 w-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-destructive/10 shrink-0"
+                                        className={`${BTN_DANGER} mt-0.5 opacity-60 md:opacity-0 md:group-hover:opacity-100 transition-opacity`}
                                     >
                                         <Trash2 className="h-3.5 w-3.5" />
                                     </button>
                                 </div>
-                            </Card>
+                            </div>
                         );
                     })}
                 </div>
             )}
 
-            {/* editor */}
-            <Dialog open={editorOpen} onOpenChange={setEditorOpen}>
-                <DialogContent className="rounded-2xl max-w-md max-h-[90dvh] overflow-y-auto">
-                    <DialogHeader>
-                        <DialogTitle className="text-base">
-                            {editing ? "Edit shift" : "Record shift"}
-                        </DialogTitle>
-                    </DialogHeader>
-                    <div className="space-y-3">
-                        <div className="grid grid-cols-2 gap-2">
-                            <div>
-                                <Label htmlFor="s-fac" className="text-xs">Facility</Label>
-                                <Input
-                                    id="s-fac" value={form.facility}
-                                    onChange={(e) => setForm((f) => ({ ...f, facility: e.target.value }))}
-                                    placeholder="Hospital"
-                                    className="mt-1 h-10 rounded-xl"
-                                />
-                            </div>
-                            <div>
-                                <Label htmlFor="s-dept" className="text-xs">Department</Label>
-                                <Input
-                                    id="s-dept" value={form.department}
-                                    onChange={(e) => setForm((f) => ({ ...f, department: e.target.value }))}
-                                    placeholder="Ward"
-                                    className="mt-1 h-10 rounded-xl"
-                                />
-                            </div>
-                        </div>
-                        <div>
-                            <Label htmlFor="s-date" className="text-xs">Date</Label>
-                            <Input
-                                id="s-date" type="date" value={form.shift_date}
-                                onChange={(e) => setForm((f) => ({ ...f, shift_date: e.target.value }))}
-                                className="mt-1 h-10 rounded-xl"
-                            />
-                        </div>
-                        <div>
-                            <Label className="text-xs">Shift type</Label>
-                            <Select
-                                value={form.shift_type}
-                                onValueChange={(v) => setForm((f) => ({
-                                    ...f,
-                                    shift_type: v,
-                                    is_night: v === "night" ? true : f.is_night,
-                                }))}
-                            >
-                                <SelectTrigger className="mt-1 h-10 rounded-xl">
-                                    <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    {SHIFT_TYPES.map((t) => (
-                                        <SelectItem key={t.key} value={t.key}>{t.label}</SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
-                        </div>
-                        <div className="grid grid-cols-2 gap-2">
-                            <div>
-                                <Label htmlFor="s-start" className="text-xs">Start</Label>
-                                <Input
-                                    id="s-start" type="time" value={form.start_time}
-                                    onChange={(e) => setForm((f) => ({ ...f, start_time: e.target.value }))}
-                                    className="mt-1 h-10 rounded-xl"
-                                />
-                            </div>
-                            <div>
-                                <Label htmlFor="s-end" className="text-xs">End</Label>
-                                <Input
-                                    id="s-end" type="time" value={form.end_time}
-                                    onChange={(e) => setForm((f) => ({ ...f, end_time: e.target.value }))}
-                                    className="mt-1 h-10 rounded-xl"
-                                />
-                            </div>
-                        </div>
-                        <div className="rounded-xl bg-muted/60 px-3 py-2 text-xs flex items-center justify-between">
-                            <span className="text-muted-foreground">Computed hours</span>
-                            <span className="font-semibold tabular-nums">{previewHours.toFixed(1)}h</span>
-                        </div>
-                        <div className="grid grid-cols-3 gap-2">
-                            <div>
-                                <Label htmlFor="s-break" className="text-xs">Break (min)</Label>
-                                <Input
-                                    id="s-break" type="number" inputMode="numeric" value={form.break_minutes}
-                                    onChange={(e) => setForm((f) => ({ ...f, break_minutes: e.target.value }))}
-                                    className="mt-1 h-10 rounded-xl"
-                                />
-                            </div>
-                            <div>
-                                <Label htmlFor="s-ot" className="text-xs">Overtime (h)</Label>
-                                <Input
-                                    id="s-ot" type="number" inputMode="decimal" step="0.25" value={form.overtime_hours}
-                                    onChange={(e) => setForm((f) => ({ ...f, overtime_hours: e.target.value }))}
-                                    className="mt-1 h-10 rounded-xl"
-                                />
-                            </div>
-                            <div>
-                                <Label htmlFor="s-allow" className="text-xs">Allowance</Label>
-                                <Input
-                                    id="s-allow" type="number" inputMode="decimal" value={form.allowance}
-                                    onChange={(e) => setForm((f) => ({ ...f, allowance: e.target.value }))}
-                                    className="mt-1 h-10 rounded-xl"
-                                />
-                            </div>
-                        </div>
-                        <div className="flex items-center gap-2">
-                            <input
-                                id="s-night" type="checkbox" checked={form.is_night}
-                                onChange={(e) => setForm((f) => ({ ...f, is_night: e.target.checked }))}
-                                className="h-4 w-4 rounded accent-primary"
-                            />
-                            <Label htmlFor="s-night" className="text-xs cursor-pointer">
-                                Night shift
-                            </Label>
-                        </div>
-                        <div>
-                            <Label className="text-xs">Status</Label>
-                            <Select
-                                value={form.status}
-                                onValueChange={(v) => setForm((f) => ({
-                                    ...f, status: v as FormState["status"],
-                                }))}
-                            >
-                                <SelectTrigger className="mt-1 h-10 rounded-xl">
-                                    <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="scheduled">Scheduled</SelectItem>
-                                    <SelectItem value="completed">Completed</SelectItem>
-                                    <SelectItem value="cancelled">Cancelled</SelectItem>
-                                </SelectContent>
-                            </Select>
-                        </div>
-                        <div>
-                            <Label htmlFor="s-notes" className="text-xs">Notes</Label>
-                            <Textarea
-                                id="s-notes" value={form.notes}
-                                onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))}
-                                placeholder="Optional"
-                                rows={2}
-                                className="mt-1 rounded-xl resize-none"
-                            />
-                        </div>
-                    </div>
-                    <DialogFooter className="gap-2">
-                        <Button
-                            variant="outline" onClick={() => setEditorOpen(false)}
-                            className="rounded-xl h-10" disabled={busy}
+            {/* editor sheet */}
+            <SheetPanel
+                open={editorOpen}
+                onOpenChange={setEditorOpen}
+                title={editing ? "Edit shift" : "Record shift"}
+                description={editing ? "Update the details below." : "Log a shift and its hours."}
+                footer={
+                    <SheetFooter>
+                        <button
+                            onClick={() => setEditorOpen(false)}
+                            className={`${BTN_SOFT} flex-1 text-sm`}
+                            disabled={busy}
                         >
                             Cancel
-                        </Button>
-                        <Button onClick={handleSave} className="rounded-xl h-10" disabled={busy}>
-                            {busy ? "Saving…" : editing ? "Save" : "Record shift"}
-                        </Button>
-                    </DialogFooter>
-                </DialogContent>
-            </Dialog>
+                        </button>
+                        <button
+                            onClick={handleSave}
+                            className={`${BTN_PRIMARY} flex-[1.5] text-sm disabled:opacity-50`}
+                            disabled={busy}
+                        >
+                            {busy ? "Saving…" : editing ? "Save changes" : "Record shift"}
+                        </button>
+                    </SheetFooter>
+                }
+            >
+                <div className="space-y-4 pt-1">
+                    <SheetGrid>
+                        <SheetField label="Facility">
+                            <Input
+                                value={form.facility}
+                                onChange={(e) => setForm((f) => ({ ...f, facility: e.target.value }))}
+                                placeholder="Hospital"
+                                className={INPUT}
+                            />
+                        </SheetField>
+                        <SheetField label="Department">
+                            <Input
+                                value={form.department}
+                                onChange={(e) => setForm((f) => ({ ...f, department: e.target.value }))}
+                                placeholder="Ward"
+                                className={INPUT}
+                            />
+                        </SheetField>
+                    </SheetGrid>
+
+                    <SheetField label="Date">
+                        <Input
+                            type="date"
+                            value={form.shift_date}
+                            onChange={(e) => setForm((f) => ({ ...f, shift_date: e.target.value }))}
+                            className={INPUT}
+                        />
+                    </SheetField>
+
+                    <SheetField label="Shift type">
+                        <Select
+                            value={form.shift_type}
+                            onValueChange={(v) => setForm((f) => ({
+                                ...f,
+                                shift_type: v,
+                                is_night: v === "night" ? true : f.is_night,
+                            }))}
+                        >
+                            <SelectTrigger className={`${INPUT} w-full`}>
+                                <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                                {SHIFT_TYPES.map((t) => (
+                                    <SelectItem key={t.key} value={t.key}>{t.label}</SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+                    </SheetField>
+
+                    <SheetGrid>
+                        <SheetField label="Start">
+                            <Input
+                                type="time"
+                                value={form.start_time}
+                                onChange={(e) => setForm((f) => ({ ...f, start_time: e.target.value }))}
+                                className={INPUT}
+                            />
+                        </SheetField>
+                        <SheetField label="End">
+                            <Input
+                                type="time"
+                                value={form.end_time}
+                                onChange={(e) => setForm((f) => ({ ...f, end_time: e.target.value }))}
+                                className={INPUT}
+                            />
+                        </SheetField>
+                    </SheetGrid>
+
+                    {/* computed hours preview */}
+                    <div className="rounded-2xl bg-muted/40 px-4 py-3 flex items-center justify-between">
+                        <span className="text-[11px] font-medium text-muted-foreground">
+                            Computed hours
+                        </span>
+                        <span className="text-base font-semibold tabular-nums tracking-tight">
+                            {previewHours.toFixed(1)}
+                            <span className="text-xs text-muted-foreground ml-0.5">h</span>
+                        </span>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2.5">
+                        <SheetField label="Break (min)">
+                            <Input
+                                type="number"
+                                inputMode="numeric"
+                                value={form.break_minutes}
+                                onChange={(e) => setForm((f) => ({ ...f, break_minutes: e.target.value }))}
+                                className={INPUT}
+                            />
+                        </SheetField>
+                        <SheetField label="Overtime">
+                            <Input
+                                type="number"
+                                inputMode="decimal"
+                                step="0.25"
+                                value={form.overtime_hours}
+                                onChange={(e) => setForm((f) => ({ ...f, overtime_hours: e.target.value }))}
+                                className={INPUT}
+                            />
+                        </SheetField>
+                        <SheetField label="Allowance">
+                            <Input
+                                type="number"
+                                inputMode="decimal"
+                                value={form.allowance}
+                                onChange={(e) => setForm((f) => ({ ...f, allowance: e.target.value }))}
+                                className={INPUT}
+                            />
+                        </SheetField>
+                    </div>
+
+                    {/* night toggle */}
+                    <button
+                        type="button"
+                        onClick={() => setForm((f) => ({ ...f, is_night: !f.is_night }))}
+                        className="w-full flex items-center justify-between rounded-2xl bg-muted/40 px-4 py-3 transition-colors active:bg-muted/60"
+                    >
+                        <span className="flex items-center gap-2 text-sm font-medium">
+                            <Moon className={`h-4 w-4 ${form.is_night ? "text-indigo-500 dark:text-indigo-400" : "text-muted-foreground"}`} />
+                            Night shift
+                        </span>
+                        <span
+                            className={`relative h-6 w-10 rounded-full transition-colors ${form.is_night ? "bg-primary" : "bg-muted-foreground/30"
+                                }`}
+                        >
+                            <span
+                                className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow-sm transition-transform ${form.is_night ? "translate-x-[18px]" : "translate-x-0.5"
+                                    }`}
+                            />
+                        </span>
+                    </button>
+
+                    <SheetField label="Status">
+                        <Select
+                            value={form.status}
+                            onValueChange={(v) => setForm((f) => ({
+                                ...f, status: v as FormState["status"],
+                            }))}
+                        >
+                            <SelectTrigger className={`${INPUT} w-full`}>
+                                <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="scheduled">Scheduled</SelectItem>
+                                <SelectItem value="completed">Completed</SelectItem>
+                                <SelectItem value="cancelled">Cancelled</SelectItem>
+                            </SelectContent>
+                        </Select>
+                    </SheetField>
+
+                    <SheetField label="Notes" hint="Optional">
+                        <Textarea
+                            value={form.notes}
+                            onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))}
+                            placeholder="Anything worth remembering…"
+                            rows={2}
+                            className={TEXTAREA}
+                        />
+                    </SheetField>
+                </div>
+            </SheetPanel>
 
             <ConfirmDialog
                 open={!!confirmDelete}

@@ -1,12 +1,14 @@
 // src/workbench/WorkbenchLayout.tsx
 // Full-screen shell.
-//   • Desktop (lg+): left icon rail that expands to a labelled rail on hover.
-//   • Mobile: sticky header + bottom tab bar + smart slide-in side menu.
-//   • Internally scrolling <main>, bottom safe area, no borders anywhere.
+//   • All devices: floating pill trigger (top-left) + slide-in drawer.
+//   • Mobile: swipe-from-left-edge to open, swipe-left-to-close.
+//   • Mobile: bottom tab bar with "More" opening the drawer.
+//   • Desktop: floating pill is the only persistent nav chrome.
+//   • No side rail. No borders. No permanent width cost.
 //   • Bottom tabs filtered by user's enabled_modules setting.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence, motion, useMotionValue, useTransform } from "framer-motion";
 import {
     LayoutDashboard, CheckSquare, Calendar, Clock, NotebookPen,
     Target, FileText, Wallet, Settings as SettingsIcon, ChevronLeft,
@@ -15,7 +17,7 @@ import {
 import { useUserProfile } from "@/hooks/useUserProfile";
 import { useSettings } from "./settings/useSettings";
 import type { ModuleId } from "./settings/defaults";
-import { BTN_GHOST, H2, META } from "./ui/tokens";
+import { H2, META } from "./ui/tokens";
 
 // ── tab model ───────────────────────────────────────────────
 type Tab = {
@@ -23,7 +25,7 @@ type Tab = {
     label: string;
     icon: typeof LayoutDashboard;
     end?: boolean;
-    moduleId?: ModuleId; // undefined = always visible
+    moduleId?: ModuleId;
 };
 
 const PRIMARY_TABS: Tab[] = [
@@ -44,111 +46,56 @@ const MORE_TABS: Tab[] = [
     { to: "/workbench/personalisation", label: "Personalisation", icon: SlidersHorizontal },
     { to: "/workbench/settings", label: "Settings", icon: SettingsIcon },
 ];
-
-// ── desktop rail (lg+) ─────────────────────────────────────
-// Static list of nav items rendered in the rail. Uses the
-// visible arrays computed from settings.
-function DesktopRail({ items }: { items: Tab[] }) {
-    // Rail width: 64px collapsed (icons only), 220px expanded (labels).
-    // We keep width in CSS via tailwind classes rather than motion so
-    // text can be clipped cleanly at all times without reflow jank.
-    const [expanded, setExpanded] = useState(false);
-
+// Resolve the direct role-specific dashboard URL.
+// Avoids /dashboard's redirect + hydration race on mobile.
+function dashboardUrlFor(role?: string | null): string {
+    const r = (role ?? "").toLowerCase();
+    if (r === "tutor") return "/dashboard/tutor";
+    if (r === "staff") return "/dashboard/staff";
+    return "/dashboard/student";
+}
+// ── floating trigger (every device) ────────────────────────
+function FloatingTrigger({ onClick }: { onClick: () => void }) {
     return (
-        <motion.aside
-            onMouseEnter={() => setExpanded(true)}
-            onMouseLeave={() => setExpanded(false)}
-            onFocusCapture={() => setExpanded(true)}
-            onBlurCapture={(e) => {
-                if (!e.currentTarget.contains(e.relatedTarget as Node)) {
-                    setExpanded(false);
-                }
-            }}
-            animate={{ width: expanded ? 220 : 64 }}
-            transition={{ type: "spring", damping: 32, stiffness: 320, mass: 0.9 }}
-            className="hidden lg:flex flex-col shrink-0 h-[100dvh] sticky top-0
-                       bg-card/70 backdrop-blur-xl
-                       shadow-[2px_0_8px_rgba(0,0,0,0.03)] overflow-hidden z-30"
+        <motion.button
+            initial={{ opacity: 0, y: -8, scale: 0.9 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            transition={{ delay: 0.15, type: "spring", damping: 28, stiffness: 320 }}
+            onClick={onClick}
+            aria-label="Open menu"
+            className="fixed top-[calc(env(safe-area-inset-top)+10px)] left-3 z-[80]
+                       flex items-center gap-2 h-10 pl-2 pr-3.5
+                       rounded-full bg-background/90 backdrop-blur-xl
+                       shadow-[0_2px_12px_rgba(0,0,0,0.08)]
+                       active:scale-[0.96] transition-transform
+                       hover:bg-background"
+            style={{ WebkitTapHighlightColor: "transparent" }}
         >
-            {/* brand / back */}
-            <div className="pt-3 pb-1 px-2 shrink-0">
-                <button
-                    onClick={() => window.history.length > 1 ? window.history.back() : undefined}
-                    aria-label="Back"
-                    className={`${BTN_GHOST} !w-full !h-10 !rounded-xl flex items-center gap-2.5 px-2.5`}
-                >
-                    <ChevronLeft className="h-5 w-5 shrink-0" />
-                    <span
-                        className={`text-xs font-medium whitespace-nowrap overflow-hidden
-                                    transition-opacity duration-150 ${expanded ? "opacity-100" : "opacity-0"}`}
-                    >
-                        Back
-                    </span>
-                </button>
+            <div className="h-6 w-6 rounded-full bg-primary/12 flex items-center justify-center">
+                <Menu className="h-3.5 w-3.5 text-primary" />
             </div>
-
-            {/* nav */}
-            <nav className="flex-1 min-h-0 overflow-y-auto no-scrollbar px-2 py-2 space-y-1">
-                {items.map((tab) => (
-                    <NavLink
-                        key={tab.to}
-                        to={tab.to}
-                        end={tab.end}
-                        className={({ isActive }) =>
-                            `flex items-center gap-2.5 h-10 rounded-xl px-2.5
-                             text-[12px] font-medium transition-colors
-                             ${isActive
-                                ? "bg-primary/10 text-primary"
-                                : "text-muted-foreground hover:bg-muted/60 hover:text-foreground active:bg-muted/70"}`
-                        }
-                    >
-                        <tab.icon className="h-5 w-5 shrink-0" />
-                        <span
-                            className={`whitespace-nowrap overflow-hidden
-                                        transition-opacity duration-150 ${expanded ? "opacity-100" : "opacity-0"}`}
-                        >
-                            {tab.label}
-                        </span>
-                    </NavLink>
-                ))}
-            </nav>
-
-            {/* settings pinned to bottom (always visible even if not in settings list) */}
-            <div className="shrink-0 px-2 pb-3 pt-1">
-                <NavLink
-                    to="/workbench/settings"
-                    className={({ isActive }) =>
-                        `flex items-center gap-2.5 h-10 rounded-xl px-2.5
-                         text-[12px] font-medium transition-colors
-                         ${isActive
-                            ? "bg-primary/10 text-primary"
-                            : "text-muted-foreground hover:bg-muted/60 hover:text-foreground active:bg-muted/70"}`
-                    }
-                >
-                    <SettingsIcon className="h-5 w-5 shrink-0" />
-                    <span
-                        className={`whitespace-nowrap overflow-hidden
-                                    transition-opacity duration-150 ${expanded ? "opacity-100" : "opacity-0"}`}
-                    >
-                        Settings
-                    </span>
-                </NavLink>
-            </div>
-        </motion.aside>
+            <span className="text-[12px] font-semibold tracking-tight">Workbench</span>
+        </motion.button>
     );
 }
 
-// ── mobile side panel (slide from left) ────────────────────
-function MobileSidePanel({
+// ── slide-in drawer with swipe-to-close ────────────────────
+function WorkbenchDrawer({
     open,
     onOpenChange,
     items,
+    displayName,
+    backTo,
 }: {
     open: boolean;
     onOpenChange: (v: boolean) => void;
     items: Tab[];
+    displayName: string | null;
+    backTo: string;
 }) {
     const navigate = useNavigate();
+    const dragX = useMotionValue(0);
+    const opacity = useTransform(dragX, [-240, 0], [0, 1]);
 
     // Lock body scroll while open
     useEffect(() => {
@@ -160,7 +107,7 @@ function MobileSidePanel({
         };
     }, [open]);
 
-    // Close on Escape
+    // Escape closes
     useEffect(() => {
         if (!open) return;
         const onKey = (e: KeyboardEvent) => {
@@ -170,52 +117,65 @@ function MobileSidePanel({
         return () => window.removeEventListener("keydown", onKey);
     }, [open, onOpenChange]);
 
+    // Reset drag position each open
+    useEffect(() => {
+        if (open) dragX.set(0);
+    }, [open, dragX]);
+
+    function go(to: string, replace = false) {
+        navigate(to, replace ? { replace: true } : undefined);
+        onOpenChange(false);
+    }
+
     return (
         <AnimatePresence>
             {open && (
                 <>
                     {/* backdrop */}
                     <motion.div
-                        key="m-backdrop"
+                        key="backdrop"
                         initial={{ opacity: 0 }}
                         animate={{ opacity: 1 }}
                         exit={{ opacity: 0 }}
                         transition={{ duration: 0.18 }}
                         onClick={() => onOpenChange(false)}
-                        className="fixed inset-0 z-[70] bg-black/40 backdrop-blur-[2px] lg:hidden"
+                        style={{ opacity }}
+                        className="fixed inset-0 z-[90] bg-black/40 backdrop-blur-[2px]"
                     />
 
                     {/* panel */}
                     <motion.aside
-                        key="m-panel"
+                        key="panel"
                         initial={{ x: "-100%" }}
                         animate={{ x: 0 }}
                         exit={{ x: "-100%" }}
                         transition={{ type: "spring", damping: 32, stiffness: 320, mass: 0.9 }}
                         drag="x"
                         dragConstraints={{ left: 0, right: 0 }}
-                        dragElastic={{ left: 0.15, right: 0 }}
+                        dragElastic={{ left: 0.05, right: 0.5 }}
+                        dragDirectionLock
                         onDragEnd={(_, info) => {
+                            // Swipe-left OR flick-left closes
                             if (info.offset.x < -80 || info.velocity.x < -600) {
                                 onOpenChange(false);
                             }
                         }}
-                        className="fixed left-0 top-0 bottom-0 z-[71] w-[78%] max-w-xs
-                                   bg-background rounded-r-[24px]
-                                   shadow-[4px_0_24px_rgba(0,0,0,0.08)]
-                                   flex flex-col lg:hidden safe-top safe-bottom"
-                        style={{ touchAction: "pan-y" }}
+                        style={{ x: dragX, touchAction: "pan-y" }}
+                        className="fixed left-0 top-0 bottom-0 z-[91] w-[80%] max-w-[320px]
+                                   bg-background rounded-r-[28px]
+                                   shadow-[8px_0_32px_rgba(0,0,0,0.10)]
+                                   flex flex-col safe-top safe-bottom"
                     >
                         {/* header */}
                         <div className="px-4 pt-3 pb-2 flex items-center justify-between shrink-0">
-                            <div className="flex items-center gap-2">
-                                <div className="h-8 w-8 rounded-full bg-primary/10 flex items-center justify-center">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                                <div className="h-9 w-9 rounded-2xl bg-primary/12 flex items-center justify-center shrink-0">
                                     <LayoutDashboard className="h-4 w-4 text-primary" />
                                 </div>
                                 <div className="min-w-0">
                                     <div className={`${H2} truncate`}>Workbench</div>
                                     <div className={`${META} truncate`}>
-                                        Your nursing life, organised.
+                                        {displayName ? `Hi, ${displayName}` : "Your nursing life, organised."}
                                     </div>
                                 </div>
                             </div>
@@ -223,44 +183,55 @@ function MobileSidePanel({
                                 onClick={() => onOpenChange(false)}
                                 aria-label="Close menu"
                                 className="h-8 w-8 rounded-full bg-muted/70 hover:bg-muted
-                                           flex items-center justify-center shrink-0"
+                                           flex items-center justify-center shrink-0
+                                           active:scale-90 transition-transform"
                             >
                                 <X className="h-4 w-4" />
                             </button>
                         </div>
-                        {/* Back to Medrae — exit hatch (mobile side panel) */}
+
+                        {/* Back to Medrae */}
+                        {/* Back to Medrae */}
                         <button
-                            onClick={() => {
-                                onOpenChange(false);
-                                navigate("/dashboard");
-                            }}
+                            onClick={() => go(backTo, true)}
                             className="mx-2 mb-2 flex items-center gap-2.5 h-10 rounded-xl px-2.5
-               bg-muted/50 text-foreground text-[13px] font-medium
-               hover:bg-muted/70 active:bg-muted/80 active:scale-[0.99]
-               transition-all text-left shrink-0"
+                                       bg-muted/50 text-foreground text-[13px] font-medium
+                                       hover:bg-muted/70 active:bg-muted/80 active:scale-[0.99]
+                                       transition-all text-left shrink-0"
                         >
                             <ChevronLeft className="h-4 w-4 text-muted-foreground shrink-0" />
                             <span className="truncate">Back to Medrae</span>
                         </button>
+
                         {/* nav */}
                         <nav className="flex-1 min-h-0 overflow-y-auto no-scrollbar px-2 py-2 space-y-0.5">
                             {items.map((tab) => (
-                                <button
+                                <NavLink
                                     key={tab.to}
-                                    onClick={() => {
-                                        navigate(tab.to);
-                                        onOpenChange(false);
-                                    }}
-                                    className="w-full flex items-center gap-2.5 h-10 rounded-xl px-2.5
-                                               text-[13px] font-medium text-foreground
-                                               hover:bg-muted/60 active:bg-muted/70 active:scale-[0.99]
-                                               transition-all text-left"
+                                    to={tab.to}
+                                    end={tab.end}
+                                    onClick={() => onOpenChange(false)}
+                                    className={({ isActive }) =>
+                                        `flex items-center gap-2.5 h-10 rounded-xl px-2.5
+                                         text-[13px] font-medium transition-all
+                                         active:scale-[0.99]
+                                         ${isActive
+                                            ? "bg-primary/10 text-primary"
+                                            : "text-foreground hover:bg-muted/60 active:bg-muted/70"}`
+                                    }
                                 >
                                     <tab.icon className="h-4 w-4 text-muted-foreground shrink-0" />
                                     <span className="truncate">{tab.label}</span>
-                                </button>
+                                </NavLink>
                             ))}
                         </nav>
+
+                        {/* footer hint */}
+                        <div className="shrink-0 px-4 py-3 text-center">
+                            <p className="text-[9px] tracking-[0.18em] text-muted-foreground/60 uppercase">
+                                Workbench · v1
+                            </p>
+                        </div>
                     </motion.aside>
                 </>
             )}
@@ -275,14 +246,69 @@ export function WorkbenchLayout() {
     const { profile } = useUserProfile();
     const { data: settings } = useSettings();
 
-    const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+    const [drawerOpen, setDrawerOpen] = useState(false);
 
-    // Close mobile menu on route change
+    // Close drawer on route change
     useEffect(() => {
-        setMobileMenuOpen(false);
+        setDrawerOpen(false);
     }, [location.pathname]);
 
-    // Filter tabs by user's enabled modules.
+    // ── swipe-from-left-edge opens drawer ────────────────────
+    // Only active on touch devices, only when starting within 24px
+    // of the left edge. Prevents hijacking horizontal scrolls.
+    const touchStartX = useRef<number | null>(null);
+    const touchStartY = useRef<number | null>(null);
+
+    useEffect(() => {
+        const isTouch =
+            typeof window !== "undefined" &&
+            ("ontouchstart" in window || navigator.maxTouchPoints > 0);
+        if (!isTouch) return;
+
+        const EDGE = 24;   // px from left edge
+        const MOVE_X = 60; // px to trigger open
+
+        const onTouchStart = (e: TouchEvent) => {
+            if (drawerOpen) return;
+            const t = e.touches[0];
+            if (t.clientX <= EDGE) {
+                touchStartX.current = t.clientX;
+                touchStartY.current = t.clientY;
+            } else {
+                touchStartX.current = null;
+                touchStartY.current = null;
+            }
+        };
+
+        const onTouchMove = (e: TouchEvent) => {
+            if (touchStartX.current === null || touchStartY.current === null) return;
+            const t = e.touches[0];
+            const dx = t.clientX - touchStartX.current;
+            const dy = Math.abs(t.clientY - touchStartY.current);
+            // Must be predominantly horizontal
+            if (dx > MOVE_X && dy < 40) {
+                setDrawerOpen(true);
+                touchStartX.current = null;
+                touchStartY.current = null;
+            }
+        };
+
+        const onTouchEnd = () => {
+            touchStartX.current = null;
+            touchStartY.current = null;
+        };
+
+        window.addEventListener("touchstart", onTouchStart, { passive: true });
+        window.addEventListener("touchmove", onTouchMove, { passive: true });
+        window.addEventListener("touchend", onTouchEnd, { passive: true });
+        return () => {
+            window.removeEventListener("touchstart", onTouchStart);
+            window.removeEventListener("touchmove", onTouchMove);
+            window.removeEventListener("touchend", onTouchEnd);
+        };
+    }, [drawerOpen]);
+
+    // Filter tabs by user's enabled modules
     const enabled = useMemo(
         () => new Set(settings.enabled_modules),
         [settings.enabled_modules],
@@ -292,129 +318,120 @@ export function WorkbenchLayout() {
         () => PRIMARY_TABS.filter((t) => !t.moduleId || enabled.has(t.moduleId)),
         [enabled],
     );
-    const visibleMore = useMemo(
-        () => MORE_TABS.filter((t) => !t.moduleId || enabled.has(t.moduleId)),
-        [enabled],
-    );
 
-    // Desktop rail: primary + more, deduped by `to`.
-    const railItems = useMemo(() => {
+    // Drawer shows all primary + all more, deduped
+    const drawerItems = useMemo(() => {
         const seen = new Set<string>();
         const out: Tab[] = [];
-        for (const t of [...visiblePrimary, ...visibleMore]) {
+        for (const t of [
+            ...visiblePrimary,
+            ...MORE_TABS.filter((t) => !t.moduleId || enabled.has(t.moduleId)),
+        ]) {
             if (!seen.has(t.to)) {
                 seen.add(t.to);
                 out.push(t);
             }
         }
         return out;
-    }, [visiblePrimary, visibleMore]);
+    }, [visiblePrimary, enabled]);
 
-    // Mobile bottom bar column count (1 More slot + each visible primary).
+    // Bottom bar column count
     const columnCount = Math.min(5, Math.max(2, visiblePrimary.length + 1));
 
-    const displayName = profile?.name
-        ? profile.name.split(" ")[0]
-        : null;
+    const displayName = profile?.name ? profile.name.split(" ")[0] : null;
 
+    const backTo = useMemo(
+        () => dashboardUrlFor(profile?.role),
+        [profile?.role],
+    );
     return (
-        <div className="h-[100dvh] w-full flex bg-background overflow-hidden">
-            {/* Desktop rail */}
-            <DesktopRail items={railItems} />
+        <div className="h-[100dvh] w-full flex flex-col bg-background overflow-hidden">
+            {/* Floating trigger — every device */}
+            <FloatingTrigger onClick={() => setDrawerOpen(true)} />
 
-            {/* Mobile slide-in side menu */}
-            <MobileSidePanel
-                open={mobileMenuOpen}
-                onOpenChange={setMobileMenuOpen}
-                items={visibleMore}
+            {/* Drawer */}
+            {/* Drawer */}
+            <WorkbenchDrawer
+                open={drawerOpen}
+                onOpenChange={setDrawerOpen}
+                items={drawerItems}
+                displayName={displayName}
+                backTo={backTo}
             />
 
-            {/* Main column */}
-            <div className="flex-1 min-w-0 flex flex-col">
-                {/* Header — mobile menu trigger on left, title centered-left */}
-                <header
-                    className="flex-shrink-0 w-full flex items-center gap-2 px-3 sm:px-6 py-2.5 sm:py-3
-                               bg-background/85 backdrop-blur-xl
-                               shadow-[0_1px_2px_rgba(0,0,0,0.04)]
-                               z-30 safe-top"
+            {/* Header — clear space for the floating pill on the left */}
+            <header
+                className="flex-shrink-0 w-full flex items-center gap-2
+                           pl-[136px] pr-3 sm:pr-6 pt-2.5 pb-2 sm:py-3
+                           bg-background/85 backdrop-blur-xl
+                           shadow-[0_1px_2px_rgba(0,0,0,0.04)]
+                           z-30 safe-top"
+            >
+                {/* Right side: back button — same wording + style as the
+                    mobile drawer's "Back to Medrae" */}
+                <div className="flex-1" />
+                <button
+                    onClick={() => navigate(backTo, { replace: true })}
+                    aria-label="Back to Medrae"
+                    className="flex items-center gap-2 h-9 pl-2.5 pr-3 rounded-full
+                               bg-muted hover:bg-muted/80 active:scale-[0.97]
+                               transition-all shrink-0"
                 >
-                    {/* Mobile: menu trigger */}
-                    <button
-                        onClick={() => setMobileMenuOpen(true)}
-                        aria-label="Open menu"
-                        className="lg:hidden flex items-center justify-center h-10 w-10 rounded-full
-                                   bg-muted hover:bg-muted/80 active:scale-95 transition-all touch-manipulation"
-                    >
-                        <Menu className="w-5 h-5" />
-                    </button>
+                    <ChevronLeft className="h-4 w-4 text-muted-foreground shrink-0" />
+                    <span className="text-[12.5px] font-medium text-foreground truncate">
+                        Back to Medrae
+                    </span>
+                </button>
+            </header>
 
-                    {/* Back button (hidden on desktop because rail has it) */}
-                    <button
-                        onClick={() => navigate("/dashboard")}
-                        aria-label="Back to Medrae"
-                        className="hidden sm:flex lg:hidden items-center justify-center h-10 w-10 rounded-full
-                                   bg-muted hover:bg-muted/80 active:scale-95 transition-all touch-manipulation"
-                    >
-                        <ChevronLeft className="w-5 h-5" />
-                    </button>
+            {/* Scrolling content */}
+            <main
+                id="workbench-scroll"
+                className="flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden no-scrollbar"
+            >
+                <div className="mx-auto max-w-5xl px-4 md:px-6 lg:px-8 py-4 md:py-6 pb-24 lg:pb-6">
+                    <Outlet />
+                </div>
+            </main>
 
-                    <div className="flex-1 min-w-0">
-                        <h1 className={`${H2} truncate`}>Workbench</h1>
-                        <p className={`${META} truncate`}>
-                            {displayName ? `Hi, ${displayName}` : "Your nursing life, organised."}
-                        </p>
-                    </div>
-                </header>
-
-                {/* Internally scrolling content */}
-                <main
-                    id="workbench-scroll"
-                    className="flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden no-scrollbar"
+            {/* Bottom tabs — mobile only */}
+            <nav
+                className="lg:hidden flex-shrink-0 w-full bg-background/85 backdrop-blur-xl
+                           shadow-[0_-1px_2px_rgba(0,0,0,0.04)] safe-bottom"
+                aria-label="Workbench navigation"
+            >
+                <div
+                    className="mx-auto max-w-2xl grid h-16"
+                    style={{ gridTemplateColumns: `repeat(${columnCount}, minmax(0, 1fr))` }}
                 >
-                    <div className="mx-auto max-w-5xl px-4 md:px-6 lg:px-8 py-4 md:py-6 pb-24 lg:pb-6">
-                        <Outlet />
-                    </div>
-                </main>
-
-                {/* Bottom tabs — mobile only */}
-                <nav
-                    className="lg:hidden flex-shrink-0 w-full bg-background/85 backdrop-blur-xl
-                               shadow-[0_-1px_2px_rgba(0,0,0,0.04)] safe-bottom"
-                    aria-label="Workbench navigation"
-                >
-                    <div
-                        className="mx-auto max-w-2xl grid h-16"
-                        style={{ gridTemplateColumns: `repeat(${columnCount}, minmax(0, 1fr))` }}
-                    >
-                        {visiblePrimary.map((tab) => (
-                            <NavLink
-                                key={tab.to}
-                                to={tab.to}
-                                end={tab.end}
-                                className={({ isActive }) =>
-                                    `flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium
-                                     transition-colors active:scale-[0.97]
-                                     ${isActive ? "text-primary" : "text-muted-foreground hover:text-foreground"}`
-                                }
-                            >
-                                <tab.icon className="h-5 w-5" />
-                                {tab.label}
-                            </NavLink>
-                        ))}
-
-                        {/* More → opens the slide-in side panel */}
-                        <button
-                            onClick={() => setMobileMenuOpen(true)}
-                            className="flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium
-                                       text-muted-foreground hover:text-foreground active:scale-[0.97]
-                                       transition-all"
+                    {visiblePrimary.map((tab) => (
+                        <NavLink
+                            key={tab.to}
+                            to={tab.to}
+                            end={tab.end}
+                            className={({ isActive }) =>
+                                `flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium
+                                 transition-colors active:scale-[0.97]
+                                 ${isActive ? "text-primary" : "text-muted-foreground hover:text-foreground"}`
+                            }
                         >
-                            <MoreHorizontal className="h-5 w-5" />
-                            More
-                        </button>
-                    </div>
-                </nav>
-            </div>
+                            <tab.icon className="h-5 w-5" />
+                            {tab.label}
+                        </NavLink>
+                    ))}
+
+                    {/* More → opens drawer */}
+                    <button
+                        onClick={() => setDrawerOpen(true)}
+                        className="flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium
+                                   text-muted-foreground hover:text-foreground active:scale-[0.97]
+                                   transition-all"
+                    >
+                        <MoreHorizontal className="h-5 w-5" />
+                        More
+                    </button>
+                </div>
+            </nav>
         </div>
     );
 }

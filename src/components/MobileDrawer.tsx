@@ -44,6 +44,7 @@ import {
     Loader2,
     Wallet,
     ShieldCheck,
+    Briefcase,
 } from "lucide-react";
 import { supabase } from "@/lib/supabaseClient";
 import { useProfileData } from "@/hooks/useProfileData";
@@ -679,6 +680,14 @@ export function MobileDrawer({ userRole: propUserRole, isOpen, setIsOpen, onInte
     const sections = useMemo(() => {
         const mainItems: any[] = [
             { title: "Dashboard", url: `/dashboard/${userRole}`, icon: Home, iconTone: "neutral" as IconTone },
+            // 🆕 Workbench — workspace for all signed-in users
+            {
+                title: "Workbench",
+                url: "/workbench",
+                icon: Briefcase,
+                iconTone: "finance" as IconTone,
+                badge: "New",
+            },
         ];
 
         if (isLearner) {

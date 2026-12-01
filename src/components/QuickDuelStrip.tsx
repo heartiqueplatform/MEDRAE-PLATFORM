@@ -25,6 +25,7 @@ import {
 import { motion, AnimatePresence } from "framer-motion";
 import { useNavigate } from "react-router-dom";
 import { UserProfileModal } from "./UserProfileModal";
+import { WorkbenchCard } from "./workbench/WorkbenchCard";
 
 /* ------------------------------------------------------------------ */
 /*  Types                                                              */
@@ -779,7 +780,7 @@ function QuickDuelStripBase({ userId, initialHistory, initialPlayers }: Props) {
                     onClose={() => setSelectedUserId(null)}
                 />
             </section>
-
+            <WorkbenchCard variant="hero" />
             <ChallengeOverlay
                 state={challenge}
                 onDismiss={dismissChallenge}
