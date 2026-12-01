@@ -128,7 +128,6 @@ const precacheAssets = async () => {
         '/icon-192.png',
         '/icon-512.png'
     ];
-
     try {
         const cache = await caches.open(CACHE_NAMES.static);
         await cache.addAll(criticalAssets);
@@ -137,7 +136,6 @@ const precacheAssets = async () => {
         console.warn('Failed to pre-cache assets:', error);
     }
 };
-
 /**
  * Smart Fetch Interceptor — network-first for code, cache-first for media
  *
@@ -146,10 +144,8 @@ const precacheAssets = async () => {
  *    new deploy is picked up on the next visit instead of "days later".
  */
 const originalFetch = window.fetch;
-
 const AUTH_URL_PATTERN =
     /\/auth\/v1\/|\/auth\/|\/token\b|\/refresh\b|grant_type=|\/user\?/i;
-
 window.fetch = async function (...args) {
     const url =
         typeof args[0] === 'string'
@@ -161,14 +157,11 @@ window.fetch = async function (...args) {
     if (AUTH_URL_PATTERN.test(url)) {
         return originalFetch.apply(this, args);
     }
-
     // Only images / fonts / (non-JS) static files use the offline cache.
     const isStaticAsset =
         url.includes('/static/') ||
         /\.(jpg|jpeg|png|svg|webp|gif|woff2?|ttf|ico)(\?|$)/i.test(url);
-
     const isSupabase = url.includes('supabase.co');
-
     if (isStaticAsset && !isSupabase) {
         try {
             const cache = await caches.open(CACHE_NAMES.assets);
@@ -185,7 +178,6 @@ window.fetch = async function (...args) {
         } catch {
             // fall through
         }
-
         try {
             const response = await originalFetch.apply(this, args);
             if (response.ok) {
@@ -228,7 +220,6 @@ window.fetch = async function (...args) {
 
     return originalFetch.apply(this, args);
 };
-
 /**
  * Performance Monitor
  */
@@ -241,7 +232,6 @@ export const PerformanceMonitor = {
         }
     }
 };
-
 /**
  * Initialize PWA
  */
@@ -254,7 +244,6 @@ const initPWA = () => {
         console.log('App version updated to:', APP_VERSION);
     }
 };
-
 /**
  * Register Service Worker
  *
@@ -279,7 +268,6 @@ updateSW = registerSW({
         }
 
         localStorage.setItem('pwaUpdatePending', 'true');
-
         // Tell the app shell to show an "Update now" prompt.
         window.dispatchEvent(new CustomEvent('pwa-update-available', {
             detail: {
@@ -369,16 +357,13 @@ window.addEventListener('error', (e) => {
         console.warn('Service Worker warning (no controller):', e.message);
     }
 });
-
 /**
  * Initialize App with PWA
  */
 const initApp = async () => {
     initPWA();
-
     // Render immediately — do NOT wait for the service worker.
     const root = createRoot(document.getElementById("root")!);
-
     root.render(
         <BrowserRouter future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
             <AuthProvider>
@@ -388,7 +373,6 @@ const initApp = async () => {
             </AuthProvider>
         </BrowserRouter>
     );
-
     // ─────────────────────────────────────────────────────────────
     // ❌ REMOVED: double-rAF hideMedraeLoader().
     //    AuthGate shows a spinner on first paint, so hiding the
@@ -410,9 +394,7 @@ const initApp = async () => {
         });
     }
 };
-
 initApp().catch(console.error);
-
 /**
  * Expose PWA Controls for App Components
  */

@@ -72,7 +72,13 @@ export default function StudentSections({
                     <DailyTriviaCard />
                 </div>
             )}
-
+            {isVisible(activeFilter, "dailystatus") && (
+                <div id="sec-dailystatus" className="scroll-mt-16">
+                    <DeferredMount fallback={<SK h={140} />}>
+                        <DailyStatus />
+                    </DeferredMount>
+                </div>
+            )}
             {isVisible(activeFilter, "wars") && (
                 <div id="sec-schoolwars" className="scroll-mt-16">
                     <SchoolWarsCard currentUserInstitution={profileState?.institution} />
@@ -104,7 +110,6 @@ export default function StudentSections({
                 </div>
             )}
 
-            {/* ✅ Proctorium — now in the MIDDLE */}
             {/* ✅ Proctorium — now in the MIDDLE */}
             {isVisible(activeFilter, "papers") && (
                 <div id="sec-proctorium" className="scroll-mt-16">
@@ -154,13 +159,7 @@ export default function StudentSections({
                     </DeferredMount>
                 </div>
             )}
-            {isVisible(activeFilter, "dailystatus") && (
-                <div id="sec-dailystatus" className="scroll-mt-16">
-                    <DeferredMount fallback={<SK h={140} />}>
-                        <DailyStatus />
-                    </DeferredMount>
-                </div>
-            )}
+
             {isVisible(activeFilter, "feed") && (
                 <div id="sec-feed" className="scroll-mt-16">
                     <DeferredMount fallback={<SK h={200} />}>
