@@ -527,6 +527,7 @@ export function AppSidebar({ userRole: propUserRole }: AppSidebarProps) {
   // ═══════════════════════════════════════════════════════════
   // MAIN — students + tutors see the same working items
   // ═══════════════════════════════════════════════════════════
+
   const mainItems = useMemo(() => {
     const base = [
       {
@@ -535,8 +536,15 @@ export function AppSidebar({ userRole: propUserRole }: AppSidebarProps) {
         icon: (props: any) => <HomeFilledIcon {...props} />,
         iconTone: "neutral" as IconTone,
       },
+      // 🆕 Workbench — premium workspace, opens the full-screen /workbench shell
+      {
+        title: "Workbench",
+        url: "/workbench",
+        icon: Briefcase,
+        iconTone: "finance" as IconTone,
+        badge: "New",
+      },
     ];
-
     if (isLearner) {
       base.push(
         { title: "Nursing Curriculum", url: "/nursing", icon: BookOpenCheck, iconTone: "learning" as IconTone },

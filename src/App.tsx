@@ -26,6 +26,7 @@ import MyListings from "./pages/market/my-listings";
 import ListingDetail from "./pages/market/[id]";
 import ListenPage from "@/pages/ListenPage";
 import MenuPage from "@/pages/MenuPage";
+import { workbenchRoutes } from "./workbench/routes";
 // Pages
 import ChallengePage from "./pages/challenge/index";
 import { AuthProvider } from "@/context/AuthProvider";
@@ -327,6 +328,7 @@ const BottomBarWrapper = () => {
       "/contribute",
       "/neldes",
       "/share",
+      "/workbench",
       // 👈 one entry, all three routes
     ];
     if (FULLSCREEN.some((p) => location.pathname.startsWith(p))) return null;
@@ -382,6 +384,7 @@ const FOOTER_HIDDEN_PREFIXES = [
   "/streak/restore",
   "/share",
   "/neldes",
+  "/workbench",
 ];
 const FooterGate = ({ user }: { user: any }) => {
   const location = useLocation();
@@ -622,6 +625,8 @@ const AppContent = () => {
   }, [user]);
   // Add a one-time preload after mount — inside AppContent
   useEffect(() => {
+    // Workbench is deliberately excluded from eager preload —
+    // its chunk is lazy on first visit to /workbench.
     preloadAllRoutes(400);
   }, []);
   return (
@@ -769,6 +774,8 @@ const AppContent = () => {
 
 
 
+                        {/* Workbench — full-screen, independent shell */}
+                        {workbenchRoutes}
                         {/* ═══════════════════════════════════════════════════════════
     STAFF CPD MODULE — full-screen, no dashboard shell
     (moved OUT of DashboardLayout so each page owns its viewport)
