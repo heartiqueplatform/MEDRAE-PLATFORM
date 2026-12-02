@@ -222,18 +222,18 @@ function WorkbenchDrawer({
         <AnimatePresence>
             {open && (
                 <>
-                    {/* backdrop — blur sits on a STATIC child so it never re-renders during animation */}
+
+                    {/* invisible click-catcher — closes on tap outside, no visual, no blur, no flash */}
                     <motion.div
                         key="backdrop"
                         initial={{ opacity: 0 }}
                         animate={{ opacity: 1 }}
                         exit={{ opacity: 0 }}
-                        transition={{ duration: 0.18 }}
+                        transition={{ duration: 0.12 }}
                         onClick={() => onOpenChange(false)}
-                        className="fixed inset-0 z-[90] bg-black/40"
-                    >
-                        <div className="absolute inset-0 backdrop-blur-[2px]" />
-                    </motion.div>
+                        className="fixed inset-0 z-[90]"
+                        style={{ backgroundColor: "transparent" }}
+                    />
 
                     {/* panel */}
                     <motion.aside
