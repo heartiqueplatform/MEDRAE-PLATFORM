@@ -20,6 +20,7 @@ import {
     CARD, CARD_HERO, BTN_PRIMARY, BTN_SOFT, BTN_GHOST, BTN_DANGER,
     LABEL, H1, INPUT, TEXTAREA,
 } from "../ui/tokens";
+import { SwitchRow } from "@/components/ui/switch-row";
 
 const SHIFT_TYPES = [
     { key: "day", label: "Day" },
@@ -501,25 +502,16 @@ export default function ShiftsPage() {
                     </div>
 
                     {/* night toggle */}
-                    <button
-                        type="button"
-                        onClick={() => setForm((f) => ({ ...f, is_night: !f.is_night }))}
-                        className="w-full flex items-center justify-between rounded-2xl bg-muted/40 px-4 py-3 transition-colors active:bg-muted/60"
-                    >
-                        <span className="flex items-center gap-2 text-sm font-medium">
-                            <Moon className={`h-4 w-4 ${form.is_night ? "text-indigo-500 dark:text-indigo-400" : "text-muted-foreground"}`} />
-                            Night shift
-                        </span>
-                        <span
-                            className={`relative h-6 w-10 rounded-full transition-colors ${form.is_night ? "bg-primary" : "bg-muted-foreground/30"
-                                }`}
-                        >
-                            <span
-                                className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow-sm transition-transform ${form.is_night ? "translate-x-[18px]" : "translate-x-0.5"
-                                    }`}
+                    <SwitchRow
+                        checked={form.is_night}
+                        onCheckedChange={(v) => setForm((f) => ({ ...f, is_night: v }))}
+                        label="Night shift"
+                        icon={
+                            <Moon
+                                className={`h-4 w-4 ${form.is_night ? "text-indigo-500 dark:text-indigo-400" : "text-muted-foreground"}`}
                             />
-                        </span>
-                    </button>
+                        }
+                    />
 
                     <SheetField label="Status">
                         <Select

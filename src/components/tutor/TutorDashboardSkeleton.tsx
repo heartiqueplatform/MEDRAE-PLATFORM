@@ -21,7 +21,7 @@ export function TutorDashboardSkeleton() {
     return (
         <div className="min-h-screen bg-transparent">
             {/* Header */}
-            <header className="border-b border-slate-200/70 dark:border-white/[0.06]">
+            <header className="border-0">
                 <div className="flex items-center gap-2 px-2 h-14 max-w-3xl mx-auto">
                     <div className="h-10 w-10 rounded-full bg-slate-200 dark:bg-white/[0.06] animate-pulse" />
                     <div className="flex-1 space-y-1.5">

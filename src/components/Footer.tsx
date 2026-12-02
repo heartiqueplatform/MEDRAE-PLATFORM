@@ -164,27 +164,61 @@ const IconCertificates = ({ active }: { active: boolean }) => (
         />
     </svg>
 );
-
+/* ── WORKBENCH — toolbox / grid ────────────────────────────── */
+const IconWorkbench = ({ active }: { active: boolean }) => (
+    <svg width="26" height="26" viewBox="0 0 26 26" fill="none" xmlns="http://www.w3.org/2000/svg">
+        {/* outer rounded square (the "shell") */}
+        <rect
+            x="3.5" y="3.5" width="19" height="19" rx="4"
+            stroke="currentColor" strokeWidth={SW(active)}
+            fill={active ? "currentColor" : "none"} fillOpacity={active ? 0.22 : 0}
+        />
+        {/* 2x2 grid of tiles (the "workbench items") */}
+        <rect
+            x="7.25" y="7.25" width="4.5" height="4.5" rx="1.25"
+            stroke={active ? ACTIVE_DETAIL : "currentColor"}
+            strokeWidth={active ? 1.8 : SW(false)}
+            fill={active ? ACTIVE_DETAIL : "none"}
+        />
+        <rect
+            x="14.25" y="7.25" width="4.5" height="4.5" rx="1.25"
+            stroke={active ? ACTIVE_DETAIL : "currentColor"}
+            strokeWidth={active ? 1.8 : SW(false)}
+            fill={active ? ACTIVE_DETAIL : "none"}
+        />
+        <rect
+            x="7.25" y="14.25" width="4.5" height="4.5" rx="1.25"
+            stroke={active ? ACTIVE_DETAIL : "currentColor"}
+            strokeWidth={active ? 1.8 : SW(false)}
+            fill={active ? ACTIVE_DETAIL : "none"}
+        />
+        <rect
+            x="14.25" y="14.25" width="4.5" height="4.5" rx="1.25"
+            stroke={active ? ACTIVE_DETAIL : "currentColor"}
+            strokeWidth={active ? 1.8 : SW(false)}
+            fill={active ? ACTIVE_DETAIL : "none"}
+        />
+    </svg>
+);
 const IconNeldes = ({ active }: { active: boolean }) => (
     <svg width="26" height="26" viewBox="0 0 26 26" fill="none" xmlns="http://www.w3.org/2000/svg">
-        {/* outer card */}
-        <rect
-            x="3.5"
-            y="2.5"
-            width="19"
-            height="21"
-            rx="4"
-            stroke="currentColor"
-            strokeWidth={SW(active)}
-            fill={active ? "currentColor" : "none"}
-            fillOpacity={active ? 0.18 : 0}
-        />
-        {/* scroll/feed lines (inside the card, right side) */}
-        <path d="M15.5 8.5h4" stroke={active ? "#ffffff" : "currentColor"} strokeWidth={active ? 1.9 : 1.7} strokeLinecap="round" opacity={active ? 0.9 : 0.6} />
-        <path d="M15.5 13h4" stroke={active ? "#ffffff" : "currentColor"} strokeWidth={active ? 1.9 : 1.7} strokeLinecap="round" opacity={active ? 0.9 : 0.6} />
-        <path d="M15.5 17.5h2.5" stroke={active ? "#ffffff" : "currentColor"} strokeWidth={active ? 1.9 : 1.7} strokeLinecap="round" opacity={active ? 0.9 : 0.6} />
-        {/* play triangle (left-center) */}
-        <path d="M8.5 9v8l5.5-4z" fill={active ? "#ffffff" : "currentColor"} />
+        <defs>
+            <mask id="neldes-v1">
+                <rect width="26" height="26" fill="white" />
+                {/* cross cutout (top-right, where a sun would be) */}
+                <path
+                    d="M17.2 7.2h1.3v-1.3a0.65 0.65 0 0 1 1.3 0v1.3h1.3a0.65 0.65 0 0 1 0 1.3h-1.3v1.3a0.65 0.65 0 0 1-1.3 0v-1.3h-1.3a0.65 0.65 0 0 1 0-1.3z"
+                    fill="black"
+                />
+                {/* mountain cutout (bottom) */}
+                <path
+                    d="M6.5 19.5l3.6-4.8a.9.9 0 0 1 1.5 0l1.6 2.2 1-1.4a.9.9 0 0 1 1.5 0l2.8 4H6.5z"
+                    fill="black"
+                />
+            </mask>
+        </defs>
+        <rect x="3" y="4" width="20" height="18" rx="4"
+            fill="currentColor" mask="url(#neldes-v1)" />
     </svg>
 );
 
@@ -878,7 +912,8 @@ export function Footer() {
                             />
                         )}
 
-                        {/* Slot 5 — Listen (student) / Classes (tutor) / Certs (staff) */}
+
+                        {/* Slot 5 — Listen (student) / Workbench (tutor & staff) */}
                         {isStudent && (
                             <NavItem
                                 icon={IconHeadphones}
@@ -888,21 +923,15 @@ export function Footer() {
                                 isDark={theme === 'dark'}
                             />
                         )}
-                        {isTutor && (
+                        {(isTutor || isStaff) && (
                             <NavItem
-                                icon={IconClasses}
-                                label="Classes"
-                                isActive={isActive("/my-classes")}
-                                onPress={(e) => handleNavigate(e, "/my-classes")}
-                                isDark={theme === 'dark'}
-                            />
-                        )}
-                        {isStaff && (
-                            <NavItem
-                                icon={IconCertificates}
-                                label="Certs"
-                                isActive={isActive("/cpd/certificates")}
-                                onPress={(e) => handleNavigate(e, "/cpd/certificates")}
+                                icon={IconWorkbench}
+                                label="Workbench"
+                                isActive={
+                                    location.pathname === "/workbench" ||
+                                    location.pathname.startsWith("/workbench/")
+                                }
+                                onPress={(e) => handleNavigate(e, "/workbench")}
                                 isDark={theme === 'dark'}
                             />
                         )}

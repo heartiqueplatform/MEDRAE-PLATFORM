@@ -365,7 +365,7 @@ const FOOTER_HIDDEN_PREFIXES = [
   "/medtube",
   "/quiz",
   "/404",
-  "/cpd",
+
   "/subscription",
   "/grouppay",
   "/settings",

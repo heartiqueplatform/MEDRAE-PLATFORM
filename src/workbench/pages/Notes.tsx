@@ -10,6 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import {
     Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
+import { SwitchRow } from "@/components/ui/switch-row";
 import {
     Plus, Trash2, Search, NotebookPen, Pin, Star, Archive,
 } from "lucide-react";
@@ -391,26 +392,37 @@ export default function NotesPage() {
                         </SheetField>
                     </SheetGrid>
 
-                    {/* toggles — replaced checkboxes with rows */}
-                    <div className="rounded-2xl bg-muted/40 overflow-hidden">
-                        <ToggleRow
-                            icon={Pin}
+                    {/* toggles — now use shared SwitchRow */}
+                    <div className="space-y-1.5">
+                        <SwitchRow
                             label="Pin to top"
-                            active={form.pinned}
-                            onToggle={() => setForm((f) => ({ ...f, pinned: !f.pinned }))}
+                            icon={
+                                <Pin
+                                    className={`h-4 w-4 ${form.pinned ? "text-primary" : "text-muted-foreground"}`}
+                                />
+                            }
+                            checked={form.pinned}
+                            onCheckedChange={(v) => setForm((f) => ({ ...f, pinned: v }))}
                         />
-                        <ToggleRow
-                            icon={Star}
+                        <SwitchRow
                             label="Favourite"
-                            active={form.favourite}
-                            onToggle={() => setForm((f) => ({ ...f, favourite: !f.favourite }))}
+                            icon={
+                                <Star
+                                    className={`h-4 w-4 ${form.favourite ? "text-amber-500" : "text-muted-foreground"}`}
+                                />
+                            }
+                            checked={form.favourite}
+                            onCheckedChange={(v) => setForm((f) => ({ ...f, favourite: v }))}
                         />
-                        <ToggleRow
-                            icon={Archive}
+                        <SwitchRow
                             label="Archive"
-                            active={form.archived}
-                            onToggle={() => setForm((f) => ({ ...f, archived: !f.archived }))}
-                            last
+                            icon={
+                                <Archive
+                                    className={`h-4 w-4 ${form.archived ? "text-primary" : "text-muted-foreground"}`}
+                                />
+                            }
+                            checked={form.archived}
+                            onCheckedChange={(v) => setForm((f) => ({ ...f, archived: v }))}
                         />
                     </div>
                 </div>
@@ -428,36 +440,4 @@ export default function NotesPage() {
     );
 }
 
-// ── toggle row ──────────────────────────────────────────────
-function ToggleRow({
-    icon: Icon, label, active, onToggle, last,
-}: {
-    icon: React.ComponentType<{ className?: string }>;
-    label: string;
-    active: boolean;
-    onToggle: () => void;
-    last?: boolean;
-}) {
-    return (
-        <button
-            type="button"
-            onClick={onToggle}
-            className={`w-full flex items-center justify-between px-4 py-3 transition-colors hover:bg-muted/50 active:bg-muted/70 ${last ? "" : ""
-                }`}
-        >
-            <span className="flex items-center gap-2.5 text-sm font-medium">
-                <Icon className={`h-4 w-4 ${active ? "text-primary" : "text-muted-foreground"}`} />
-                {label}
-            </span>
-            <span
-                className={`relative h-6 w-10 rounded-full transition-colors ${active ? "bg-primary" : "bg-muted-foreground/30"
-                    }`}
-            >
-                <span
-                    className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow-sm transition-transform ${active ? "translate-x-[18px]" : "translate-x-0.5"
-                        }`}
-                />
-            </span>
-        </button>
-    );
-}
+// ── local ToggleRow removed — now using shared <SwitchRow> ─

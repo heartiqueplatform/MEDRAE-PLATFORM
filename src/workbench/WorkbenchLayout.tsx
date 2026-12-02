@@ -1,10 +1,10 @@
 // src/workbench/WorkbenchLayout.tsx
 // Full-screen shell.
-//   • All devices: floating pill trigger (top-left) + slide-in drawer.
-//   • Mobile: swipe-from-left-edge to open, swipe-left-to-close.
-//   • Mobile: bottom tab bar with "More" opening the drawer.
-//   • Desktop: floating pill is the only persistent nav chrome.
-//   • No side rail. No borders. No permanent width cost.
+//   • Mobile / tablet: floating pill trigger + slide-in drawer,
+//     swipe-from-left-edge to open, swipe-left-to-close,
+//     bottom tab bar with "More" opening the drawer.
+//   • Desktop (lg+): persistent icon rail on the left that expands
+//     on hover (Supabase-style). Floating pill + bottom tabs hidden.
 //   • Bottom tabs filtered by user's enabled_modules setting.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
@@ -18,7 +18,7 @@ import { useUserProfile } from "@/hooks/useUserProfile";
 import { useSettings } from "./settings/useSettings";
 import type { ModuleId } from "./settings/defaults";
 import { H2, META } from "./ui/tokens";
-
+import { useUserRole } from "@/context/UserRoleContext";
 // ── tab model ───────────────────────────────────────────────
 type Tab = {
     to: string;
@@ -46,15 +46,18 @@ const MORE_TABS: Tab[] = [
     { to: "/workbench/personalisation", label: "Personalisation", icon: SlidersHorizontal },
     { to: "/workbench/settings", label: "Settings", icon: SettingsIcon },
 ];
+
 // Resolve the direct role-specific dashboard URL.
-// Avoids /dashboard's redirect + hydration race on mobile.
 function dashboardUrlFor(role?: string | null): string {
-    const r = (role ?? "").toLowerCase();
+    const r = (role ?? "").trim().toLowerCase();
     if (r === "tutor") return "/dashboard/tutor";
     if (r === "staff") return "/dashboard/staff";
-    return "/dashboard/student";
+    if (r === "student") return "/dashboard/student";
+    // Unknown role → send to the neutral dashboard that redirects by role
+    return "/dashboard";
 }
-// ── floating trigger (every device) ────────────────────────
+
+// ── floating trigger (mobile / tablet only) ───────────────
 function FloatingTrigger({ onClick }: { onClick: () => void }) {
     return (
         <motion.button
@@ -63,7 +66,7 @@ function FloatingTrigger({ onClick }: { onClick: () => void }) {
             transition={{ delay: 0.15, type: "spring", damping: 28, stiffness: 320 }}
             onClick={onClick}
             aria-label="Open menu"
-            className="fixed top-[calc(env(safe-area-inset-top)+10px)] left-3 z-[80]
+            className="lg:hidden fixed top-[calc(env(safe-area-inset-top)+10px)] left-3 z-[80]
                        flex items-center gap-2 h-10 pl-2 pr-3.5
                        rounded-full bg-background/90 backdrop-blur-xl
                        shadow-[0_2px_12px_rgba(0,0,0,0.08)]
@@ -79,7 +82,101 @@ function FloatingTrigger({ onClick }: { onClick: () => void }) {
     );
 }
 
-// ── slide-in drawer with swipe-to-close ────────────────────
+// ── desktop icon rail (expands on hover) ──────────────────
+function DesktopRail({ items, displayName, backTo }: {
+    items: Tab[];
+    displayName: string | null;
+    backTo: string;
+}) {
+    const navigate = useNavigate();
+    const [hovered, setHovered] = useState(false);
+
+    return (
+        <aside
+            onMouseEnter={() => setHovered(true)}
+            onMouseLeave={() => setHovered(false)}
+            className={`hidden lg:flex flex-col shrink-0 h-full
+                        bg-background/85 backdrop-blur-xl
+                        shadow-[1px_0_2px_rgba(0,0,0,0.04)]
+                        transition-[width] duration-200 ease-out
+                        ${hovered ? "w-60" : "w-16"}`}
+        >
+            {/* Header / logo */}
+            <div className="shrink-0 h-14 flex items-center px-3 gap-2.5">
+                <div className="h-9 w-9 rounded-2xl bg-primary/12 flex items-center justify-center shrink-0">
+                    <LayoutDashboard className="h-4 w-4 text-primary" />
+                </div>
+                <div
+                    className={`min-w-0 overflow-hidden transition-opacity duration-150
+                                ${hovered ? "opacity-100" : "opacity-0 pointer-events-none"}`}
+                >
+                    <div className={`${H2} truncate`}>Workbench</div>
+                    <div className={`${META} truncate`}>
+                        {displayName ? `Hi, ${displayName}` : "Organised."}
+                    </div>
+                </div>
+            </div>
+
+            {/* Back to Medrae */}
+            <button
+                onClick={() => navigate(backTo, { replace: true })}
+                className="mx-2 mb-2 flex items-center gap-2.5 h-10 rounded-xl px-2.5
+                           bg-muted/50 text-foreground text-[13px] font-medium
+                           hover:bg-muted/70 active:bg-muted/80 active:scale-[0.99]
+                           transition-all text-left shrink-0"
+            >
+                <ChevronLeft className="h-4 w-4 text-muted-foreground shrink-0" />
+                <span
+                    className={`truncate overflow-hidden transition-opacity duration-150
+                                ${hovered ? "opacity-100" : "opacity-0 pointer-events-none"}`}
+                >
+                    Back to Medrae
+                </span>
+            </button>
+
+            {/* Nav */}
+            <nav className="flex-1 min-h-0 overflow-y-auto no-scrollbar px-2 py-2 space-y-0.5">
+                {items.map((tab) => (
+                    <NavLink
+                        key={tab.to}
+                        to={tab.to}
+                        end={tab.end}
+                        title={tab.label}
+                        className={({ isActive }) =>
+                            `flex items-center gap-2.5 h-10 rounded-xl px-2.5
+                             text-[13px] font-medium transition-all
+                             active:scale-[0.99]
+                             ${isActive
+                                ? "bg-primary/10 text-primary"
+                                : "text-foreground hover:bg-muted/60 active:bg-muted/70"}`
+                        }
+                    >
+                        <tab.icon className="h-4 w-4 text-muted-foreground shrink-0" />
+                        <span
+                            className={`truncate overflow-hidden transition-opacity duration-150
+                                        ${hovered ? "opacity-100" : "opacity-0 pointer-events-none"}`}
+                        >
+                            {tab.label}
+                        </span>
+                    </NavLink>
+                ))}
+            </nav>
+
+            {/* Footer */}
+            <div className="shrink-0 px-4 py-3 text-center">
+                <p
+                    className={`text-[9px] tracking-[0.18em] text-muted-foreground/60 uppercase
+                                transition-opacity duration-150
+                                ${hovered ? "opacity-100" : "opacity-0"}`}
+                >
+                    v1
+                </p>
+            </div>
+        </aside>
+    );
+}
+
+// ── slide-in drawer with swipe-to-close (mobile / tablet) ─
 function WorkbenchDrawer({
     open,
     onOpenChange,
@@ -191,7 +288,6 @@ function WorkbenchDrawer({
                         </div>
 
                         {/* Back to Medrae */}
-                        {/* Back to Medrae */}
                         <button
                             onClick={() => go(backTo, true)}
                             className="mx-2 mb-2 flex items-center gap-2.5 h-10 rounded-xl px-2.5
@@ -245,7 +341,7 @@ export function WorkbenchLayout() {
     const location = useLocation();
     const { profile } = useUserProfile();
     const { data: settings } = useSettings();
-
+    const { role: authRole } = useUserRole();
     const [drawerOpen, setDrawerOpen] = useState(false);
 
     // Close drawer on route change
@@ -253,9 +349,7 @@ export function WorkbenchLayout() {
         setDrawerOpen(false);
     }, [location.pathname]);
 
-    // ── swipe-from-left-edge opens drawer ────────────────────
-    // Only active on touch devices, only when starting within 24px
-    // of the left edge. Prevents hijacking horizontal scrolls.
+    // ── swipe-from-left-edge opens drawer (touch only) ───────
     const touchStartX = useRef<number | null>(null);
     const touchStartY = useRef<number | null>(null);
 
@@ -319,7 +413,7 @@ export function WorkbenchLayout() {
         [enabled],
     );
 
-    // Drawer shows all primary + all more, deduped
+    // Drawer / rail shows all primary + all more, deduped
     const drawerItems = useMemo(() => {
         const seen = new Set<string>();
         const out: Tab[] = [];
@@ -344,94 +438,102 @@ export function WorkbenchLayout() {
         () => dashboardUrlFor(profile?.role),
         [profile?.role],
     );
-    return (
-        <div className="h-[100dvh] w-full flex flex-col bg-background overflow-hidden">
-            {/* Floating trigger — every device */}
-            <FloatingTrigger onClick={() => setDrawerOpen(true)} />
 
-            {/* Drawer */}
-            {/* Drawer */}
-            <WorkbenchDrawer
-                open={drawerOpen}
-                onOpenChange={setDrawerOpen}
+    return (
+        <div className="h-[100dvh] w-full flex bg-background overflow-hidden">
+            {/* Desktop rail — persistent, expands on hover */}
+            <DesktopRail
                 items={drawerItems}
                 displayName={displayName}
                 backTo={backTo}
             />
 
-            {/* Header — clear space for the floating pill on the left */}
-            <header
-                className="flex-shrink-0 w-full flex items-center gap-2
-                           pl-[136px] pr-3 sm:pr-6 pt-2.5 pb-2 sm:py-3
-                           bg-background/85 backdrop-blur-xl
-                           shadow-[0_1px_2px_rgba(0,0,0,0.04)]
-                           z-30 safe-top"
-            >
-                {/* Right side: back button — same wording + style as the
-                    mobile drawer's "Back to Medrae" */}
-                <div className="flex-1" />
-                <button
-                    onClick={() => navigate(backTo, { replace: true })}
-                    aria-label="Back to Medrae"
-                    className="flex items-center gap-2 h-9 pl-2.5 pr-3 rounded-full
-                               bg-muted hover:bg-muted/80 active:scale-[0.97]
-                               transition-all shrink-0"
+            {/* Main column */}
+            <div className="flex-1 min-w-0 flex flex-col">
+                {/* Floating trigger — mobile / tablet only */}
+                <FloatingTrigger onClick={() => setDrawerOpen(true)} />
+
+                {/* Drawer — mobile / tablet only (rendered but hidden on lg via trigger being the only entry) */}
+                <WorkbenchDrawer
+                    open={drawerOpen}
+                    onOpenChange={setDrawerOpen}
+                    items={drawerItems}
+                    displayName={displayName}
+                    backTo={backTo}
+                />
+
+                {/* Header — mobile only (desktop uses the rail) */}
+                <header
+                    className="lg:hidden flex-shrink-0 w-full flex items-center gap-2
+                               pl-[136px] pr-3 sm:pr-6 pt-2.5 pb-2 sm:py-3
+                               bg-background/85 backdrop-blur-xl
+                               shadow-[0_1px_2px_rgba(0,0,0,0.04)]
+                               z-30 safe-top"
                 >
-                    <ChevronLeft className="h-4 w-4 text-muted-foreground shrink-0" />
-                    <span className="text-[12.5px] font-medium text-foreground truncate">
-                        Back to Medrae
-                    </span>
-                </button>
-            </header>
-
-            {/* Scrolling content */}
-            <main
-                id="workbench-scroll"
-                className="flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden no-scrollbar"
-            >
-                <div className="mx-auto max-w-5xl px-4 md:px-6 lg:px-8 py-4 md:py-6 pb-24 lg:pb-6">
-                    <Outlet />
-                </div>
-            </main>
-
-            {/* Bottom tabs — mobile only */}
-            <nav
-                className="lg:hidden flex-shrink-0 w-full bg-background/85 backdrop-blur-xl
-                           shadow-[0_-1px_2px_rgba(0,0,0,0.04)] safe-bottom"
-                aria-label="Workbench navigation"
-            >
-                <div
-                    className="mx-auto max-w-2xl grid h-16"
-                    style={{ gridTemplateColumns: `repeat(${columnCount}, minmax(0, 1fr))` }}
-                >
-                    {visiblePrimary.map((tab) => (
-                        <NavLink
-                            key={tab.to}
-                            to={tab.to}
-                            end={tab.end}
-                            className={({ isActive }) =>
-                                `flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium
-                                 transition-colors active:scale-[0.97]
-                                 ${isActive ? "text-primary" : "text-muted-foreground hover:text-foreground"}`
-                            }
-                        >
-                            <tab.icon className="h-5 w-5" />
-                            {tab.label}
-                        </NavLink>
-                    ))}
-
-                    {/* More → opens drawer */}
+                    <div className="flex-1" />
                     <button
-                        onClick={() => setDrawerOpen(true)}
-                        className="flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium
-                                   text-muted-foreground hover:text-foreground active:scale-[0.97]
-                                   transition-all"
+                        onClick={() => navigate(backTo, { replace: true })}
+                        aria-label="Back to Medrae"
+                        className="flex items-center gap-2 h-9 pl-2.5 pr-3 rounded-full
+                                   bg-muted hover:bg-muted/80 active:scale-[0.97]
+                                   transition-all shrink-0"
                     >
-                        <MoreHorizontal className="h-5 w-5" />
-                        More
+                        <ChevronLeft className="h-4 w-4 text-muted-foreground shrink-0" />
+                        <span className="text-[12.5px] font-medium text-foreground truncate">
+                            Back to Medrae
+                        </span>
                     </button>
-                </div>
-            </nav>
+                </header>
+
+                {/* Scrolling content */}
+                <main
+                    id="workbench-scroll"
+                    className="flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden no-scrollbar"
+                >
+                    <div className="mx-auto max-w-5xl px-4 md:px-6 lg:px-8 py-4 md:py-6 pb-24 lg:pb-6">
+                        <Outlet />
+                    </div>
+                </main>
+
+                {/* Bottom tabs — mobile / tablet only */}
+                <nav
+                    className="lg:hidden flex-shrink-0 w-full bg-background/85 backdrop-blur-xl
+                               shadow-[0_-1px_2px_rgba(0,0,0,0.04)] safe-bottom"
+                    aria-label="Workbench navigation"
+                >
+                    <div
+                        className="mx-auto max-w-2xl grid h-16"
+                        style={{ gridTemplateColumns: `repeat(${columnCount}, minmax(0, 1fr))` }}
+                    >
+                        {visiblePrimary.map((tab) => (
+                            <NavLink
+                                key={tab.to}
+                                to={tab.to}
+                                end={tab.end}
+                                className={({ isActive }) =>
+                                    `flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium
+                                     transition-colors active:scale-[0.97]
+                                     ${isActive ? "text-primary" : "text-muted-foreground hover:text-foreground"}`
+                                }
+                            >
+                                <tab.icon className="h-5 w-5" />
+                                {tab.label}
+                            </NavLink>
+                        ))}
+
+                        {/* More → opens drawer */}
+                        <button
+                            onClick={() => setDrawerOpen(true)}
+                            className="flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium
+                                       text-muted-foreground hover:text-foreground active:scale-[0.97]
+                                       transition-all"
+                        >
+                            <MoreHorizontal className="h-5 w-5" />
+                            More
+                        </button>
+                    </div>
+                </nav>
+            </div>
         </div>
     );
 }

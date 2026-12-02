@@ -22,7 +22,7 @@ export function TutorHeader({
     streak,
 }: TutorHeaderProps) {
     return (
-        <header className="shrink-0 bg-transparent backdrop-blur-xl border-b border-slate-200/70 dark:border-white/[0.06] z-30">
+        <header className="shrink-0 bg-transparent backdrop-blur-xl border-0 z-30">
             <div className="flex items-center px-4 h-14">
                 <div className="flex-1 min-w-0">
                     <h1 className="text-base font-bold leading-tight truncate text-slate-900 dark:text-white">

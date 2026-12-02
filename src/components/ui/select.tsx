@@ -98,7 +98,7 @@ const SelectContent = React.forwardRef<
       ref={ref}
       className={cn(
         // Base
-        "relative z-50 max-h-96 min-w-[8rem] overflow-hidden",
+        "relative z-[99999] max-h-96 min-w-[8rem] overflow-hidden",
         "rounded-xl",
         "bg-white dark:bg-[#161b22]",
         "border-0 shadow-none",

@@ -17,6 +17,7 @@ import DailyDose from "@/components/DailyDose";
 import { useWallet, useStaffProfile } from "@/staff-cpd/lib/contributor-hooks";
 import { ContributorEarningsCard } from "@/staff-cpd/components/ContributorEarningsCard";
 import { WorkbenchCard } from "@/components/workbench/WorkbenchCard";
+import DailyStatus from "@/components/DailyStatus";
 
 /* ------------------------------------------------------------------ */
 /*  Module-level cache                                                */
@@ -367,6 +368,7 @@ export default function StaffDashboard() {
       </section>
 
       <DailyDose onOpenPlayer={() => window.__studifyOpen?.()} />
+      <DailyStatus />
     </div>
   );
 }
