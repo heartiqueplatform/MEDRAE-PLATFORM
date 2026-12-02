@@ -12,7 +12,21 @@ interface Props {
     config: Config | null;
 }
 
+// tiny inline skeleton bar — no new deps
+function Skel({ className = "" }: { className?: string }) {
+    return (
+        <span
+            className={`inline-block rounded-md bg-white/20 animate-pulse ${className}`}
+            aria-hidden
+        />
+    );
+}
+
 export function BalanceCard({ wallet, config }: Props) {
+    // wallet?.balance may legitimately be 0 — so distinguish "loaded 0" from "not loaded"
+    const walletLoaded = wallet !== null;
+    const configLoaded = config !== null;
+
     const balance = wallet?.balance ?? 0;
     const rate = config?.ksh_per_coin ?? 0.01;
     const ksh = Math.round(balance * rate * 100) / 100;
@@ -44,15 +58,23 @@ export function BalanceCard({ wallet, config }: Props) {
                     </div>
 
                     <div className="flex items-baseline gap-2 flex-wrap min-w-0">
-                        <p className="text-5xl font-bold tracking-tight tabular-nums truncate">
-                            {formatNumber(balance)}
-                        </p>
+                        {walletLoaded ? (
+                            <p className="text-5xl font-bold tracking-tight tabular-nums truncate">
+                                {formatNumber(balance)}
+                            </p>
+                        ) : (
+                            <Skel className="h-12 w-40" />
+                        )}
                         <span className="text-sm font-bold opacity-80 shrink-0">coins</span>
                     </div>
 
                     <div className="mt-3 flex items-center gap-1.5 text-[13px] font-semibold opacity-95 min-w-0">
                         <TrendingUp className="w-3.5 h-3.5 shrink-0" />
-                        <span className="tabular-nums truncate">≈ {formatKsh(ksh)}</span>
+                        {walletLoaded && configLoaded ? (
+                            <span className="tabular-nums truncate">≈ {formatKsh(ksh)}</span>
+                        ) : (
+                            <Skel className="h-3.5 w-24" />
+                        )}
                     </div>
 
                     {wallet?.is_frozen && (
@@ -67,17 +89,25 @@ export function BalanceCard({ wallet, config }: Props) {
                             <p className="text-[9px] font-bold uppercase tracking-wider opacity-70 truncate">
                                 Lifetime earned
                             </p>
-                            <p className="text-sm font-bold tabular-nums mt-0.5 truncate">
-                                {formatNumber(wallet?.lifetime_earned ?? 0)}
-                            </p>
+                            {walletLoaded ? (
+                                <p className="text-sm font-bold tabular-nums mt-0.5 truncate">
+                                    {formatNumber(wallet?.lifetime_earned ?? 0)}
+                                </p>
+                            ) : (
+                                <Skel className="h-4 w-16 mt-1" />
+                            )}
                         </div>
                         <div className="rounded-2xl bg-white/10 px-3 py-2.5 min-w-0">
                             <p className="text-[9px] font-bold uppercase tracking-wider opacity-70 truncate">
                                 Redeemed
                             </p>
-                            <p className="text-sm font-bold tabular-nums mt-0.5 truncate">
-                                {formatNumber(wallet?.lifetime_redeemed ?? 0)}
-                            </p>
+                            {walletLoaded ? (
+                                <p className="text-sm font-bold tabular-nums mt-0.5 truncate">
+                                    {formatNumber(wallet?.lifetime_redeemed ?? 0)}
+                                </p>
+                            ) : (
+                                <Skel className="h-4 w-16 mt-1" />
+                            )}
                         </div>
                     </div>
                 </div>
@@ -95,12 +125,10 @@ export function BalanceCard({ wallet, config }: Props) {
                            border border-blue-100/60 dark:border-white/[0.06]
                            shadow-sm"
             >
-                {/* Big Lottie */}
                 <div className="w-full aspect-[4/3] sm:aspect-[16/9]">
                     {lottieInView && <RevenueLottie />}
                 </div>
 
-                {/* Floating caption chip */}
                 <div className="absolute left-4 bottom-4 right-4
                                 flex items-center justify-between gap-3
                                 rounded-2xl px-3.5 py-2.5
@@ -119,7 +147,11 @@ export function BalanceCard({ wallet, config }: Props) {
                                      text-[10px] font-bold tabular-nums
                                      text-emerald-600 dark:text-emerald-400">
                         <TrendingUp className="w-3 h-3" />
-                        +{formatNumber(wallet?.lifetime_earned ?? 0)}
+                        {walletLoaded ? (
+                            <>+{formatNumber(wallet?.lifetime_earned ?? 0)}</>
+                        ) : (
+                            <Skel className="h-3 w-10 bg-emerald-500/20" />
+                        )}
                     </span>
                 </div>
             </motion.div>

@@ -8,7 +8,7 @@
 //   • Bottom tabs filtered by user's enabled_modules setting.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { AnimatePresence, motion, useMotionValue, useTransform } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
 import {
     LayoutDashboard, CheckSquare, Calendar, Clock, NotebookPen,
     Target, FileText, Wallet, Settings as SettingsIcon, ChevronLeft,
@@ -19,6 +19,7 @@ import { useSettings } from "./settings/useSettings";
 import type { ModuleId } from "./settings/defaults";
 import { H2, META } from "./ui/tokens";
 import { useUserRole } from "@/context/UserRoleContext";
+
 // ── tab model ───────────────────────────────────────────────
 type Tab = {
     to: string;
@@ -191,8 +192,6 @@ function WorkbenchDrawer({
     backTo: string;
 }) {
     const navigate = useNavigate();
-    const dragX = useMotionValue(0);
-    const opacity = useTransform(dragX, [-240, 0], [0, 1]);
 
     // Lock body scroll while open
     useEffect(() => {
@@ -214,11 +213,6 @@ function WorkbenchDrawer({
         return () => window.removeEventListener("keydown", onKey);
     }, [open, onOpenChange]);
 
-    // Reset drag position each open
-    useEffect(() => {
-        if (open) dragX.set(0);
-    }, [open, dragX]);
-
     function go(to: string, replace = false) {
         navigate(to, replace ? { replace: true } : undefined);
         onOpenChange(false);
@@ -228,7 +222,7 @@ function WorkbenchDrawer({
         <AnimatePresence>
             {open && (
                 <>
-                    {/* backdrop */}
+                    {/* backdrop — blur sits on a STATIC child so it never re-renders during animation */}
                     <motion.div
                         key="backdrop"
                         initial={{ opacity: 0 }}
@@ -236,9 +230,10 @@ function WorkbenchDrawer({
                         exit={{ opacity: 0 }}
                         transition={{ duration: 0.18 }}
                         onClick={() => onOpenChange(false)}
-                        style={{ opacity }}
-                        className="fixed inset-0 z-[90] bg-black/40 backdrop-blur-[2px]"
-                    />
+                        className="fixed inset-0 z-[90] bg-black/40"
+                    >
+                        <div className="absolute inset-0 backdrop-blur-[2px]" />
+                    </motion.div>
 
                     {/* panel */}
                     <motion.aside
@@ -246,20 +241,20 @@ function WorkbenchDrawer({
                         initial={{ x: "-100%" }}
                         animate={{ x: 0 }}
                         exit={{ x: "-100%" }}
-                        transition={{ type: "spring", damping: 32, stiffness: 320, mass: 0.9 }}
+                        transition={{ type: "spring", damping: 30, stiffness: 380, mass: 0.6 }}
                         drag="x"
                         dragConstraints={{ left: 0, right: 0 }}
                         dragElastic={{ left: 0.05, right: 0.5 }}
                         dragDirectionLock
+                        dragSnapToOrigin
                         onDragEnd={(_, info) => {
-                            // Swipe-left OR flick-left closes
                             if (info.offset.x < -80 || info.velocity.x < -600) {
                                 onOpenChange(false);
                             }
                         }}
-                        style={{ x: dragX, touchAction: "pan-y" }}
+                        style={{ touchAction: "pan-y", willChange: "transform" }}
                         className="fixed left-0 top-0 bottom-0 z-[91] w-[80%] max-w-[320px]
-                                   bg-background rounded-r-[28px]
+                                   bg-background rounded-r-xl
                                    shadow-[8px_0_32px_rgba(0,0,0,0.10)]
                                    flex flex-col safe-top safe-bottom"
                     >
@@ -352,6 +347,12 @@ export function WorkbenchLayout() {
     // ── swipe-from-left-edge opens drawer (touch only) ───────
     const touchStartX = useRef<number | null>(null);
     const touchStartY = useRef<number | null>(null);
+    const drawerOpenRef = useRef(drawerOpen);
+
+    // keep ref in sync — lets the touch effect bind ONCE without re-binding on toggle
+    useEffect(() => {
+        drawerOpenRef.current = drawerOpen;
+    }, [drawerOpen]);
 
     useEffect(() => {
         const isTouch =
@@ -363,7 +364,7 @@ export function WorkbenchLayout() {
         const MOVE_X = 60; // px to trigger open
 
         const onTouchStart = (e: TouchEvent) => {
-            if (drawerOpen) return;
+            if (drawerOpenRef.current) return;
             const t = e.touches[0];
             if (t.clientX <= EDGE) {
                 touchStartX.current = t.clientX;
@@ -400,7 +401,7 @@ export function WorkbenchLayout() {
             window.removeEventListener("touchmove", onTouchMove);
             window.removeEventListener("touchend", onTouchEnd);
         };
-    }, [drawerOpen]);
+    }, []); // ← bind once, no churn during open/close
 
     // Filter tabs by user's enabled modules
     const enabled = useMemo(
@@ -466,7 +467,7 @@ export function WorkbenchLayout() {
                 <header
                     className="lg:hidden flex-shrink-0 w-full flex items-center gap-2
                                pl-[136px] pr-3 sm:pr-6 pt-2.5 pb-2 sm:py-3
-                               bg-background/85 backdrop-blur-xl
+                               bg-background
                                shadow-[0_1px_2px_rgba(0,0,0,0.04)]
                                z-30 safe-top"
                 >
@@ -497,7 +498,7 @@ export function WorkbenchLayout() {
 
                 {/* Bottom tabs — mobile / tablet only */}
                 <nav
-                    className="lg:hidden flex-shrink-0 w-full bg-background/85 backdrop-blur-xl
+                    className="lg:hidden flex-shrink-0 w-full bg-background
                                shadow-[0_-1px_2px_rgba(0,0,0,0.04)] safe-bottom"
                     aria-label="Workbench navigation"
                 >

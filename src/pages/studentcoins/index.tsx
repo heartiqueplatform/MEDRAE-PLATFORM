@@ -20,7 +20,7 @@ import { Tabs } from "./components/Tabs";
 import { EarnTab } from "./components/EarnTab";
 import { RedeemTab } from "./components/RedeemTab";
 import { HistoryTab } from "./components/HistoryTab";
-import { LearnTab } from "./components/LearnTab";     // 👈 NEW
+import { LearnTab } from "./components/LearnTab";
 import { RedeemModal } from "./components/RedeemModal";
 import { ApplyModal } from "./components/ApplyModal";
 import { WalletSkeleton } from "./components/WalletSkeleton";
@@ -89,7 +89,10 @@ export default function StudentCoinsPage() {
         }
     };
 
-    if (loading) return <WalletSkeleton />;
+    // ── ONLY show the full skeleton on the very first load, and only if we
+    //    genuinely have nothing to render yet. Once `data` exists, we keep
+    //    the page mounted and let each section shimmer per-field.
+    if (loading && !data) return <WalletSkeleton />;
 
     return (
         /* ✅ LOCKED FULL-SCREEN SHELL — same pattern as Feedback.tsx */
@@ -147,7 +150,7 @@ export default function StudentCoinsPage() {
                                     config={config}
                                 />
                             )}
-                            {activeTab === "learn" && <LearnTab />}   {/* 👈 NEW */}
+                            {activeTab === "learn" && <LearnTab />}
                         </motion.div>
                     </AnimatePresence>
                 </div>
