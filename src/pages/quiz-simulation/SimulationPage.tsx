@@ -38,6 +38,7 @@ import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/componen
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import { AnimatePresence, motion } from "framer-motion";
+import { LaptopRequiredGate } from "@/components/simulation/LaptopRequiredGate";
 
 const getStatusVariant = (status: string) => {
   switch (status.toLowerCase()) {
@@ -124,7 +125,7 @@ export default function SimulationPage() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [loudWarning, setLoudWarning] = useState(false);
   const [mediaAllowed, setMediaAllowed] = useState(false);
-
+  const [pendingPaperTitle, setPendingPaperTitle] = useState<string | undefined>(undefined);
   const TUTOR_SIMULATION_SUBSCRIPTION = {
     price: 1999,
     duration: "2 months",
@@ -902,21 +903,21 @@ Keep striving - each step you take strengthens your nursing expertise and prepar
     doc.save("Medrae_Nursing_Revision_Proctorium.pdf");
   };
   // ── Mobile block screen — only shown after tapping Begin ──────
-  if (showMobileBlock && !dismissed) {
+  // ── Mobile gate — smart version ─────────────────────────────
+  if (showMobileBlock) {
     return (
-      <div className="flex flex-col items-center justify-center h-screen bg-black text-white p-6 text-center">
-        <h1 className="text-3xl font-bold mb-4">Laptop Required</h1>
-        <p className="text-lg mb-6">
-          This simulation is only available on laptops or desktops for
-          proctoring (camera + mic + full interface).
-        </p>
-        <button
-          className="px-6 py-2 bg-blue-600 hover:bg-blue-700 rounded text-white transition-colors"
-          onClick={() => navigate("/dashboard")}
-        >
-          OK
-        </button>
-      </div>
+      <LaptopRequiredGate
+        paperTitle={selectedPaper?.title ?? pendingPaperTitle}
+        onContinueLite={() => {
+          // User explicitly chose the limited experience — proceed but set a flag
+          // so the rest of the page (camera hard requirement, fullscreen) can
+          // soften. Easiest: just clear the gate and continue with the existing
+          // flow, which already handles missing camera/mic gracefully.
+          setShowMobileBlock(false);
+          setDismissed(true);
+        }}
+        backTo={home}
+      />
     );
   }
 
@@ -1312,6 +1313,7 @@ Keep striving - each step you take strengthens your nursing expertise and prepar
                             onClick={() => {
                               // ✅ Mobile gate — only blocks the exam, not browsing
                               if (!isLaptop) {
+                                setPendingPaperTitle(paper.title);   // ← add this state
                                 setShowMobileBlock(true);
                                 return;
                               }
