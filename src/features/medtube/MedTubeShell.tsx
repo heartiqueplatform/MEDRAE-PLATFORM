@@ -8,6 +8,7 @@ import {
 } from "@/components/ui/dialog";
 import { ALL_TABS } from "./constants";
 import type { CategoryTab, Video } from "./types";
+import { useEdgeSwipe } from "./useEdgeSwipe";
 
 // ── widths ────────────────────────────────────────────────────
 const RAIL_W = 56;   // collapsed (icon only)
@@ -257,6 +258,7 @@ function MobileDrawer({
                         animate={{ x: 0 }}
                         exit={{ x: "-100%" }}
                         transition={{ type: "spring", stiffness: 320, damping: 32, mass: 0.9 }}
+                        style={{ touchAction: "pan-y" }}
                     >
                         <div className="flex items-center justify-between px-3 py-2.5">
                             <span className="text-sm text-gh-l-text dark:text-gh-text">
@@ -370,6 +372,15 @@ export function MedTubeShell({
     onResetConfirm,
 }: MedTubeShellProps) {
     const [sidebarHovered, setSidebarHovered] = useState(false);
+
+    // 🆕 Swipe right from the left edge → open drawer
+    //    Swipe left while open      → close drawer
+    useEdgeSwipe({
+        enabled: !watchingVideo,
+        isOpen: drawerOpen,
+        onOpen: onOpenDrawer,
+        onClose: onCloseDrawer,
+    });
 
     const sidebarProps: SidebarProps = {
         activeTab,

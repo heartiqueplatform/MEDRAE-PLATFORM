@@ -33,8 +33,12 @@ export default function CandidateInfo() {
 
     const cached = localStorage.getItem(localKey);
     if (cached) {
-      setUserData(JSON.parse(cached));
-      setLoading(false);
+      try {
+        setUserData(JSON.parse(cached));
+        setLoading(false);
+      } catch {
+        /* corrupt cache — ignore, will refetch */
+      }
     }
 
     const fetchUserData = async () => {
@@ -70,9 +74,34 @@ export default function CandidateInfo() {
     navigate("/quiz-simulation/instructions");
   };
 
+  /* ── Role-aware back ───────────────────────────────────
+     Always send the user to THEIR dashboard, never to
+     whatever random page they came from. Uses replace:true
+     so the browser history doesn't ping-pong.              */
   const handleBack = () => {
     tap();
-    navigate(-1);
+
+    // Try live profile first, then cached profile
+    let role = userData?.role?.toLowerCase?.() ?? "";
+    if (!role) {
+      try {
+        const cached = JSON.parse(
+          localStorage.getItem("candidateInfo") || "{}"
+        );
+        role = cached?.role?.toLowerCase?.() ?? "";
+      } catch {
+        /* ignore */
+      }
+    }
+
+    if (role === "tutor") {
+      navigate("/dashboard/tutor", { replace: true });
+    } else if (role === "staff") {
+      navigate("/dashboard/staff", { replace: true });
+    } else {
+      // student, or role unknown — safest default
+      navigate("/dashboard/student", { replace: true });
+    }
   };
 
   /* ── Loading ───────────────────────────────────────── */
@@ -257,7 +286,7 @@ function Header({ onBack }: { onBack: () => void }) {
                        z-30 safe-top mb-3">
       <button
         onClick={onBack}
-        aria-label="Go back"
+        aria-label="Go back to dashboard"
         className="h-10 w-10 rounded-full flex items-center justify-center
                    text-slate-700 dark:text-slate-200
                    active:bg-slate-100 dark:active:bg-white/5"

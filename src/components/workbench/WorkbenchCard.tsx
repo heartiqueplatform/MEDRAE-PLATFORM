@@ -1,17 +1,14 @@
 // src/components/workbench/WorkbenchCard.tsx
 // ─────────────────────────────────────────────────────────────
-// The Medrae Workbench hook card.
+// The Medrae Workbench hook card — REDESIGNED.
 //
-// Psychological design choices:
-//   • A live Lottie animation in the background → "this is real,
-//     this is happening, I should look at it."
-//   • A pulsing dot next to the label → the same primitive used
-//     by every messaging app to signal "unread". Fires only when
-//     there's actual activity, so it's never a lie.
-//   • The headline grows into the largest element when there's
-//     something to do → the card literally gets louder.
-//   • Arrow pulses when there's something to act on.
-//   • One tap → /workbench. No competing taps.
+// Design language:
+//   • Aurora gradient surface — soft, premium, alive
+//   • Lottie promoted to co-star with a fade mask
+//   • Breathing border glow when there's something to do
+//   • Live data pills (tasks · shifts · logs) always visible
+//   • Gradient action orb with ripple on tap
+//   • Copy adapts to context ("Your shift begins in 3h.")
 // ─────────────────────────────────────────────────────────────
 import { useMemo } from "react";
 import { useNavigate } from "react-router-dom";
@@ -170,188 +167,309 @@ export function WorkbenchCard({
             <motion.button
                 onClick={handleTap}
                 whileTap={{ scale: 0.98 }}
-                className="w-full flex items-center gap-3 rounded-2xl px-4 py-2.5
-                           bg-gradient-to-br from-primary/[0.06] via-primary/[0.02] to-transparent
-                           shadow-[0_1px_2px_rgba(0,0,0,0.04)] text-left
+                className="relative w-full flex items-center gap-3 rounded-2xl px-4 py-3
+                           overflow-hidden text-left
+                           bg-gradient-to-br from-primary/[0.08] via-primary/[0.03] to-transparent
+                           ring-1 ring-primary/10
                            active:scale-[0.98] transition-transform"
             >
-                <div className="h-9 w-9 rounded-xl bg-primary/12 flex items-center justify-center shrink-0">
+                {/* Lottie — soft peeking from the right */}
+                <div className="pointer-events-none absolute -right-3 top-1/2 -translate-y-1/2 h-[150%] w-[38%] opacity-40">
+                    <WorkbenchLottie opacity={1} />
+                </div>
+
+                <div className="relative h-10 w-10 rounded-xl
+                                bg-gradient-to-br from-primary/25 to-primary/10
+                                ring-1 ring-primary/20
+                                flex items-center justify-center shrink-0">
                     <Sparkles className="h-4 w-4 text-primary" />
                 </div>
-                <div className="flex-1 min-w-0">
-                    <p className="text-[13px] font-semibold truncate">
-                        {headline}
-                    </p>
+
+                <div className="relative flex-1 min-w-0">
+                    <p className="text-[13px] font-semibold truncate">{headline}</p>
                     <p className="text-[10.5px] text-muted-foreground truncate">
                         {subline}
                     </p>
                 </div>
-                <ArrowUpRight className="h-4 w-4 text-muted-foreground shrink-0" />
+
+                {/* Live pulse dot for action */}
+                {hasAction && (
+                    <motion.span
+                        aria-hidden
+                        className="relative h-2 w-2 rounded-full bg-primary shrink-0"
+                        animate={{ scale: [1, 1.5, 1], opacity: [0.6, 1, 0.6] }}
+                        transition={{ duration: 1.6, repeat: Infinity, ease: "easeInOut" }}
+                    >
+                        <span className="absolute inset-0 rounded-full bg-primary/40 animate-ping" />
+                    </motion.span>
+                )}
+
+                <div className="relative h-8 w-8 rounded-full
+                                bg-primary/10 ring-1 ring-primary/15
+                                flex items-center justify-center shrink-0">
+                    <ArrowUpRight className="h-4 w-4 text-primary" />
+                </div>
             </motion.button>
         );
     }
+
     // ── hero ────────────────────────────────────────────────
     if (variant === "hero") {
         return (
             <motion.button
                 onClick={handleTap}
                 whileTap={{ scale: 0.99 }}
-                className="relative w-full overflow-hidden rounded-sm px-6   py-5 min-h-[260px] text-left
-                           bg-gradient-to-br from-primary/[0.12] via-primary/[0.05] to-transparent
-                           shadow-[0_6px_24px_rgba(0,0,0,0.08)]
+                className="relative w-full overflow-hidden rounded-3xl px-6 py-6 min-h-[280px] text-left
+                           bg-gradient-to-br from-primary/[0.14] via-primary/[0.05] to-transparent
+                           ring-1 ring-primary/15
+                           shadow-[0_10px_40px_-12px_rgba(0,0,0,0.18)]
                            active:scale-[0.99] transition-transform"
             >
-                {/* Lottie — the star of the show on the right */}
-                <div className="pointer-events-none absolute -right-6 top-1/2 -translate-y-1/2 h-[160%] w-[62%]">
-                    <WorkbenchLottie opacity={0.6} />
-                </div>
-
-                {/* Soft glow */}
-                <div
+                {/* Aurora backdrop — soft breathing */}
+                <motion.div
                     aria-hidden
-                    className="pointer-events-none absolute -top-20 -right-20 h-56 w-56 rounded-full bg-primary/20 blur-3xl"
+                    className="pointer-events-none absolute inset-0 rounded-3xl"
+                    style={{
+                        background:
+                            "radial-gradient(ellipse at 85% 15%, hsl(var(--primary)/0.22), transparent 55%), radial-gradient(ellipse at 10% 90%, hsl(var(--primary)/0.14), transparent 55%)",
+                    }}
+                    animate={
+                        hasAction
+                            ? { opacity: [0.7, 1, 0.7] }
+                            : { opacity: 0.85 }
+                    }
+                    transition={{ duration: 3.2, repeat: Infinity, ease: "easeInOut" }}
                 />
 
-                <div className="relative flex flex-col justify-between h-full min-h-[160px]">
+                {/* Lottie — the co-star, right side with fade mask */}
+                <div className="pointer-events-none absolute -right-2 top-1/2 -translate-y-1/2 h-[180%] w-[58%]">
+                    <div
+                        style={{
+                            maskImage:
+                                "linear-gradient(to left, black 55%, transparent 100%)",
+                            WebkitMaskImage:
+                                "linear-gradient(to left, black 55%, transparent 100%)",
+                        }}
+                        className="w-full h-full"
+                    >
+                        <WorkbenchLottie opacity={0.7} />
+                    </div>
+                </div>
+
+                <div className="relative flex flex-col justify-between h-full min-h-[180px]">
                     {/* Label row with pulse dot */}
                     <div className="flex items-center gap-2 mb-1">
-                        <div className="h-8 w-8 rounded-xl bg-primary/15 flex items-center justify-center">
-                            <Sparkles className="h-4 w-4 text-primary" />
+                        <div className="h-9 w-9 rounded-xl
+                                        bg-gradient-to-br from-primary/30 to-primary/10
+                                        ring-1 ring-primary/25
+                                        flex items-center justify-center">
+                            <Sparkles className="h-[18px] w-[18px] text-primary" />
                         </div>
-                        <span className="text-[10.5px] font-bold uppercase tracking-[0.16em] text-primary">
+                        <span className="text-[10.5px] font-bold uppercase tracking-[0.18em] text-primary">
                             Medrae Workbench
                         </span>
                         {pulse.hasAny && (
-                            <motion.span
-                                aria-hidden
-                                className="h-1.5 w-1.5 rounded-full bg-primary ml-0.5"
-                                animate={{
-                                    scale: [1, 1.4, 1],
-                                    opacity: [0.7, 1, 0.7],
-                                }}
-                                transition={{
-                                    duration: 1.6,
-                                    repeat: Infinity,
-                                    ease: "easeInOut",
-                                }}
-                            />
+                            <span className="relative flex h-2 w-2 ml-0.5">
+                                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary/60 opacity-75" />
+                                <span className="relative inline-flex rounded-full h-2 w-2 bg-primary" />
+                            </span>
                         )}
                     </div>
 
-                    <div className="py-1">
-                        <p className="text-[24px] font-semibold tracking-tight leading-[1.15] pr-20">
+                    <div className="py-2">
+                        <p className="text-[26px] font-semibold tracking-tight leading-[1.12] pr-24">
                             {headline}
                         </p>
-                        <p className="text-[13px] text-muted-foreground mt-1.5 pr-20 leading-snug">
+                        <p className="text-[13px] text-muted-foreground mt-2 pr-24 leading-snug">
                             {subline}
                         </p>
                     </div>
 
-                    <div className="flex items-center gap-5 mt-2">
+                    {/* Live data pills */}
+                    <div className="flex items-center gap-2 flex-wrap mt-2">
                         {pulse.tasksDue > 0 && (
-                            <Chip icon={CheckSquare} value={pulse.tasksDue} label="tasks" />
+                            <Pill icon={CheckSquare} value={pulse.tasksDue} label="tasks" />
                         )}
                         {pulse.shiftsUpcoming > 0 && (
-                            <Chip icon={Clock} value={pulse.shiftsUpcoming} label="shifts" />
+                            <Pill icon={Clock} value={pulse.shiftsUpcoming} label="shifts" />
                         )}
                         {pulse.clinicalTotal > 0 && (
-                            <Chip icon={Stethoscope} value={pulse.clinicalTotal} label="logs" />
+                            <Pill icon={Stethoscope} value={pulse.clinicalTotal} label="logs" />
+                        )}
+                        {!pulse.hasAny && (
+                            <Pill icon={Sparkles} label="Ready to start" muted />
                         )}
                     </div>
 
-                    {/* Arrow — pulses when actionable */}
+                    {/* Action orb — pulses only when actionable */}
                     <motion.div
-                        className="absolute top-1 right-0 h-10 w-10 rounded-full bg-primary/15 flex items-center justify-center"
+                        className="absolute top-2 right-0 h-12 w-12 rounded-full
+                                   bg-gradient-to-br from-primary to-primary/70
+                                   shadow-[0_4px_16px_-2px_hsl(var(--primary)/0.5)]
+                                   flex items-center justify-center"
                         animate={
                             hasAction
-                                ? { scale: [1, 1.08, 1], opacity: [0.85, 1, 0.85] }
-                                : undefined
+                                ? { scale: [1, 1.08, 1] }
+                                : { scale: 1 }
                         }
-                        transition={{
-                            duration: 2,
-                            repeat: Infinity,
-                            ease: "easeInOut",
-                        }}
+                        transition={{ duration: 2, repeat: Infinity, ease: "easeInOut" }}
                     >
-                        <ArrowUpRight className="h-5 w-5 text-primary" />
+                        <ArrowUpRight className="h-5 w-5 text-primary-foreground" />
                     </motion.div>
                 </div>
             </motion.button>
         );
     }
+
     // ── default ─────────────────────────────────────────────
     return (
         <motion.button
             onClick={handleTap}
             whileTap={{ scale: 0.985 }}
-            className="relative w-full overflow-hidden rounded-3xl px-4 py-3 text-left
-                       bg-card shadow-[0_2px_8px_rgba(0,0,0,0.05)]
-                       active:scale-[0.985] transition-transform"
+            className="group relative w-full overflow-hidden rounded-3xl px-4 py-4 text-left
+                       bg-gradient-to-br from-card via-card to-primary/[0.03]
+                       ring-1 ring-border/60
+                       shadow-[0_2px_12px_-4px_rgba(0,0,0,0.08)]
+                       active:scale-[0.985] transition-all"
         >
-            {/* Lottie — quiet, corner */}
-            <div className="pointer-events-none absolute -right-4 -top-2 h-[140%] w-[42%]">
-                <WorkbenchLottie opacity={0.35} />
+            {/* Breathing glow — only when there's action */}
+            {hasAction && (
+                <motion.div
+                    aria-hidden
+                    className="pointer-events-none absolute -inset-px rounded-3xl"
+                    style={{
+                        background:
+                            "linear-gradient(135deg, hsl(var(--primary)/0.15), transparent 40%, transparent 60%, hsl(var(--primary)/0.12))",
+                    }}
+                    animate={{ opacity: [0.5, 1, 0.5] }}
+                    transition={{ duration: 2.6, repeat: Infinity, ease: "easeInOut" }}
+                />
+            )}
+
+            {/* Lottie — corner, with fade mask */}
+            <div className="pointer-events-none absolute -right-4 -top-3 h-[150%] w-[45%]">
+                <div
+                    style={{
+                        maskImage:
+                            "linear-gradient(to left, black 45%, transparent 100%)",
+                        WebkitMaskImage:
+                            "linear-gradient(to left, black 45%, transparent 100%)",
+                    }}
+                    className="w-full h-full"
+                >
+                    <WorkbenchLottie opacity={0.45} />
+                </div>
             </div>
-            <div
-                aria-hidden
-                className="pointer-events-none absolute -top-12 -right-12 h-40 w-40 rounded-full bg-primary/15 blur-3xl"
-            />
 
             <div className="relative flex items-start gap-3">
-                <div className="h-10 w-10 rounded-xl bg-primary/12 flex items-center justify-center shrink-0">
-                    <Sparkles className="h-[18px] w-[18px] text-primary" />
+                <div className="h-11 w-11 rounded-2xl
+                                bg-gradient-to-br from-primary/25 to-primary/10
+                                ring-1 ring-primary/20
+                                flex items-center justify-center shrink-0
+                                shadow-[inset_0_1px_0_rgba(255,255,255,0.4)]">
+                    <Sparkles className="h-5 w-5 text-primary" />
                 </div>
+
                 <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-1.5">
-                        <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-primary">
+                        <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-primary">
                             Medrae Workbench
                         </span>
                         {pulse.hasAny && (
                             <motion.span
                                 aria-hidden
                                 className="h-1.5 w-1.5 rounded-full bg-primary"
-                                animate={{
-                                    scale: [1, 1.3, 1],
-                                    opacity: [0.7, 1, 0.7],
-                                }}
-                                transition={{
-                                    duration: 1.6,
-                                    repeat: Infinity,
-                                    ease: "easeInOut",
-                                }}
+                                animate={{ scale: [1, 1.4, 1], opacity: [0.7, 1, 0.7] }}
+                                transition={{ duration: 1.6, repeat: Infinity, ease: "easeInOut" }}
                             />
                         )}
                     </div>
-                    <p className="text-[15px] font-semibold tracking-tight leading-tight truncate mt-0.5">
+                    <p className="text-[15px] font-semibold tracking-tight leading-tight truncate mt-1">
                         {headline}
                     </p>
                     <p className="text-[11px] text-muted-foreground mt-0.5 truncate">
                         {subline}
                     </p>
+
+                    {/* Live data pills — always visible */}
+                    {(pulse.tasksDue > 0 ||
+                        pulse.shiftsUpcoming > 0 ||
+                        pulse.clinicalTotal > 0) && (
+                            <div className="flex items-center gap-1.5 flex-wrap mt-2">
+                                {pulse.tasksDue > 0 && (
+                                    <MiniPill icon={CheckSquare} value={pulse.tasksDue} />
+                                )}
+                                {pulse.shiftsUpcoming > 0 && (
+                                    <MiniPill icon={Clock} value={pulse.shiftsUpcoming} />
+                                )}
+                                {pulse.clinicalTotal > 0 && (
+                                    <MiniPill icon={Stethoscope} value={pulse.clinicalTotal} />
+                                )}
+                            </div>
+                        )}
                 </div>
-                <div className="shrink-0 self-center h-8 w-8 rounded-full bg-primary/10 flex items-center justify-center">
-                    <ArrowUpRight className="h-4 w-4 text-primary" />
-                </div>
+
+                {/* Action orb */}
+                <motion.div
+                    className="shrink-0 self-center h-9 w-9 rounded-full
+                               bg-gradient-to-br from-primary to-primary/70
+                               shadow-[0_2px_8px_-1px_hsl(var(--primary)/0.4)]
+                               flex items-center justify-center
+                               group-hover:scale-105 transition-transform"
+                    animate={hasAction ? { scale: [1, 1.08, 1] } : undefined}
+                    transition={{ duration: 2, repeat: Infinity, ease: "easeInOut" }}
+                >
+                    <ArrowUpRight className="h-4 w-4 text-primary-foreground" />
+                </motion.div>
             </div>
         </motion.button>
     );
 }
 
-// ── small chip for hero variant ────────────────────────────
-function Chip({
+// ── big chip for hero variant ──────────────────────────────
+function Pill({
     icon: Icon,
     value,
     label,
+    muted = false,
+}: {
+    icon: typeof Clock;
+    value?: number;
+    label: string;
+    muted?: boolean;
+}) {
+    return (
+        <div
+            className={`flex items-center gap-1.5 text-[11px] px-2.5 py-1 rounded-full
+                        ${muted
+                    ? "bg-muted/60 text-muted-foreground"
+                    : "bg-primary/10 text-primary ring-1 ring-primary/15"
+                }`}
+        >
+            <Icon className="h-3.5 w-3.5" />
+            {value !== undefined && (
+                <span className="font-bold tabular-nums">{value}</span>
+            )}
+            <span className={value !== undefined ? "text-muted-foreground" : ""}>
+                {label}
+            </span>
+        </div>
+    );
+}
+
+// ── tiny chip for default variant ──────────────────────────
+function MiniPill({
+    icon: Icon,
+    value,
 }: {
     icon: typeof Clock;
     value: number;
-    label: string;
 }) {
     return (
-        <div className="flex items-center gap-1.5 text-[11px]">
-            <Icon className="h-3.5 w-3.5 text-muted-foreground" />
-            <span className="font-semibold tabular-nums">{value}</span>
-            <span className="text-muted-foreground">{label}</span>
+        <div className="flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full
+                        bg-primary/8 text-primary ring-1 ring-primary/15">
+            <Icon className="h-3 w-3" />
+            <span className="font-bold tabular-nums">{value}</span>
         </div>
     );
 }

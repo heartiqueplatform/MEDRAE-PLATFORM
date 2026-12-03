@@ -20,7 +20,12 @@ import {
 import { useSync } from "../sync/SyncProvider";
 import { formatDistanceToNow } from "date-fns";
 import { Link } from "react-router-dom";
-
+import { Bell, BellOff, BellRing } from "lucide-react";
+import {
+    ensureNotificationPermission,
+    resyncAll,
+} from "../notifications/scheduler";
+import { useNotificationPermission } from "../notifications/useNotificationPermission";
 const ALL_TABLES = [
     "tasks",
     "events",
@@ -113,6 +118,33 @@ export default function WorkbenchSettings() {
     const { toast } = useToast();
     const uid = user?.id ?? "";
     const [busy, setBusy] = useState(false);
+    const notifPermission = useNotificationPermission();
+    const [requestingNotifs, setRequestingNotifs] = useState(false);
+
+    async function handleRequestNotifications() {
+        setRequestingNotifs(true);
+        try {
+            const granted = await ensureNotificationPermission();
+            if (granted && uid) {
+                await resyncAll(uid);
+                toast({
+                    title: "Notifications on",
+                    body: undefined as any,
+                    description:
+                        "Shifts, tasks, and expiries will now alert you — even when Workbench is closed.",
+                });
+            } else {
+                toast({
+                    title: "Notifications not enabled",
+                    description:
+                        "Open your phone's Settings → Apps → Medrae → Notifications to turn them on.",
+                    variant: "destructive",
+                });
+            }
+        } finally {
+            setRequestingNotifs(false);
+        }
+    }
     const { pending, failed, lastSyncAt, syncing, error, syncNow, pullNow } = useSync();
 
     // ── live counts ──────────────────────────────────────────
@@ -328,6 +360,67 @@ export default function WorkbenchSettings() {
 
     return (
         <div className="space-y-4">
+            {/* ── Notifications ────────────────────────────────── */}
+            <Card className="rounded-2xl">
+                <CardContent className="p-4">
+                    <div className="flex items-start gap-3">
+                        <div
+                            className={`h-10 w-10 rounded-xl flex items-center justify-center shrink-0 ${notifPermission === "granted"
+                                ? "bg-emerald-500/12 text-emerald-600"
+                                : notifPermission === "denied"
+                                    ? "bg-rose-500/12 text-rose-600"
+                                    : "bg-primary/12 text-primary"
+                                }`}
+                        >
+                            {notifPermission === "granted" ? (
+                                <BellRing className="h-5 w-5" />
+                            ) : notifPermission === "denied" ? (
+                                <BellOff className="h-5 w-5" />
+                            ) : (
+                                <Bell className="h-5 w-5" />
+                            )}
+                        </div>
+                        <div className="flex-1 min-w-0">
+                            <p className="text-sm font-medium">
+                                {notifPermission === "granted"
+                                    ? "Notifications are on"
+                                    : notifPermission === "denied"
+                                        ? "Notifications are off"
+                                        : notifPermission === "unsupported"
+                                            ? "Notifications unavailable"
+                                            : "Turn on notifications"}
+                            </p>
+                            <p className="text-[11px] text-muted-foreground mt-0.5 leading-relaxed">
+                                {notifPermission === "granted"
+                                    ? "Your shift alarms, task reminders, and expiry warnings will ring even when Workbench is closed."
+                                    : notifPermission === "denied"
+                                        ? "Enable notifications in your phone's system settings to receive shift alarms and reminders."
+                                        : notifPermission === "unsupported"
+                                            ? "This device or browser does not support notifications."
+                                            : "Allow Medrae to send shift alarms, task reminders, and expiry warnings."}
+                            </p>
+
+                            {notifPermission !== "granted" && notifPermission !== "unsupported" && (
+                                <Button
+                                    onClick={handleRequestNotifications}
+                                    disabled={requestingNotifs}
+                                    size="sm"
+                                    className="mt-2.5 h-8 rounded-lg text-xs"
+                                >
+                                    {requestingNotifs ? "Requesting…" : "Enable notifications"}
+                                </Button>
+                            )}
+
+                            {notifPermission === "granted" && (
+                                <p className="text-[10px] text-muted-foreground mt-2">
+                                    Shift alarms · Task reminders · Expiry warnings · Weekly digest
+                                </p>
+                            )}
+                        </div>
+                    </div>
+                </CardContent>
+            </Card>
+
             {/* ── Personalisation shortcut ──────────────────────── */}
             <Card className="rounded-2xl">
                 <CardContent className="p-3 flex items-center gap-3">

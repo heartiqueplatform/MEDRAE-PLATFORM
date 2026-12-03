@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- 1. VIBRATION (For your PWA patterns) -->
+    <!-- 1. VIBRATION (For your PWA patterns and Workbench alarms) -->
     <uses-permission android:name="android.permission.VIBRATE" />
 
     <!-- 2. NOTIFICATIONS (Essential for Android 13+) -->
@@ -10,7 +10,14 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
-    <!-- 3. CAMERA & STORAGE (In case you want users to upload photos later) -->
+    <!-- 3. WORKBENCH — EXACT ALARMS (shift reminders, task pings) -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+
+    <!-- 4. WORKBENCH — FULL SCREEN INTENT (incoming-call-style activity) -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+
+    <!-- 5. CAMERA & STORAGE (for document attachments in Workbench) -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
@@ -23,7 +30,8 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/AppTheme"
-        android:hardwareAccelerated="true">
+        android:hardwareAccelerated="true"
+        android:enableOnBackInvokedCallback="true">
 
         <activity
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation"
@@ -45,6 +53,33 @@
                 <data android:scheme="https" android:host="your-vercel-domain.com" />
             </intent-filter>
         </activity>
+
+        <!-- ── WORKBENCH — FULL SCREEN NOTIFICATION ACTIVITY ──
+             This is the "incoming call" activity. When a SHIFT
+             alarm fires, Android opens this activity on top of
+             the lock screen, wakes the display, and plays the
+             ringtone. showWhenLocked + turnScreenOn are the two
+             attributes that turn a notification into a call. -->
+        <activity
+            android:name="com.capacitorjs.plugins.localnotifications.LocalNotificationActionActivity"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true" />
+
+        <!-- Disable the LocalNotifications restore receiver.
+             Workbench reschedules alarms on every app open via
+             resyncAll(), so we don't need the plugin's own
+             boot-triggered restore — it can conflict with our
+             scheduling and produce duplicate alarms. -->
+        <receiver
+            android:name="com.capacitorjs.plugins.localnotifications.LocalNotificationRestoreReceiver"
+            android:enabled="false"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
 
         <provider
             android:name="androidx.core.content.FileProvider"

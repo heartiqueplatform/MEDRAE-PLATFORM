@@ -198,6 +198,7 @@ import SwitchAccount from "./pages/SwitchAccount";
 import MedraeCoinsLanding from "./pages/landing/MedraeCoinsLanding";
 import LandingGate from "./components/LandingGate";
 import UploadProgressPill from "./lib/UploadProgressPill";
+import { HolidayPartyRibbon } from "./components/holiday";
 // ============================================
 // CACHE CONFIGURATION
 // ============================================
@@ -329,6 +330,8 @@ const BottomBarWrapper = () => {
       "/neldes",
       "/share",
       "/workbench",
+      "/simulation",        // 👈 ADD THIS
+      "/quiz-simulation",   // 👈 AND THIS
       // 👈 one entry, all three routes
     ];
     if (FULLSCREEN.some((p) => location.pathname.startsWith(p))) return null;
@@ -365,7 +368,8 @@ const FOOTER_HIDDEN_PREFIXES = [
   "/medtube",
   "/quiz",
   "/404",
-
+  "/quiz-simulation",
+  "/simulation",
   "/subscription",
   "/grouppay",
   "/settings",
@@ -750,9 +754,6 @@ const AppContent = () => {
                               ═══════════════════════════════════════════════════════════ */}
 
 
-                          {/* Quiz Simulation */}
-                          <Route path="/simulation/candidate" element={<CandidateInfo />} />
-
 
                         </Route>
                         <Route
@@ -812,6 +813,10 @@ const AppContent = () => {
                         <Route path="/medtube" element={<PrivateRoute><MedTube /></PrivateRoute>} />
                         <Route path="/quiz" element={<PrivateRoute><QuizPage /></PrivateRoute>} />
                         <Route path="/Medrae-quizzes" element={<PrivateRoute><MedraeQuizzes /></PrivateRoute>} />
+                        {/* 🆕 Quiz Simulation — full-screen, no dashboard shell */}
+                        <Route path="/simulation/candidate" element={<PrivateRoute><CandidateInfo /></PrivateRoute>} />
+                        <Route path="/quiz-simulation/candidate" element={<PrivateRoute><CandidateInfo /></PrivateRoute>} />
+                        <Route path="/quiz-simulation/instructions" element={<PrivateRoute><InstructionPage /></PrivateRoute>} />
                         <Route path="/progress" element={<StudyProgress />} />
                         {/* Survival Hub — full-screen, no header */}
                         <Route path="/challenge" element={<PrivateRoute><ChallengePage /></PrivateRoute>} />   {/* ← moved here */}
@@ -924,7 +929,8 @@ const AppContent = () => {
       {/* 🌐 Global upload progress pill — floating bottom-center,
           survives all route changes + modals. Auto-hides. */}
       <UploadProgressPill />
-
+      {/* 🎄 Holiday party ribbon — Dec 1 → Dec 26, auto-activates */}
+      <HolidayPartyRibbon userName={profile?.name ?? user?.email?.split("@")[0]} />
       {/* 🌐 Offline overlay — centered Lottie, closable, sits on top
           of everything (drawers, modals, toasts). Only shows when the
           ConnectivityProvider reports a real offline state. */}

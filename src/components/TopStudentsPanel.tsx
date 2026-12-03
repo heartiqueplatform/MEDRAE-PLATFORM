@@ -13,6 +13,7 @@ import { UserProfileModal } from "@/components/UserProfileModal";
 import { useToast } from "@/components/ui/use-toast";
 import HeroLottie from "@/components/HeroLottie";
 import OfflineLottie from "./OfflineLottie";
+import PlanLottie from "@/components/PlanLottie";
 interface TriviaQuestion {
     id: string;
     question_text: string;
@@ -1372,17 +1373,15 @@ export const DailyTriviaCard = () => {
 
                     {/* Leaderboard */}
                     <div className="mt-2 mb-2 px-1">
-                        <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
-                            <div>
-                                <div className="flex items-center gap-2">
-                                    <h2 className="text-lg font-bold tracking-tight text-foreground">Daily Leaderboard</h2>
-                                </div>
-                                <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground mt-1">
-                                    <Eye className="w-3.5 h-3.5" />
-                                    {topStudents.length === 0
-                                        ? "Be the first to challenge today's trivia"
-                                        : `${topStudents.length} medical students competing today`}
-                                </div>
+                        <div className="flex flex-col items-center justify-center text-center mb-4 gap-1">
+                            <div className="flex items-center gap-2">
+                                <h2 className="text-lg font-bold tracking-tight text-foreground">Daily Leaderboard</h2>
+                            </div>
+                            <div className="flex items-center justify-center gap-1.5 text-xs font-medium text-muted-foreground">
+                                <Eye className="w-3.5 h-3.5" />
+                                {topStudents.length === 0
+                                    ? "Be the first to challenge today's trivia"
+                                    : `${topStudents.length} medical students competing today`}
                             </div>
                         </div>
 
@@ -1408,8 +1407,8 @@ export const DailyTriviaCard = () => {
                                 </div>
                             ) : topStudents.length === 0 ? (
                                 <div className="w-full py-2 flex flex-col items-center text-center">
-                                    <div className="w-full max-w-[140px] mx-auto">
-                                        <HeroLottie />
+                                    <div className="w-full max-w-[220px] mx-auto">
+                                        <PlanLottie />
                                     </div>
                                     <p className="mt-1 text-[12px] font-semibold text-slate-700 dark:text-slate-200">
                                         No one's on the board yet
@@ -1440,7 +1439,10 @@ export const DailyTriviaCard = () => {
 
                     {!started && !completed && (
                         <div className="mt-2 flex items-center justify-center gap-3">
-                            <Badge variant="secondary" className="h-6">
+                            <Badge
+                                variant="secondary"
+                                className="h-11 px-5 rounded-xl text-sm font-bold flex items-center justify-center"
+                            >
                                 {questions.length} Questions
                             </Badge>
                             <Button

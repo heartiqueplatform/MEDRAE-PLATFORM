@@ -19,7 +19,7 @@ import { useSettings } from "./settings/useSettings";
 import type { ModuleId } from "./settings/defaults";
 import { H2, META } from "./ui/tokens";
 import { useUserRole } from "@/context/UserRoleContext";
-
+import { NotificationBridge } from "./notifications/NotificationBridge";
 // ── tab model ───────────────────────────────────────────────
 type Tab = {
     to: string;
@@ -67,7 +67,7 @@ function FloatingTrigger({ onClick }: { onClick: () => void }) {
             transition={{ delay: 0.15, type: "spring", damping: 28, stiffness: 320 }}
             onClick={onClick}
             aria-label="Open menu"
-            className="lg:hidden fixed top-[calc(env(safe-area-inset-top)+10px)] left-3 z-[80]
+            className="lg:hidden fixed top-[calc(env(safe-area-inset-top)+10px)] left-3 z-[50]
                        flex items-center gap-2 h-10 pl-2 pr-3.5
                        rounded-full bg-background/90 backdrop-blur-xl
                        shadow-[0_2px_12px_rgba(0,0,0,0.08)]
@@ -451,6 +451,8 @@ export function WorkbenchLayout() {
 
             {/* Main column */}
             <div className="flex-1 min-w-0 flex flex-col">
+                {/* Notifications — permission, channels, boot resync, tap routing */}
+                <NotificationBridge />
                 {/* Floating trigger — mobile / tablet only */}
                 <FloatingTrigger onClick={() => setDrawerOpen(true)} />
 

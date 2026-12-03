@@ -566,7 +566,7 @@ export default function InstructionPage() {
       {/* ── Pinned footer ────────────────────────────────── */}
       <footer className="shrink-0 px-4 py-3
                    bg-white dark:bg-[#0d1117]
-                   border-t border-slate-200/70 dark:border-white/[0.06]
+                   border-0
                    safe-bottom">
         <div className="w-full max-w-md mx-auto">
           <div className="flex items-center justify-center gap-1.5 mb-2">

@@ -9,7 +9,15 @@
 import { db, type SyncQueueItem, type BaseRecord } from "./schema";
 import { getDeviceId } from "./device";
 import { schemasByType, type EntityType } from "./validators";
-
+import {
+    scheduleTask,
+    scheduleShift,
+    scheduleEvent,
+    schedulePlacement,
+    scheduleDocument,
+    scheduleReminder,
+    cancelRecord,
+} from "../notifications/scheduler";
 function uuid(): string {
     return crypto.randomUUID();
 }
@@ -76,7 +84,58 @@ function tableFor(entity: EntityType) {
         case "reminder": return db.reminders;
     }
 }
+// ── notification dispatcher ────────────────────────────────
+// Called from every mutation. Routes to the right scheduler
+// based on entity type. Fires a window event so the bridge
+// can resync if needed.
+async function dispatchSchedule(
+    entity: EntityType,
+    record: any,
+): Promise<void> {
+    try {
+        switch (entity) {
+            case "task":
+                await scheduleTask(record);
+                break;
+            case "shift":
+                await scheduleShift(record);
+                break;
+            case "event":
+                await scheduleEvent(record);
+                break;
+            case "placement":
+                await schedulePlacement(record);
+                break;
+            case "document":
+                await scheduleDocument(record);
+                break;
+            case "reminder":
+                await scheduleReminder(record);
+                break;
+            // clinical_log, note, goal, leave, finance have no times
+            // that trigger notifications — skip.
+        }
+        window.dispatchEvent(new Event("workbench:schedule"));
+    } catch {
+        // Never let scheduling failure break a save.
+    }
+}
 
+async function dispatchCancel(entity: EntityType, id: string): Promise<void> {
+    try {
+        switch (entity) {
+            case "task": await cancelRecord("task", id); break;
+            case "shift": await cancelRecord("shift", id); break;
+            case "event": await cancelRecord("event", id); break;
+            case "placement": await cancelRecord("placement", id); break;
+            case "document": await cancelRecord("document", id); break;
+            case "reminder": await cancelRecord("reminder", id); break;
+        }
+        window.dispatchEvent(new Event("workbench:schedule"));
+    } catch {
+        // ignore
+    }
+}
 export async function createRecord<T extends EntityType>(
     entity: T,
     userId: string,
@@ -96,11 +155,14 @@ export async function createRecord<T extends EntityType>(
     };
 
     const parsed = schemasByType[entity].parse(record);
-
     await db.transaction("rw", [tableFor(entity) as any, db.sync_queue], async () => {
         await (tableFor(entity) as any).put(parsed);
         await enqueue(entity, parsed.id, "create", parsed.version);
     });
+
+    // Fire notification scheduling after successful save.
+    // Non-blocking — never awaits blocking the caller.
+    dispatchSchedule(entity, parsed).catch(() => { });
 
     return parsed as any;
 }
@@ -127,15 +189,15 @@ export async function updateRecord<T extends EntityType>(
     };
 
     const parsed = schemasByType[entity].parse(updated);
-
     await db.transaction("rw", [table, db.sync_queue], async () => {
         await table.put(parsed);
         await enqueue(entity, id, "update", parsed.version);
     });
 
+    dispatchSchedule(entity, parsed).catch(() => { });
+
     return parsed as any;
 }
-
 export async function softDeleteRecord<T extends EntityType>(
     entity: T,
     id: string,
@@ -157,6 +219,8 @@ export async function softDeleteRecord<T extends EntityType>(
         await table.put(tombstone);
         await enqueue(entity, id, "delete", tombstone.version);
     });
+
+    dispatchCancel(entity, id).catch(() => { });
 }
 
 /** Hard-delete a local-only record (attachments). Never syncs. */

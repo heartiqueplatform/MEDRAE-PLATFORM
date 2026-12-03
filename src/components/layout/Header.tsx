@@ -18,6 +18,7 @@ import { useUser } from "@supabase/auth-helpers-react";
 
 import { useToast } from "@/components/ui/use-toast";
 import { UserProfileModal } from "@/components/UserProfileModal";
+import { HangingOrnaments } from "@/components/holiday";
 // ✅ Import shared profile cache (scoped by user id)
 import {
   getProfileCache,
@@ -960,6 +961,9 @@ export function Header({ user: propUser, isDarkMode: propIsDarkMode, onToggleDar
               )}
               <span className={`absolute top-0 right-0 w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-full border-0 ${isOnline ? "bg-green-500 animate-pulse" : "bg-gray-400"
                 }`} title={isOnline ? "Online" : "Offline"} />
+
+              {/* 🎄 Holiday ornaments hanging from the avatar */}
+              <HangingOrnaments width={100} height={84} />
             </div>
           </div>
         </div>
