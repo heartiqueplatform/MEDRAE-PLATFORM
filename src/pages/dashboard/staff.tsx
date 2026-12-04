@@ -18,6 +18,7 @@ import { useWallet, useStaffProfile } from "@/staff-cpd/lib/contributor-hooks";
 import { ContributorEarningsCard } from "@/staff-cpd/components/ContributorEarningsCard";
 import { WorkbenchCard } from "@/components/workbench/WorkbenchCard";
 import DailyStatus from "@/components/DailyStatus";
+import { UniversalMusicFab } from "@/components/UniversalMusicFab";
 
 /* ------------------------------------------------------------------ */
 /*  Module-level cache                                                */
@@ -369,6 +370,8 @@ export default function StaffDashboard() {
 
       <DailyDose onOpenPlayer={() => window.__studifyOpen?.()} />
       <DailyStatus />
+      <UniversalMusicFab />
+
     </div>
   );
 }

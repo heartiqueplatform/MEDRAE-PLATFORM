@@ -21,6 +21,7 @@ import { FloatingChatButton } from "../FloatingChatButton";
 import { AdminNotificationPanel } from "@/components/AdminNotificationPanel";
 import { ErrorBoundary } from "../ErrorBoundary";
 import { TabStack } from "./TabStack";
+import { NowPlayingBar } from "../NowPlayingBar";
 // ✅ Lazy load heavy components
 const FloatingChat = lazy(() => import("@/components/FloatingChat"));
 
@@ -120,26 +121,30 @@ const DashboardContent = memo(({ user, role, streak, isDarkMode, toggleDarkMode,
         <AppSidebar userRole={role} className="flex-shrink-0" />
 
         <div className="flex flex-col flex-1 min-w-0 h-full overflow-hidden max-w-[880px] mx-auto">
-          {location.pathname !== "/listen" && (
-            <Header user={user} isDarkMode={isDarkMode} onToggleDarkMode={toggleDarkMode} streak={streak} />
-          )}
-          <main
-            data-scroll-container
-            className="flex-1 overflow-y-auto overflow-x-hidden hide-scrollbar outline-none"
-          >
+          {/* 🎯 Header + NowPlayingBar share a relative wrapper.
+        NowPlayingBar is absolutely positioned, so it centers on the column. */}
+          <div className="relative shrink-0">
+            {location.pathname !== "/listen" && (
+              <Header
+                user={user}
+                isDarkMode={isDarkMode}
+                onToggleDarkMode={toggleDarkMode}
+                streak={streak}
+              />
+            )}
+            {location.pathname !== "/listen" && <NowPlayingBar />}
+          </div>
+
+          <main data-scroll-container className="flex-1 overflow-y-auto overflow-x-hidden hide-scrollbar outline-none">
             <div className="flex flex-col min-h-full">
-              {/* 🍼 PHONE: zero top gap, zero side padding (native WhatsApp feel).
-    DESKTOP: keep the breathing room. */}
               <div className="flex-1 pt-0 md:pt-4 px-0 md:px-4 lg:px-6">
                 <TabStack />
               </div>
-              {/* Only reserve footer space when the footer actually shows */}
               {!isListenRoute && <div className="h-[68px] md:hidden shrink-0" />}
             </div>
           </main>
 
           <Toaster />
-
         </div>
       </div>
 

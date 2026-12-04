@@ -32,6 +32,7 @@ import { fetchWithDedupe, lsGet, lsSet, cacheInvalidate } from "@/lib/tutor/cach
 import { tap } from "@/lib/tutor/tap";
 import { WorkbenchCard } from "@/components/workbench/WorkbenchCard";
 import { DailyDose } from "@/components/DailyDose";
+import { UniversalMusicFab } from "@/components/UniversalMusicFab";
 
 // ---------------------------------------------------------------
 // Types (server shapes)
@@ -93,7 +94,7 @@ export default function TutorDashboard() {
 
   // Read the session snapshot synchronously so initial state is ready.
   const snapshot = userId ? TUTOR_SNAPSHOTS.get(userId) : undefined;
-
+  const mainScrollRef = useRef<HTMLElement | null>(null);
   const [profile, setProfile] = useState<ProfileLite | null>(snapshot?.profile ?? null);
   const [streak, setStreak] = useState(snapshot?.streak ?? 0);
   const [bestStreak, setBestStreak] = useState(snapshot?.bestStreak ?? 0);
@@ -609,6 +610,8 @@ export default function TutorDashboard() {
       />
 
       <UserProfileModal userId={openStudentId} onClose={() => setOpenStudentId(null)} />
+      <UniversalMusicFab scrollRef={mainScrollRef} />
+
     </div>
   );
 }

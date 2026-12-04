@@ -143,26 +143,8 @@ export const MusicPlayer = ({ forceOpen = false }: { forceOpen?: boolean } = {})
     const isAdmin = userId === ADMIN_ID;
 
     const location = useLocation();
-    const [isDesktopViewport, setIsDesktopViewport] = useState(() => {
-        if (typeof window === "undefined") return true;
-        return window.matchMedia("(min-width: 768px)").matches;
-    });
-    useEffect(() => {
-        const mq = window.matchMedia("(min-width: 768px)");
-        const onChange = (e: MediaQueryListEvent) => setIsDesktopViewport(e.matches);
-        mq.addEventListener("change", onChange);
-        setIsDesktopViewport(mq.matches);
-        return () => mq.removeEventListener("change", onChange);
-    }, []);
 
-    const showSideTab = useMemo(() => {
-        const onDashboard =
-            location.pathname === "/dashboard" ||
-            location.pathname.startsWith("/dashboard/");
-        if (!onDashboard) return false;
-        if (isDesktopViewport) return true;
-        return isPlaying;
-    }, [location.pathname, isDesktopViewport, isPlaying]);
+
 
     // Live time
     useEffect(() => {
@@ -694,97 +676,6 @@ export const MusicPlayer = ({ forceOpen = false }: { forceOpen?: boolean } = {})
 
     return (
         <>
-            {showSideTab && (
-                <motion.div
-                    initial={{ opacity: 0, scale: 0.85 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    transition={{ type: "spring", stiffness: 340, damping: 26 }}
-                    className="fixed top-1/4 -translate-y-1/2 right-4 z-40 group"
-                >
-                    <motion.div
-                        variants={{
-                            collapsed: { width: 56, height: 56, borderRadius: 28, opacity: 1 },
-                            expanded: { width: 240, height: 56, borderRadius: 28, opacity: 1 },
-                        }}
-                        initial="collapsed"
-                        whileHover="expanded"
-                        whileTap="expanded"
-                        transition={{ type: "spring", stiffness: 380, damping: 30 }}
-                        className="relative flex items-center bg-gh-l-card dark:bg-gh-card overflow-hidden cursor-pointer"
-                        onClick={() => setIsOpen(true)}
-                        role="button"
-                        aria-label="Open Medrae Player"
-                    >
-                        {isPlaying && (
-                            <motion.span
-                                aria-hidden="true"
-                                animate={{ opacity: [0.35, 0.6, 0.35] }}
-                                transition={{ duration: 2.6, repeat: Infinity, ease: "easeInOut" }}
-                                className="absolute inset-0 rounded-full bg-blue-500/25 blur-lg pointer-events-none"
-                            />
-                        )}
-                        <div className="relative h-14 w-14 flex items-center justify-center shrink-0">
-                            <svg className="absolute inset-0 w-full h-full -rotate-90 pointer-events-none" viewBox="0 0 100 100" aria-hidden="true">
-                                <circle cx="50" cy="50" r="46" fill="none" stroke="currentColor" strokeWidth="4" className="text-gh-l-hover dark:text-gh-hover" />
-                                <motion.circle
-                                    cx="50" cy="50" r="46" fill="none" stroke="currentColor" strokeWidth="5"
-                                    strokeLinecap="round" strokeDasharray="290"
-                                    style={{ strokeDashoffset: 290 - 290 * progress }}
-                                    className="text-blue-500"
-                                />
-                            </svg>
-                            <div className={`h-11 w-11 rounded-full overflow-hidden relative bg-slate-900 dark:bg-slate-800 flex items-center justify-center ${isPlaying ? "animate-[spin_4s_linear_infinite]" : ""}`}>
-                                <div className="absolute inset-0 bg-[radial-gradient(circle,_transparent_45%,_rgba(0,0,0,0.45)_100%)] z-10 pointer-events-none" />
-                                <svg viewBox="0 0 24 24" className="h-6 w-6 text-white/90 relative z-20" fill="none" stroke="currentColor" strokeWidth={1.75}>
-                                    <path d="M3 14v-3a9 9 0 0 1 18 0v3" />
-                                    <path d="M21 19a2 2 0 0 1-2 2h-1v-6h3v4zM3 19a2 2 0 0 0 2 2h1v-6H3v4z" />
-                                </svg>
-                            </div>
-                            {isPlaying && (
-                                <div className="absolute -bottom-0.5 -right-0.5 h-4 w-4 rounded-full bg-emerald-500 flex items-center justify-center gap-[1px] px-[3px]">
-                                    <motion.span animate={{ height: [3, 7, 3] }} transition={{ duration: 0.7, repeat: Infinity, ease: "easeInOut" }} className="w-[1.5px] bg-white rounded-full" />
-                                    <motion.span animate={{ height: [5, 3, 6, 3] }} transition={{ duration: 0.9, repeat: Infinity, ease: "easeInOut", delay: 0.15 }} className="w-[1.5px] bg-white rounded-full" />
-                                    <motion.span animate={{ height: [3, 6, 3] }} transition={{ duration: 0.8, repeat: Infinity, ease: "easeInOut", delay: 0.3 }} className="w-[1.5px] bg-white rounded-full" />
-                                </div>
-                            )}
-                        </div>
-                        <motion.div
-                            variants={{
-                                collapsed: { opacity: 0, x: -8 },
-                                expanded: { opacity: 1, x: 0 },
-                            }}
-                            transition={{ duration: 0.18, delay: 0.05 }}
-                            className="flex items-center gap-2 pr-3 pl-0 min-w-0"
-                            onClick={(e) => e.stopPropagation()}
-                        >
-                            <div className="flex flex-col min-w-0 max-w-[130px]">
-                                <span className="text-[9px] text-blue-600 dark:text-blue-400 uppercase tracking-widest leading-none">
-                                    {isPlaying ? "Now playing" : "Paused"}
-                                </span>
-                                <span className="text-[12px] font-bold text-gh-l-text dark:text-gh-text truncate leading-tight mt-0.5">
-                                    {currentTrack?.name || "Medrae Player"}
-                                </span>
-                            </div>
-                            <button
-                                onClick={(e) => { e.stopPropagation(); togglePlay(); }}
-                                aria-label={isPlaying ? "Pause" : "Play"}
-                                className="h-9 w-9 shrink-0 rounded-full bg-gh-l-text dark:bg-gh-text text-gh-l-card dark:text-gh-card flex items-center justify-center active:scale-95 transition-transform"
-                            >
-                                {isPlaying ? (
-                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
-                                        <rect x="6" y="5" width="4" height="14" rx="1.5" />
-                                        <rect x="14" y="5" width="4" height="14" rx="1.5" />
-                                    </svg>
-                                ) : (
-                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
-                                        <path d="M8.5 5.5v13a1 1 0 0 0 1.55.83l9.5-6.5a1 1 0 0 0 0-1.66l-9.5-6.5A1 1 0 0 0 8.5 5.5Z" />
-                                    </svg>
-                                )}
-                            </button>
-                        </motion.div>
-                    </motion.div>
-                </motion.div>
-            )}
 
             <AnimatePresence>
                 {isOpen && (
@@ -831,8 +722,8 @@ export const MusicPlayer = ({ forceOpen = false }: { forceOpen?: boolean } = {})
                                 )}
                                 <div className="flex flex-col items-center">
                                     <span className="text-[15px] font-bold tracking-[-0.02em] text-slate-900 dark:text-white">
-                                        {screen === "player" && "Medrae Studify"}
-                                        {screen === "episodes" && "Studify Episodes"}
+                                        {screen === "player" && "Medrae Podcasts"}
+                                        {screen === "episodes" && "All Episodes"}
                                         {screen === "admin" && "Manage Podcasts"}
                                         {screen === "downloads" && "Offline Downloads"}
                                     </span>
