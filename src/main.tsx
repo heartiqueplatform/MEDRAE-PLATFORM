@@ -20,7 +20,7 @@ import { HelmetProvider } from "react-helmet-async";
  *    If it never changes, cleanupOldCaches() never fires and old bundles
  *    pile up forever → "takes days to update" symptom.
  */
-const APP_VERSION = "2.0.22222223"; // ← BUMPED — required so this deploy triggers cleanup
+const APP_VERSION = "2.0.2"; // ← BUMPED — required so this deploy triggers cleanup
 
 const CACHE_NAMES = {
     static: `medrae-static-${APP_VERSION}`,
