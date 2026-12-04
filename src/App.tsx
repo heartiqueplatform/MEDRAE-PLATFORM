@@ -27,6 +27,7 @@ import ListingDetail from "./pages/market/[id]";
 import ListenPage from "@/pages/ListenPage";
 import MenuPage from "@/pages/MenuPage";
 import { workbenchRoutes } from "./workbench/routes";
+import WorkbenchLanding from "./pages/marketing/WorkbenchLanding";
 // Pages
 import ChallengePage from "./pages/challenge/index";
 import { AuthProvider } from "@/context/AuthProvider";
@@ -378,8 +379,7 @@ const FOOTER_HIDDEN_PREFIXES = [
   "/profile",
   "/notifications",
   "/announcements",
-  "/resources",
-  "/assessment-notes",
+
   "/exam",
   "/survival-hub",
   "/quiz-simulation",
@@ -675,9 +675,7 @@ const AppContent = () => {
                 <MusicPlayerProvider>
                   <UserRoleProvider>
                     <GlobalDuelManager />
-
                     <AIWrapper>
-
                       <RouteScrollManager />
                       {/* ✅ Warm every route chunk in the background */}
                       <RoutePrefetcher />
@@ -692,6 +690,8 @@ const AppContent = () => {
                         <Route path="/for/staff" element={<StaffLanding />} />
                         <Route path="/for/tutor" element={<TutorLanding />} />
                         <Route path="/medrae-coins" element={<MedraeCoinsLanding />} />
+                        <Route path="/for/workbench" element={<WorkbenchLanding />} />        {/* renamed */}
+
                         <Route path="/login" element={<PublicOnlyRoute><Login /></PublicOnlyRoute>} />
                         <Route path="/register" element={<PublicOnlyRoute><Register /></PublicOnlyRoute>} />
                         <Route path="/redirect" element={<RedirectToRoleDashboard />} />

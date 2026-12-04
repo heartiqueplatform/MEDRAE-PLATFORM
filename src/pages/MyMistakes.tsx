@@ -21,6 +21,8 @@ import { MistakesListSkeleton } from "@/components/mistakes/MistakesListSkeleton
 import { InstitutionFilter } from "@/components/mistakes/InstitutionFilter";
 import { MistakeRow, type Mistake, type Tab } from "@/components/mistakes/MistakeRow";
 import { getCopy, type MistakesMode } from "@/lib/mistakes/roleCopy";
+import OfflineLottie from "@/components/OfflineLottie";        // 👈 NEW
+import { useConnectivity } from "@/context/ConnectivityContext"; // 👈 NEW
 import {
     CACHE_KEYS,
     readEnvelope,
@@ -55,6 +57,7 @@ export default function MyMistakes() {
     const { role } = useUserRole();
     const mode: MistakesMode = role === "tutor" ? "tutor" : "student";
     const copy = useMemo(() => getCopy(mode), [mode]);
+    const { isOnline } = useConnectivity(); // 👈 NEW
 
     const [user, setUser] = useState<any>(null);
     const [authReady, setAuthReady] = useState(false);
@@ -73,9 +76,6 @@ export default function MyMistakes() {
     const [loadingMore, setLoadingMore] = useState(false);
     const [refreshing, setRefreshing] = useState(false);
     const [hardError, setHardError] = useState(false);
-    const [offline, setOffline] = useState(
-        typeof navigator !== "undefined" ? !navigator.onLine : false
-    );
     const [activeTab, setActiveTab] = useState<Tab>("needs-work");
     const [exitDirection, setExitDirection] = useState<"left" | "right">("right");
     const [movingIds, setMovingIds] = useState<Set<string>>(new Set());
@@ -102,17 +102,6 @@ export default function MyMistakes() {
         return () => {
             cancelled = true;
             sub?.unsubscribe?.();
-        };
-    }, []);
-
-    useEffect(() => {
-        const on = () => setOffline(false);
-        const off = () => setOffline(true);
-        window.addEventListener("online", on);
-        window.addEventListener("offline", off);
-        return () => {
-            window.removeEventListener("online", on);
-            window.removeEventListener("offline", off);
         };
     }, []);
 
@@ -181,8 +170,7 @@ export default function MyMistakes() {
                 .map((m) => ({ ...m, user_selected: m.user_selected ?? null })) as Mistake[];
             const total = count ?? rows.length;
             return { rows, total, hasMore: offset + rows.length < total };
-        },
-        [mode, institution, user]
+        }, [mode, institution, user]
     );
 
     /* ── initial load ── */
@@ -228,7 +216,8 @@ export default function MyMistakes() {
             }
         }
 
-        if (offline) {
+        // 👇 OFFLINE: never leave spinner running
+        if (!isOnline) {
             setLoading(false);
             return;
         }
@@ -264,12 +253,13 @@ export default function MyMistakes() {
             cancelled = true;
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [authReady, user, activeTab, institution, mode]);
+    }, [authReady, user, activeTab, institution, mode, isOnline]);
 
     /* ── infinite scroll ── */
     useEffect(() => {
         const node = sentinelRef.current;
         if (!node) return;
+        if (!isOnline) return; // 👈 don't attach observer when offline
 
         const io = new IntersectionObserver(
             async (entries) => {
@@ -340,12 +330,10 @@ export default function MyMistakes() {
         fetchPage,
         mode,
         institution,
+        isOnline,
     ]);
 
-    /* ── OPTIMISTIC actions ──
-       These move a row from one tab to the other WITHOUT a page reload.
-       The exitDirection triggers the slide animation, and the row lands
-       in the other tab. Then we sync with Supabase in the background. */
+    /* ── OPTIMISTIC actions ── */
 
     const markResolved = useCallback(
         async (questionId: string) => {
@@ -355,20 +343,27 @@ export default function MyMistakes() {
             const item = openRows.find((m) => m.questions.id === questionId);
             if (!item) return;
 
-            // Trigger exit animation toward the "understood" direction
             setExitDirection("right");
             setMovingIds((prev) => new Set(prev).add(questionId));
-            // 🎉 Reward feedback
             fireConfetti();
             try {
                 playSound("tap-correct", false);
             } catch { }
-            // Animate out of `needs-work`, into `understood`
             setOpenRows((prev) => prev.filter((m) => m.questions.id !== questionId));
             setOpenTotal((t) => Math.max(0, t - 1));
             const moved = { ...item, resolved: true, last_wrong_at: new Date().toISOString() };
             setResolvedRows((prev) => [moved, ...prev]);
             setResolvedTotal((t) => t + 1);
+
+            // 👇 skip network when offline, keep optimistic state
+            if (!isOnline) {
+                setMovingIds((prev) => {
+                    const n = new Set(prev);
+                    n.delete(questionId);
+                    return n;
+                });
+                return;
+            }
 
             try {
                 const { error } = await supabase
@@ -397,7 +392,7 @@ export default function MyMistakes() {
                 }, 600);
             }
         },
-        [mode, user, openRows]
+        [mode, user, openRows, isOnline]
     );
 
     const reopen = useCallback(
@@ -418,6 +413,15 @@ export default function MyMistakes() {
             const moved = { ...item, resolved: false };
             setOpenRows((prev) => [moved, ...prev]);
             setOpenTotal((t) => t + 1);
+
+            if (!isOnline) {
+                setMovingIds((prev) => {
+                    const n = new Set(prev);
+                    n.delete(questionId);
+                    return n;
+                });
+                return;
+            }
 
             try {
                 const { error } = await supabase
@@ -442,11 +446,12 @@ export default function MyMistakes() {
                 }, 600);
             }
         },
-        [mode, user, resolvedRows]
+        [mode, user, resolvedRows, isOnline]
     );
 
     const manualRefresh = useCallback(async () => {
         vibrate();
+        if (!isOnline) return; // 👈 no-op offline
         setRefreshing(true);
         clearMistakesCache();
         try {
@@ -468,7 +473,7 @@ export default function MyMistakes() {
         } finally {
             setRefreshing(false);
         }
-    }, [activeTab, fetchPage]);
+    }, [activeTab, fetchPage, isOnline]);
 
     const back = () => {
         vibrate();
@@ -486,6 +491,35 @@ export default function MyMistakes() {
         resolvedRows.length === 0 &&
         openTotal === 0 &&
         resolvedTotal === 0;
+
+    // ─── 👇 OFFLINE: full-screen fallback (same pattern as challenge/last-minute) ───
+    if (!isOnline) {
+        const hasCachedRows = openRows.length > 0 || resolvedRows.length > 0;
+        if (!hasCachedRows) {
+            return (
+                <Shell copy={copy} onBack={back}>
+                    <div className="flex-1 flex flex-col items-center justify-center px-6 text-center py-16">
+                        <div className="w-40 h-40 sm:w-52 sm:h-52">
+                            <OfflineLottie />
+                        </div>
+                        <p className="mt-4 font-semibold text-slate-700 dark:text-slate-300">
+                            You're offline
+                        </p>
+                        <p className="mt-1 text-sm text-slate-500 dark:text-slate-400 max-w-xs mx-auto">
+                            Your mistakes are cached locally — reconnect to load or refresh.
+                        </p>
+                        <button
+                            onClick={back}
+                            className="mt-5 h-10 px-4 rounded-xl bg-slate-100 dark:bg-white/[0.06] text-slate-700 dark:text-slate-200 text-[12px] font-bold"
+                        >
+                            Go back
+                        </button>
+                    </div>
+                </Shell>
+            );
+        }
+        // else: fall through — cached rows render normally with the amber banner below
+    }
 
     if ((!authReady && openRows.length === 0) || (loading && activeRows.length === 0)) {
         return (
@@ -538,10 +572,12 @@ export default function MyMistakes() {
     return (
         <Shell copy={copy} onBack={back}>
             <div className="w-full max-w-3xl mx-auto px-2 py-4 space-y-3 safe-bottom pb-6">
-                {offline && (
+                {!isOnline && (
                     <div className="rounded-xl bg-amber-50 dark:bg-amber-400/10 p-2.5 flex items-start gap-2">
                         <span className="h-1.5 w-1.5 rounded-full bg-amber-500 shrink-0 mt-1.5" />
-                        <p className="text-[11px] text-amber-700 dark:text-amber-300">{copy.offlineDesc}</p>
+                        <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                            Offline — showing cached mistakes. Reconnect to refresh.
+                        </p>
                     </div>
                 )}
 
@@ -570,6 +606,7 @@ export default function MyMistakes() {
                     />
                 </div>
 
+                {/* 👇 flat surface — no border, no shadow */}
                 <section className="rounded-2xl bg-white dark:bg-[#161b22] p-4 space-y-3">
                     <div className="flex items-center gap-2">
                         <div
@@ -649,6 +686,7 @@ export default function MyMistakes() {
                     )}
                 </div>
 
+                {/* 👇 flat surface — no border, no shadow */}
                 {activeRows.length === 0 && !loading && (
                     <div className="rounded-2xl bg-white dark:bg-[#161b22] p-6 text-center space-y-2">
                         <p className="text-[12px] font-bold text-slate-700 dark:text-slate-300">
@@ -668,7 +706,8 @@ export default function MyMistakes() {
                     <div className="flex justify-center pt-2">
                         <button
                             onClick={manualRefresh}
-                            className="h-9 px-3 rounded-lg text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5"
+                            disabled={!isOnline}   // 👈 disabled offline
+                            className="h-9 px-3 rounded-lg text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5 disabled:opacity-50"
                         >
                             <RefreshCw className="h-3 w-3" />
                             {copy.refresh}
@@ -691,7 +730,7 @@ function Shell({
 }) {
     return (
         <div className="fixed inset-0 flex flex-col bg-slate-50 dark:bg-[#0d1117]">
-            <header className="shrink-0 flex items-center gap-2 px-2 h-14 bg-white dark:bg-[#0d1117] border-b border-slate-200/70 dark:border-white/[0.06] z-30 safe-top">
+            <header className="shrink-0 flex items-center gap-2 px-2 h-14 bg-white dark:bg-[#0d1117] border-0 z-30 safe-top">
                 <button
                     onClick={onBack}
                     className="h-10 w-10 rounded-full flex items-center justify-center text-slate-700 dark:text-slate-200"
@@ -707,7 +746,9 @@ function Shell({
                     </p>
                 </div>
             </header>
-            <main className="flex-1 min-h-0 overflow-y-auto no-scrollbar">{children}</main>
+            <main className="flex-1 min-h-0 overflow-y-auto no-scrollbar flex flex-col">
+                {children}
+            </main>
         </div>
     );
 }

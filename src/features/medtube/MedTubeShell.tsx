@@ -9,7 +9,8 @@ import {
 import { ALL_TABS } from "./constants";
 import type { CategoryTab, Video } from "./types";
 import { useEdgeSwipe } from "./useEdgeSwipe";
-
+import { useConnectivity } from "@/context/ConnectivityContext";
+import OfflineLottie from "@/components/OfflineLottie";
 // ── widths ────────────────────────────────────────────────────
 const RAIL_W = 56;   // collapsed (icon only)
 const EXPANDED_W = 220; // expanded on hover
@@ -122,17 +123,34 @@ function SidebarBody({
         </div>
     );
 }
-
 export function MedTubeWelcome() {
+    const { isOnline } = useConnectivity();
+
     return (
         <div className="fixed inset-0 flex items-center justify-center px-6">
             <div className="flex flex-col items-center justify-center text-center max-w-md">
-                <div className="w-16 h-16 rounded-2xl bg-primary/15 flex items-center justify-center mb-5">
-                    <Play className="w-8 h-8 text-primary" fill="currentColor" />
-                </div>
-                <h2 className="text-2xl tracking-tight text-gh-l-text dark:text-gh-text mb-2">
-                    Welcome to Medrae MedTube
-                </h2>
+                {isOnline ? (
+                    <>
+                        <div className="w-16 h-16 rounded-2xl bg-primary/15 flex items-center justify-center mb-5">
+                            <Play className="w-8 h-8 text-primary" fill="currentColor" />
+                        </div>
+                        <h2 className="text-2xl tracking-tight text-gh-l-text dark:text-gh-text mb-2">
+                            Welcome to Medrae MedTube
+                        </h2>
+                    </>
+                ) : (
+                    <>
+                        <div className="w-40 h-40 sm:w-52 sm:h-52">
+                            <OfflineLottie />
+                        </div>
+                        <h2 className="mt-4 text-xl tracking-tight text-gh-l-text dark:text-gh-text">
+                            You're offline
+                        </h2>
+                        <p className="mt-1 text-sm text-gh-l-muted dark:text-gh-muted max-w-xs">
+                            MedTube needs a connection to load videos. Come back when you're online.
+                        </p>
+                    </>
+                )}
             </div>
         </div>
     );

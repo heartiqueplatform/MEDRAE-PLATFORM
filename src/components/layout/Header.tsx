@@ -972,12 +972,13 @@ export function Header({ user: propUser, isDarkMode: propIsDarkMode, onToggleDar
       {selectedUserId && <UserProfileModal userId={selectedUserId} onClose={() => setSelectedUserId(null)} />}
       <SettingsSheet
         open={isSettingsOpen}
-        onClose={() => handleSettingsOpen(false)}
+        onClose={() => setIsSettingsOpen(false)}
         isDarkMode={isDarkMode}
         onToggleDarkMode={handleToggleDarkMode}
         isPremium={isPremium}
         isOnline={isOnline}
         streak={streak}
+        notificationCount={0}
       />
     </>
   );

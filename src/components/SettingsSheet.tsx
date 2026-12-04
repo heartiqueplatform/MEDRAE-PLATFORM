@@ -6,13 +6,19 @@ import { NotificationPreferences } from "@/components/NotificationPreferences";
 import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
-import { Moon, Sun, RefreshCcw, Share2, Flame, Volume2, VolumeX, VolumeOff, Volume, X, Bell } from "lucide-react";
+import {
+    Moon, Sun, RefreshCcw, Share2, Flame,
+    Volume2, VolumeX, VolumeOff, Volume, X, Bell,
+    GraduationCap, ShieldCheck, WifiOff, BookOpen, IdCard, ChevronRight,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { playSound, isSoundMuted, toggleSoundMute } from "@/lib/soundManager";
 import { useToast } from "@/components/ui/use-toast";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { HardResetButton } from "@/components/HardResetButton";
+import { useConnectivity } from "@/context/ConnectivityContext";
+import { useUserRole } from "@/context/UserRoleContext";
 
 interface SettingsSheetProps {
     open: boolean;
@@ -23,12 +29,14 @@ interface SettingsSheetProps {
     isOnline: boolean;
     streak: number;
     notificationCount: number;
+    /** Optional — if false, show 2 shimmer rows inside the sheet while data hydrates. */
+    profileLoaded?: boolean;
 }
 
 /* ---------- shared row primitives ---------- */
 
 const rowBase =
-    "w-full min-h-[52px] flex items-center gap-3 px-3 py-3 rounded-xl text-left transition-colors cursor-pointer hover:bg-gray-50 dark:hover:bg-[#21262d]";
+    "w-full min-h-[52px] flex items-center gap-3 px-3 py-3 rounded-xl text-left transition-colors cursor-pointer hover:bg-gray-50 dark:hover:bg-[#21262d] disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-transparent";
 
 const iconTile =
     "flex items-center justify-center h-9 w-9 shrink-0 rounded-lg";
@@ -91,9 +99,19 @@ export function SettingsSheet({
     isPremium,
     isOnline,
     streak,
+    profileLoaded = true,
 }: SettingsSheetProps) {
     const navigate = useNavigate();
     const { toast } = useToast();
+
+    // Live connectivity context — single source of truth
+    const { isOnline: liveOnline } = useConnectivity();
+    const online = isOnline && liveOnline;
+
+    // Role — hides Professional row for students
+    const { role } = useUserRole();
+    const isStudent = (role || "").toLowerCase().includes("student");
+
     const [rotating, setRotating] = useState(false);
     const [isMuted, setIsMuted] = useState(isSoundMuted);
     const [mounted, setMounted] = useState(false);
@@ -102,14 +120,13 @@ export function SettingsSheet({
 
     useEffect(() => { setMounted(true); }, []);
 
+    // ── Body scroll lock (no `settings-open` side-effect) ──
     useEffect(() => {
         if (!open) return;
         const prev = document.body.style.overflow;
         document.body.style.overflow = "hidden";
-        document.body.classList.add("settings-open");
         return () => {
             document.body.style.overflow = prev;
-            document.body.classList.remove("settings-open");
         };
     }, [open]);
 
@@ -134,9 +151,6 @@ export function SettingsSheet({
         setRotating(true);
         setTimeout(() => window.location.reload(), 300);
     }, []);
-
-    // ❌ REMOVED: handleShare — was the old hardcoded Invite Colleagues flow.
-    //    Replaced by the /share page (real referral code + rewards).
 
     const handleMuteToggle = useCallback(() => {
         const newMuteState = toggleSoundMute();
@@ -194,8 +208,7 @@ export function SettingsSheet({
                         sm:bg-white dark:sm:bg-[#161b22]
                     "
                 >
-                    {/* Mobile header */}
-                    {/* Header — visible on all breakpoints */}
+                    {/* Header */}
                     <div className="mx-auto w-full max-w-2xl flex items-center justify-between mb-3">
                         <h3 className="text-base font-bold text-gray-800 dark:text-gray-200">Settings</h3>
                         <Button
@@ -210,6 +223,30 @@ export function SettingsSheet({
                     </div>
 
                     <div className="mx-auto w-full max-w-2xl">
+
+                        {/* ═══ Offline notice (non-blocking) ═══ */}
+                        {!online && (
+                            <div className="mb-3 flex items-start gap-2 px-3 py-2.5 rounded-xl
+                                            bg-amber-50 dark:bg-amber-950/30
+                                            text-amber-800 dark:text-amber-200">
+                                <WifiOff className="w-4 h-4 mt-0.5 shrink-0" />
+                                <div className="min-w-0">
+                                    <p className="text-[12px] font-bold leading-tight">You're offline</p>
+                                    <p className="text-[10px] opacity-80 leading-snug">
+                                        Local preferences still work. Online actions will resume when you reconnect.
+                                    </p>
+                                </div>
+                            </div>
+                        )}
+
+                        {/* ═══ Inline skeleton — only data rows, never the whole sheet ═══ */}
+                        {online && !profileLoaded && (
+                            <div className="space-y-2 mb-3">
+                                <div className="h-16 rounded-2xl bg-gray-100 dark:bg-[#21262d] animate-pulse" />
+                                <div className="h-16 rounded-2xl bg-gray-100 dark:bg-[#21262d] animate-pulse" />
+                            </div>
+                        )}
+
                         {/* ===== Premium / Get Verified ===== */}
                         {!isPremium && (
                             <button
@@ -257,7 +294,7 @@ export function SettingsSheet({
                             </div>
                         )}
 
-                        <StreakWidget streak={streak} isOnline={isOnline} />
+                        <StreakWidget streak={streak} isOnline={online} />
 
                         {/* ===== Sound Control ===== */}
                         <div className="mb-3">
@@ -301,10 +338,11 @@ export function SettingsSheet({
 
                         {/* ===== Group 1: Sharing + Theme + Telegram ===== */}
                         <div className="rounded-2xl overflow-hidden bg-white dark:bg-[#161b22] sm:bg-transparent dark:sm:bg-transparent">
-                            {/* ❌ REMOVED: "Invite Colleagues" button (was handleShare → hardcoded URL).
-                            The real referral flow lives in "Invite a Friend" below. */}
-
-                            <button onClick={() => setShowTelegram(true)} className={rowBase}>
+                            <button
+                                onClick={() => setShowTelegram(true)}
+                                disabled={!online}
+                                className={rowBase}
+                            >
                                 <div className={`${iconTile} bg-gradient-to-br from-[#2AABEE] to-[#229ED9] shadow-sm`}>
                                     <TelegramLogo className="w-4 h-4" />
                                 </div>
@@ -316,7 +354,11 @@ export function SettingsSheet({
                                 </div>
                             </button>
 
-                            <button onClick={() => setShowNotifPrefs(true)} className={rowBase}>
+                            <button
+                                onClick={() => setShowNotifPrefs(true)}
+                                disabled={!online}
+                                className={rowBase}
+                            >
                                 <div className={`${iconTile} bg-gradient-to-br from-[#2AABEE] to-[#229ED9] shadow-sm`}>
                                     <Bell className="w-4 h-4 text-white" />
                                 </div>
@@ -328,7 +370,11 @@ export function SettingsSheet({
                                 </div>
                             </button>
 
-                            <button onClick={() => goToPage("/share")} className={rowBase}>
+                            <button
+                                onClick={() => goToPage("/share")}
+                                disabled={!online}
+                                className={rowBase}
+                            >
                                 <div className={`${iconTile} bg-violet-50 dark:bg-violet-900/30 text-violet-600 dark:text-violet-400`}>
                                     <Share2 className="w-4 h-4" />
                                 </div>
@@ -364,16 +410,79 @@ export function SettingsSheet({
 
                         <div className="my-3 h-px bg-gray-200 dark:bg-[#21262d]" />
 
+                        {/* ===== Group 1.5: Account & Academic (mirrors /settings) ===== */}
+                        <div className="rounded-2xl overflow-hidden bg-white dark:bg-[#161b22] sm:bg-transparent dark:sm:bg-transparent">
+                            <button onClick={() => goToPage("/settings")} className={rowBase}>
+                                <div className={`${iconTile} bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400`}>
+                                    <IdCard className="w-4 h-4" />
+                                </div>
+                                <div className={labelStack}>
+                                    <span className={primaryLabel}>Edit Profile & Account</span>
+                                    <span className={`${secondaryLabel} text-blue-600/70 dark:text-blue-400/60`}>
+                                        Name, photo, contact, security
+                                    </span>
+                                </div>
+                                <ChevronRight className="w-4 h-4 text-gray-400 shrink-0" />
+                            </button>
+
+                            <button onClick={() => goToPage("/settings")} className={rowBase}>
+                                <div className={`${iconTile} bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400`}>
+                                    <GraduationCap className="w-4 h-4" />
+                                </div>
+                                <div className={labelStack}>
+                                    <span className={primaryLabel}>Academic Information</span>
+                                    <span className={`${secondaryLabel} text-emerald-600/70 dark:text-emerald-400/60`}>
+                                        Institution, course, block, county
+                                    </span>
+                                </div>
+                                <ChevronRight className="w-4 h-4 text-gray-400 shrink-0" />
+                            </button>
+
+                            {!isStudent && (
+                                <button onClick={() => goToPage("/settings")} className={rowBase}>
+                                    <div className={`${iconTile} bg-violet-50 dark:bg-violet-900/30 text-violet-600 dark:text-violet-400`}>
+                                        <ShieldCheck className="w-4 h-4" />
+                                    </div>
+                                    <div className={labelStack}>
+                                        <span className={primaryLabel}>Professional & License</span>
+                                        <span className={`${secondaryLabel} text-violet-600/70 dark:text-violet-400/60`}>
+                                            NCK number, specialization, license status
+                                        </span>
+                                    </div>
+                                    <ChevronRight className="w-4 h-4 text-gray-400 shrink-0" />
+                                </button>
+                            )}
+
+                            <button onClick={() => goToPage("/nursing")} className={rowBase}>
+                                <div className={`${iconTile} bg-sky-50 dark:bg-sky-900/30 text-sky-600 dark:text-sky-400`}>
+                                    <BookOpen className="w-4 h-4" />
+                                </div>
+                                <div className={labelStack}>
+                                    <span className={primaryLabel}>Study Library</span>
+                                    <span className={`${secondaryLabel} text-sky-600/70 dark:text-sky-400/60`}>
+                                        Nursing years, semesters & units
+                                    </span>
+                                </div>
+                                <ChevronRight className="w-4 h-4 text-gray-400 shrink-0" />
+                            </button>
+                        </div>
+
+                        <div className="my-3 h-px bg-gray-200 dark:bg-[#21262d]" />
+
                         {/* ===== Group 2: System actions ===== */}
                         <div className="rounded-2xl overflow-hidden bg-white dark:bg-[#161b22] sm:bg-transparent dark:sm:bg-transparent">
-                            <button onClick={handleReload} className={rowBase}>
+                            <button
+                                onClick={handleReload}
+                                disabled={!online}
+                                className={rowBase}
+                            >
                                 <div className={`${iconTile} bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 ${rotating ? "animate-spin" : ""}`}>
                                     <RefreshCcw className="w-4 h-4" />
                                 </div>
                                 <div className={labelStack}>
                                     <span className={primaryLabel}>System Update</span>
                                     <span className={`${secondaryLabel} text-emerald-600/70 dark:text-emerald-400/60`}>
-                                        Refresh platform content
+                                        {online ? "Refresh platform content" : "Requires connection"}
                                     </span>
                                 </div>
                             </button>

@@ -561,7 +561,7 @@ export function Login() {
 
                   {/* 🆕 Primary-account warning — appears right before the input */}
                   <p className="text-[11px] leading-snug text-slate-600 dark:text-slate-400 ml-1 pb-1">
-                    Use the <b className="text-slate-900 dark:text-white">primary email you registered with</b>
+                    Use the <b className="text-slate-900 dark:text-white">primary email you registered with </b>
                     every profile (student / tutor / staff) is under this one account.
                   </p>
 

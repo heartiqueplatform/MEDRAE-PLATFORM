@@ -21,6 +21,7 @@ import {
     Ban,
     CheckCircle2,
     ChevronLeft,
+    WifiOff,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useSession } from "@supabase/auth-helpers-react";
@@ -43,6 +44,10 @@ import {
     RuleRow,
 } from "@/components/referral/referral-ui";
 import { generateReferralPDF } from "@/components/referral/referral-pdf";
+
+// ── Offline UX (same as LastMinuteHome) ──
+import { useConnectivity } from "@/context/ConnectivityContext";
+import OfflineLottie from "@/components/OfflineLottie";
 
 // ─────────────────────────────────────────────────────────────
 // Compact icon buttons (red + WhatsApp green, SVG-based)
@@ -268,11 +273,64 @@ function ReferralSkeleton({ onBack }: { onBack: () => void }) {
 }
 
 // ─────────────────────────────────────────────────────────────
+// Offline / slow / error state — same visual pattern as LastMinuteHome
+// ─────────────────────────────────────────────────────────────
+function LoadProblemState({
+    kind,
+    onRetry,
+}: {
+    kind: "offline" | "slow" | "error";
+    onRetry: () => void;
+}) {
+    const copy =
+        kind === "offline"
+            ? {
+                title: "You're offline",
+                body: "Your referral link needs a connection to load. Come back when you're online.",
+            }
+            : kind === "slow"
+                ? {
+                    title: "Connection is slow",
+                    body: "This is taking longer than usual. Check your internet and try again.",
+                }
+                : {
+                    title: "Couldn't load your link",
+                    body: "Something went wrong while loading your referral data. Please try again.",
+                };
+
+    return (
+        <div className="text-center py-12 px-4">
+            <div className="w-40 h-40 sm:w-52 sm:h-52 mx-auto">
+                <OfflineLottie />
+            </div>
+            <p className="mt-4 font-semibold text-gray-700 dark:text-gray-300">
+                {copy.title}
+            </p>
+            <p className="mt-1 text-sm text-gray-500 dark:text-gray-400 max-w-xs mx-auto">
+                {copy.body}
+            </p>
+            <button
+                onClick={onRetry}
+                className="mt-5 inline-flex items-center gap-2 h-11 px-5 rounded-xl
+                           bg-slate-900 dark:bg-white text-white dark:text-slate-900
+                           text-sm font-bold active:scale-[0.97] transition-transform"
+                style={{ touchAction: "manipulation" }}
+            >
+                <WifiOff className="w-4 h-4" />
+                Try again
+            </button>
+        </div>
+    );
+}
+
+// ─────────────────────────────────────────────────────────────
 // Main component
 // ─────────────────────────────────────────────────────────────
 export default function LinkGenerator() {
     const session = useSession();
     const navigate = useNavigate();
+    const { isOnline } = useConnectivity();
+
     const [shortCode, setShortCode] = useState<string | null>(null);
     const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
     const [displayName, setDisplayName] = useState<string>("");
@@ -282,11 +340,13 @@ export default function LinkGenerator() {
         daysEarned: 0,
     });
     const [loading, setLoading] = useState(true);
+    const [loadProblem, setLoadProblem] = useState<"offline" | "slow" | "error" | null>(null);
     const [isCopied, setIsCopied] = useState(false);
     const [isDownloading, setIsDownloading] = useState(false);
     const [scrolled, setScrolled] = useState(false);
     const qrRef = useRef<HTMLDivElement>(null);
     const contentRef = useRef<HTMLDivElement>(null);
+    const cancelRef = useRef<{ cancelled: boolean }>({ cancelled: false });
 
     /* ── Header glass on scroll ── */
     useEffect(() => {
@@ -298,16 +358,52 @@ export default function LinkGenerator() {
         return () => el.removeEventListener("scroll", onScroll);
     }, []);
 
-    /* ── Load code + stats + profile ── */
+    /* ── React to connectivity changes: if we go offline mid-load, bail immediately ── */
     useEffect(() => {
+        if (!isOnline) {
+            // Kill the skeleton, show the offline block right away.
+            setLoading(false);
+            setLoadProblem((prev) => prev ?? "offline");
+        } else {
+            // Coming back online — if we were stuck on an offline/slow problem, auto-retry.
+            setLoadProblem((prev) => {
+                if (prev === "offline" || prev === "slow") {
+                    // Reset loading so the retry effect runs
+                    setLoading(true);
+                }
+                return null;
+            });
+        }
+    }, [isOnline]);
+
+    /* ── Load code + stats + profile (with timeout + cancellation) ── */
+    const reload = useCallback(async () => {
         if (!session?.user?.id) return;
-        let cancelled = false;
-        (async () => {
+        if (!isOnline) {
+            setLoading(false);
+            setLoadProblem("offline");
+            return;
+        }
+
+        const token = { cancelled: false };
+        cancelRef.current = token;
+
+        setLoading(true);
+        setLoadProblem(null);
+
+        const slowTimer = setTimeout(() => {
+            if (token.cancelled) return;
+            // Still loading after 8s? Stop the skeleton, tell the user.
+            setLoading(false);
+            setLoadProblem("slow");
+        }, 8000);
+
+        try {
             const [code, s] = await Promise.all([
                 getMyReferralCode(session.user.id),
                 getMyReferralStats(session.user.id),
             ]);
-            if (cancelled) return;
+            if (token.cancelled) return;
             setShortCode(code);
             setStats(s);
 
@@ -317,7 +413,7 @@ export default function LinkGenerator() {
                     .select("avatar_url, name, username")
                     .eq("user_id", session.user.id)
                     .single();
-                if (!cancelled) {
+                if (!token.cancelled) {
                     setAvatarUrl(profileRow?.avatar_url ?? null);
                     setDisplayName(profileRow?.name || profileRow?.username || "");
                 }
@@ -325,12 +421,22 @@ export default function LinkGenerator() {
                 // Non-fatal
             }
 
+            if (token.cancelled) return;
+            setLoadProblem(null);
             setLoading(false);
-        })();
-        return () => {
-            cancelled = true;
-        };
-    }, [session?.user?.id]);
+        } catch {
+            if (token.cancelled) return;
+            setLoadProblem("error");
+            setLoading(false);
+        } finally {
+            clearTimeout(slowTimer);
+        }
+    }, [session?.user?.id, isOnline]);
+
+    /* ── Kick off load / re-load when online status flips back ── */
+    useEffect(() => {
+        reload();
+    }, [reload]);
 
     const fullRedirectUrl = shortCode ? buildReferralLink(shortCode) : "";
     const productionUrl =
@@ -398,7 +504,48 @@ export default function LinkGenerator() {
         }
     }, [shortCode, productionUrl]);
 
+    /* ── Render: header + switch between skeleton / problem / content ── */
     if (loading) return <ReferralSkeleton onBack={handleBack} />;
+
+    if (loadProblem) {
+        return (
+            <div className="h-[100dvh] w-full flex flex-col bg-slate-50 dark:bg-[#0d1117] overflow-hidden">
+                <header className="flex-shrink-0 w-full flex items-center gap-2 px-2 h-14 safe-top bg-white dark:bg-[#0d1117]">
+                    <button
+                        onClick={handleBack}
+                        aria-label="Go back"
+                        className="flex items-center justify-center h-10 w-10 rounded-full
+                                   text-slate-700 dark:text-slate-200
+                                   active:bg-slate-100 dark:active:bg-white/5
+                                   transition-colors"
+                        style={{ touchAction: "manipulation" }}
+                    >
+                        <ChevronLeft className="w-5 h-5" strokeWidth={2.5} />
+                    </button>
+                    <div className="flex-1 min-w-0">
+                        <h1 className="text-base font-bold leading-tight truncate text-slate-900 dark:text-white">
+                            Invite a Friend
+                        </h1>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-tight truncate">
+                            Share your link. Earn premium days.
+                        </p>
+                    </div>
+                </header>
+                <div className="flex-1 min-h-0 w-full flex items-center justify-center">
+                    <LoadProblemState
+                        kind={loadProblem}
+                        onRetry={() => {
+                            if (navigator.vibrate) navigator.vibrate(15);
+                            reload();
+                        }}
+                    />
+                </div>
+                <style>{`
+                    .safe-top { padding-top: max(env(safe-area-inset-top), 0px); }
+                `}</style>
+            </div>
+        );
+    }
 
     if (!shortCode) {
         return (

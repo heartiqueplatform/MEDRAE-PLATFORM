@@ -176,9 +176,12 @@ export default function NursingSemester() {
             {/* ── SCROLLABLE BODY ── */}
             <main
                 className="flex-1 min-h-0 overflow-y-auto overscroll-contain no-scrollbar"
-                style={{ WebkitOverflowScrolling: "touch" }}
+                style={{
+                    WebkitOverflowScrolling: "touch",
+                    paddingBottom: "calc(5rem + env(safe-area-inset-bottom))",
+                }}
             >
-                <div className="w-full max-w-[880px] mx-auto pb-16">
+                <div className="w-full max-w-[880px] mx-auto pb-36">
                     {/* Hero — unique to semesters */}
                     <section className="px-4 pt-5 pb-4">
                         <div className="flex items-center gap-3 mb-3">

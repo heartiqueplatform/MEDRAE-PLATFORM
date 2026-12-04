@@ -1069,11 +1069,9 @@ export function Resources() {
           </button>
           <div className="min-w-0 flex-1">
             <h1 className="text-base sm:text-lg font-bold tracking-tight text-gray-900 dark:text-white truncate">
-              Notes & <span className="text-blue-600">Resources</span>
+              Nursing Notes & <span className="text-blue-600">Resources</span>
             </h1>
-            <p className="text-[10px] sm:text-[11px] text-gray-500 dark:text-gray-400 truncate">
-              KMTC & Private Institution Archive
-            </p>
+
           </div>
         </header>
 

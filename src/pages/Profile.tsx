@@ -710,7 +710,7 @@ export function Profile() {
 
     // ── Just joined ──
     if (totalDays === 0 && hours === 0 && minutes === 0) {
-      return "Welcome aboard! Your journey starts right now — make every day count.";
+      return "Welcome aboard! Your journey starts right now make every day count.";
     }
 
     if (totalDays === 0 && hours > 0) {

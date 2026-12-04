@@ -3,12 +3,13 @@ import { useNavigate } from "react-router-dom";
 import { useState } from "react";
 import {
     ArrowRight, Mail, Phone, MessageSquare, ExternalLink, Shield, CheckCircle,
-    Facebook, Linkedin, Instagram, Twitter, ChevronDown,
+    Facebook, Linkedin, Instagram, Twitter, ChevronDown, Briefcase,
 } from "lucide-react";
 
 type FooterLink = { label: string; to?: string; soon?: boolean };
 
 const PLATFORM: FooterLink[] = [
+    { label: "Workbench", to: "/for/workbench" },          // ← new — top of platform
     { label: "Student Dashboard", to: "/dashboard/student" },
     { label: "Feed", to: "/feed" },
     { label: "Medrae Quizzes", to: "/Medrae-quizzes" },
@@ -63,7 +64,6 @@ const COINS: FooterLink[] = [
     { label: "Redeem Coins", to: "/cpd/redeem" },
     { label: "My Wallet", to: "/wallet" },
     { label: "Learn about Coins", to: "/wallet/learn" },
-    { label: "Redeem History", to: "/cpd/redeem", soon: false },
 ];
 
 const GROUPPAY: FooterLink[] = [
@@ -112,7 +112,7 @@ function FooterColumn({ title, links, open, onToggle }: {
 }) {
     const navigate = useNavigate();
     return (
-        <div className="border-b border-white/[0.06] md:border-0 py-3 md:py-0">
+        <div className="py-3 md:py-0">
             <button
                 onClick={onToggle}
                 className="w-full flex items-center justify-between gap-2 md:cursor-default md:pointer-events-none"
@@ -164,22 +164,25 @@ export default function SiteFooter() {
     return (
         <footer
             id="contact"
-            className="pt-8 md:pt-12 px-0 md:px-4"
+            className="pt-8 md:pt-12 px-4 md:px-6"
             style={{
                 backgroundColor: "#0d1117",
                 color: "#e6edf3",
                 paddingBottom: "calc(7rem + env(safe-area-inset-bottom, 0px))",
             }}
         >
-            <div className="max-w-7xl mx-auto px-4 md:px-0">
+            <div className="max-w-7xl mx-auto">
 
-                {/* ── BRAND + TAGLINE ── */}
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 mb-10 md:mb-14">
-                    <div className="lg:col-span-5">
-                        <div className="flex items-center gap-2 mb-3">
+                {/* ── BRAND + CTA (side-by-side, both as inner cards) ── */}
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 md:gap-5 mb-8 md:mb-12">
+
+                    {/* Brand card */}
+                    <div className="lg:col-span-7 rounded-2xl p-4 md:p-5"
+                        style={{ backgroundColor: "#161b22" }}>
+                        <div className="flex items-center gap-2.5 mb-3">
                             <img src="/pwa-192x192.jpeg" className="h-9 w-9 md:h-10 md:w-10 rounded-xl" alt="Medrae" />
                             <div>
-                                <p className="text-xl md:text-2xl font-bold leading-tight" style={{ color: "#e6edf3" }}>
+                                <p className="text-lg md:text-xl font-bold leading-tight" style={{ color: "#e6edf3" }}>
                                     Medrae <span style={{ color: "#8b949e" }}>Nursing</span>
                                 </p>
                                 <p className="text-[10px] font-bold uppercase tracking-[0.2em]" style={{ color: "#6e7681" }}>
@@ -188,8 +191,7 @@ export default function SiteFooter() {
                             </div>
                         </div>
 
-                        {/* Short tagline — brand stamp */}
-                        <p className="text-[12px] md:text-[13px] italic font-semibold mb-3" style={{ color: "#e6edf3" }}>
+                        <p className="text-[12px] md:text-[13px] italic font-semibold mb-2" style={{ color: "#e6edf3" }}>
                             Care begins with love.
                         </p>
 
@@ -197,16 +199,17 @@ export default function SiteFooter() {
                             style={{ color: "#8b949e" }}>
                             One platform for every stage of your nursing career — from DCHN, BSN and KRN
                             studies through NCK licensure, CPD, and beyond. Revision, exams, community,
-                            and CPD portfolios — all in one place.
+                            CPD portfolios, and Workbench — all in one place.
                         </p>
-                        <div className="flex flex-wrap gap-2 text-[10px] font-bold uppercase tracking-wider">
+
+                        <div className="flex flex-wrap gap-1.5 text-[10px] font-bold uppercase tracking-wider">
                             {[
                                 { label: "DCHN", color: "#1f6feb" },
                                 { label: "BSN", color: "#8957e5" },
                                 { label: "KRN", color: "#3fb950" },
                                 { label: "NCK", color: "#d29922" },
                                 { label: "CPD", color: "#f85149" },
-                                { label: "COINS", color: "#d29922" },
+                                { label: "WORKBENCH", color: "#58a6ff" },
                             ].map((badge) => (
                                 <span key={badge.label}
                                     className="px-2 py-1 rounded-full"
@@ -215,6 +218,7 @@ export default function SiteFooter() {
                                 </span>
                             ))}
                         </div>
+
                         <div className="flex gap-3 mt-4">
                             <Facebook className="w-4 h-4 md:w-5 md:h-5 cursor-pointer hover:scale-110 transition-transform" style={{ color: "#6e7681" }} />
                             <Twitter className="w-4 h-4 md:w-5 md:h-5 cursor-pointer hover:scale-110 transition-transform" style={{ color: "#6e7681" }} />
@@ -223,21 +227,37 @@ export default function SiteFooter() {
                         </div>
                     </div>
 
-                    {/* Quick CTA card */}
-                    <div className="lg:col-span-7">
-                        <div className="rounded-2xl p-4 md:p-5 flex flex-col sm:flex-row sm:items-center gap-3"
-                            style={{ backgroundColor: "#161b22" }}>
-                            <div className="flex-1 min-w-0">
-                                <p className="text-[13px] md:text-[14px] font-bold" style={{ color: "#e6edf3" }}>
-                                    Ready to start preparing?
-                                </p>
-                                <p className="text-[11px] md:text-[12px] mt-0.5" style={{ color: "#8b949e" }}>
-                                    Create your free account and access 10k+ questions, AI tutoring, CPD portfolio, and more.
-                                </p>
-                            </div>
+                    {/* CTA card — now a real inner card with room around it */}
+                    <div className="lg:col-span-5 rounded-2xl p-4 md:p-5 flex flex-col justify-between"
+                        style={{ backgroundColor: "#161b22" }}>
+                        <div>
+                            <p className="text-[10px] font-bold uppercase tracking-[0.2em] mb-1.5"
+                                style={{ color: "#6e7681" }}>
+                                Workbench · free
+                            </p>
+                            <p className="text-[14px] md:text-[15px] font-bold leading-snug"
+                                style={{ color: "#e6edf3" }}>
+                                Your own workspace for shifts, logbook, and portfolio.
+                            </p>
+                            <p className="text-[11px] md:text-[12px] mt-1.5 leading-relaxed"
+                                style={{ color: "#8b949e" }}>
+                                Free forever. Works offline. Private by design.
+                            </p>
+                        </div>
+
+                        <div className="mt-4 flex flex-col sm:flex-row gap-2">
+                            <button
+                                onClick={() => navigate("/for/workbench")}
+                                className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl font-bold text-[12px] active:scale-[0.97] transition-transform"
+                                style={{ backgroundColor: "#1f6feb", color: "#ffffff" }}
+                                onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = "#388bfd"; }}
+                                onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = "#1f6feb"; }}
+                            >
+                                Explore Workbench <Briefcase className="w-3.5 h-3.5" />
+                            </button>
                             <button
                                 onClick={() => navigate("/register")}
-                                className="shrink-0 inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl font-bold text-[12px] active:scale-[0.97] transition-transform"
+                                className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl font-bold text-[12px] active:scale-[0.97] transition-transform"
                                 style={{ backgroundColor: "#238636", color: "#ffffff" }}
                                 onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = "#2ea043"; }}
                                 onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = "#238636"; }}
@@ -248,7 +268,7 @@ export default function SiteFooter() {
                     </div>
                 </div>
 
-                {/* ── MAIN SITEMAP (8 columns, tighter) ── */}
+                {/* ── MAIN SITEMAP ── */}
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-x-6 gap-y-2 mb-10 md:mb-14">
                     <FooterColumn title="Platform" links={PLATFORM} open={!!openGroups.platform} onToggle={() => toggle("platform")} />
                     <FooterColumn title="Learning" links={LEARNING} open={!!openGroups.learning} onToggle={() => toggle("learning")} />
@@ -260,7 +280,7 @@ export default function SiteFooter() {
                     <FooterColumn title="Legal" links={LEGAL} open={!!openGroups.legal} onToggle={() => toggle("legal")} />
                 </div>
 
-                {/* ── REGULATORY / EXTERNAL PARTNERS ── */}
+                {/* ── REGULATORY / EXTERNAL PARTNERS (unchanged — already inner cards) ── */}
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3 md:gap-4 mb-10 md:mb-14">
                     {[
                         {
@@ -298,45 +318,46 @@ export default function SiteFooter() {
                     ))}
                 </div>
 
-                {/* ── CONTACT + LEGAL + COPYRIGHT ── */}
-                <div className="pt-6 md:pt-8" style={{ borderTop: "1px solid #21262d" }}>
+                {/* ── BOTTOM: 3 tidy inner cards — contact, legal, trust ── */}
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 md:gap-4 mb-6">
 
-                    {/* Contact row */}
-                    <div className="flex flex-col md:flex-row md:items-center gap-4 mb-5">
-                        <div className="flex items-center gap-2 text-[11px] md:text-[12px] flex-wrap" style={{ color: "#8b949e" }}>
-                            <Mail className="w-3.5 h-3.5" />
+                    {/* Contact card */}
+                    <div className="rounded-2xl p-4" style={{ backgroundColor: "#161b22" }}>
+                        <p className="text-[10px] font-bold uppercase tracking-[0.2em] mb-2.5"
+                            style={{ color: "#6e7681" }}>
+                            Contact
+                        </p>
+                        <div className="space-y-2 text-[11px] md:text-[12px]">
                             <a href="mailto:medraenursing@gmail.com"
-                                className="font-medium hover:underline"
+                                className="flex items-center gap-2 hover:underline"
                                 style={{ color: "#e6edf3" }}>
-                                medraenursing@gmail.com
+                                <Mail className="w-3.5 h-3.5 shrink-0" style={{ color: "#8b949e" }} />
+                                <span className="truncate">medraenursing@gmail.com</span>
                             </a>
-                            <span style={{ color: "#30363d" }}>·</span>
-                            <Phone className="w-3.5 h-3.5" />
-                            <a href="tel:0717517371" className="font-medium hover:underline" style={{ color: "#e6edf3" }}>
-                                0717 517 371
+                            <a href="tel:0717517371" className="flex items-center gap-2 hover:underline"
+                                style={{ color: "#e6edf3" }}>
+                                <Phone className="w-3.5 h-3.5 shrink-0" style={{ color: "#8b949e" }} />
+                                <span>0717 517 371</span>
                             </a>
-                            <span style={{ color: "#30363d" }}>·</span>
                             <a href="https://wa.me/254704473503" target="_blank" rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1.5 font-bold hover:underline"
+                                className="flex items-center gap-2 hover:underline font-bold"
                                 style={{ color: "#3fb950" }}>
-                                <MessageSquare className="w-3.5 h-3.5" />
-                                WhatsApp 0704 473 503
+                                <MessageSquare className="w-3.5 h-3.5 shrink-0" />
+                                <span>WhatsApp · 0704 473 503</span>
                             </a>
-                        </div>
-                        <div className="md:ml-auto flex items-center gap-2 text-[10px] md:text-[11px] font-bold uppercase tracking-wider"
-                            style={{ color: "#8b949e" }}>
-                            <Shield className="w-3.5 h-3.5" />
-                            <span>Data protected · Kenya DPA 2019 compliant</span>
                         </div>
                     </div>
 
-                    {/* Legal agreement notice */}
-                    <div className="rounded-xl p-3 mb-5 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4"
-                        style={{ backgroundColor: "#161b22" }}>
-                        <div className="flex items-start sm:items-center gap-2 flex-1">
-                            <CheckCircle className="w-3.5 h-3.5 shrink-0 mt-0.5 sm:mt-0" style={{ color: "#3fb950" }} />
-                            <p className="text-[10px] md:text-[11px]" style={{ color: "#8b949e" }}>
-                                By using Medrae you agree to our{" "}
+                    {/* Legal agreement card */}
+                    <div className="rounded-2xl p-4" style={{ backgroundColor: "#161b22" }}>
+                        <p className="text-[10px] font-bold uppercase tracking-[0.2em] mb-2.5"
+                            style={{ color: "#6e7681" }}>
+                            By using Medrae
+                        </p>
+                        <div className="flex items-start gap-2">
+                            <CheckCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" style={{ color: "#3fb950" }} />
+                            <p className="text-[11px] md:text-[12px] leading-relaxed" style={{ color: "#8b949e" }}>
+                                You agree to our{" "}
                                 <button onClick={() => navigate("/terms")} className="font-bold hover:underline" style={{ color: "#e6edf3" }}>Terms</button>
                                 {", "}
                                 <button onClick={() => navigate("/privacy")} className="font-bold hover:underline" style={{ color: "#e6edf3" }}>Privacy Policy</button>
@@ -344,26 +365,43 @@ export default function SiteFooter() {
                                 <button onClick={() => navigate("/cookies")} className="font-bold hover:underline" style={{ color: "#e6edf3" }}>Cookie Policy</button>.
                             </p>
                         </div>
-                        <p className="text-[9px] md:text-[10px] uppercase tracking-wider font-bold shrink-0"
-                            style={{ color: "#6e7681" }}>
-                            Continued use = acceptance
-                        </p>
                     </div>
 
-                    {/* Copyright + slogans */}
-                    <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 text-[10px] md:text-[11px]"
-                        style={{ color: "#8b949e" }}>
-                        <div>
-                            <p>© {currentYear} Medrae Kenya · All rights reserved · Made for nurses, by nurses.</p>
-                            <p className="italic font-semibold mt-1" style={{ color: "#e6edf3" }}>
-                                We learn with love. We care with heart.
-                            </p>
-                        </div>
-                        <p className="font-bold uppercase tracking-[0.2em] text-center md:text-right"
+                    {/* Trust card */}
+                    <div className="rounded-2xl p-4" style={{ backgroundColor: "#161b22" }}>
+                        <p className="text-[10px] font-bold uppercase tracking-[0.2em] mb-2.5"
                             style={{ color: "#6e7681" }}>
-                            Learn · Practice · Advance
+                            Trust
+                        </p>
+                        <div className="flex items-start gap-2">
+                            <Shield className="w-3.5 h-3.5 shrink-0 mt-0.5" style={{ color: "#3fb950" }} />
+                            <div>
+                                <p className="text-[11px] md:text-[12px] font-bold leading-snug"
+                                    style={{ color: "#e6edf3" }}>
+                                    Data protected
+                                </p>
+                                <p className="text-[10.5px] leading-relaxed mt-0.5"
+                                    style={{ color: "#8b949e" }}>
+                                    Kenya DPA 2019 compliant. Your documents stay on your device.
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                {/* ── COPYRIGHT LINE (quiet, no border strip) ── */}
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 text-[10px] md:text-[11px] pt-2"
+                    style={{ color: "#8b949e" }}>
+                    <div>
+                        <p>© {currentYear} Medrae Kenya · All rights reserved · Made for nurses, by nurses.</p>
+                        <p className="italic font-semibold mt-1" style={{ color: "#e6edf3" }}>
+                            We learn with love. We care with heart.
                         </p>
                     </div>
+                    <p className="font-bold uppercase tracking-[0.2em] text-center md:text-right"
+                        style={{ color: "#6e7681" }}>
+                        Learn · Practice · Advance
+                    </p>
                 </div>
             </div>
         </footer>

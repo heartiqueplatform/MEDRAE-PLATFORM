@@ -10,7 +10,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Separator } from "@/components/ui/separator";
 import {
-  GraduationCap, Save, Trash2, AlertCircle, Search, X, ChevronLeft,
+  GraduationCap, Save, Trash2, AlertCircle, Search, X, ChevronLeft, WifiOff,
 } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
 import {
@@ -28,6 +28,32 @@ import { institutions, counties } from "@/components/forms/institutions.data";
 import { useNavigate } from "react-router-dom";
 import { useHomeRoute } from "@/hooks/useHomeRoute";
 import { playSound } from "@/lib/soundManager";
+import { useConnectivity } from "@/context/ConnectivityContext";
+
+// ─── Timeout helper ───
+const withTimeout = <T,>(promise: Promise<T>, ms = 10000): Promise<T> => {
+  let settled = false;
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      reject(new Error("Network timeout"));
+    }, ms);
+    promise
+      .then((res) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(res);
+      })
+      .catch((err) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(err);
+      });
+  });
+};
 
 // ─── Searchable Institution Picker ───
 function SearchableInstitutionPicker({
@@ -283,11 +309,36 @@ const SelectField = ({
   );
 };
 
+// ─── Cache key ───
+const PROFILE_CACHE_KEY = "settings_profile_cache_v1";
+
+const readCachedProfile = (): any | null => {
+  try {
+    const raw = localStorage.getItem(PROFILE_CACHE_KEY);
+    if (raw) return JSON.parse(raw).data;
+  } catch { /* ignore */ }
+  try {
+    const legacy = localStorage.getItem("userProfile");
+    if (legacy) return JSON.parse(legacy);
+  } catch { /* ignore */ }
+  return null;
+};
+
+const writeCachedProfile = (data: any) => {
+  try {
+    localStorage.setItem(
+      PROFILE_CACHE_KEY,
+      JSON.stringify({ data, timestamp: Date.now() })
+    );
+  } catch { /* ignore */ }
+};
+
 export function Settings() {
   const { refreshRole } = useUserRole();
   const navigate = useNavigate();
   const home = useHomeRoute();
   const contentRef = useRef<HTMLDivElement | null>(null);
+  const { isOnline } = useConnectivity();
 
   const handleBack = () => {
     playSound("tap");
@@ -295,12 +346,17 @@ export function Settings() {
     navigate(home, { replace: true });
   };
 
-  const [profile, setProfile] = useState<any>(null);
+  // ✅ Seed from cache so offline paints instantly
+  const [profile, setProfile] = useState<any>(() => readCachedProfile());
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
-  const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
+  const [avatarPreview, setAvatarPreview] = useState<string | null>(() => {
+    const cached = readCachedProfile();
+    return cached?.avatar_url || null;
+  });
   const [userId, setUserId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [fetching, setFetching] = useState(true);
+  // ✅ If we already have a cached profile, do NOT show skeleton
+  const [fetching, setFetching] = useState(() => readCachedProfile() === null);
   const [touchedFields, setTouchedFields] = useState<Record<string, boolean>>({});
   const [roleChanged, setRoleChanged] = useState(false);
   const isStudent = (profile?.role || "").toLowerCase().includes("student");
@@ -331,27 +387,107 @@ export function Settings() {
   const shouldShowError = (key: string) => touchedFields[key] && isFieldMissing(key);
   const handleBlur = (key: string) => setTouchedFields(prev => ({ ...prev, [key]: true }));
 
+  // ✅ Fetch profile — cache-first, offline-guarded, timeout-guarded
   useEffect(() => {
-    const fetchProfile = async () => {
-      setFetching(true);
-      const { data: { user }, error: userError } = await supabase.auth.getUser();
-      if (userError || !user) { setFetching(false); return toast({ title: "Error", description: "User not found" }); }
-      setUserId(user.id);
-      const { data, error } = await supabase.from("profiles").select("*").eq("user_id", user.id).single();
-      if (error) { toast({ title: "Error", description: "Could not load profile from database" }); }
-      else {
-        setProfile(data); setAvatarPreview(data.avatar_url || null);
-        localStorage.setItem("userProfile", JSON.stringify(data));
-        if (data.role) {
-          localStorage.setItem(`userRole_${user.id}`, data.role);
-          localStorage.setItem("last_known_role", data.role);
-        }
-        window.dispatchEvent(new CustomEvent('profileUpdated', { detail: data }));
+    let cancelled = false;
+
+    const applyCached = () => {
+      const cached = readCachedProfile();
+      if (cached && !cancelled) {
+        setProfile(cached);
+        setAvatarPreview(cached.avatar_url || null);
+        setFetching(false);
       }
-      setFetching(false);
     };
+
+    // Always paint cache first (covers offline + instant paint online)
+    applyCached();
+
+    if (!isOnline) {
+      // 🚫 Offline: never touch network, never leave skeleton on
+      setFetching(false);
+      return;
+    }
+
+    const fetchProfile = async () => {
+      // Only show skeleton if we have NO cache
+      if (!readCachedProfile()) setFetching(true);
+
+      try {
+        const authRes = await withTimeout(supabase.auth.getUser(), 8000);
+        const user = authRes?.data?.user;
+        const userError = authRes?.error;
+
+        if (cancelled) return;
+        if (userError || !user) {
+          setFetching(false);
+          return;
+        }
+        setUserId(user.id);
+
+        // Try cached user-scoped row first
+        const cached = readCachedProfile();
+        if (cached) {
+          setProfile(cached);
+          setAvatarPreview(cached.avatar_url || null);
+        }
+
+        const { data, error } = await withTimeout(
+          supabase.from("profiles").select("*").eq("user_id", user.id).single(),
+          10000
+        );
+
+        if (cancelled) return;
+
+        if (error) {
+          // Keep whatever cache we have; don't blank the page
+          if (!cached) {
+            toast({ title: "Error", description: "Could not load profile. Please try again." });
+          }
+        } else if (data) {
+          setProfile(data);
+          setAvatarPreview(data.avatar_url || null);
+          writeCachedProfile(data);
+          try {
+            localStorage.setItem("userProfile", JSON.stringify(data));
+            if (data.role) {
+              localStorage.setItem(`userRole_${user.id}`, data.role);
+              localStorage.setItem("last_known_role", data.role);
+            }
+          } catch { /* quota */ }
+          window.dispatchEvent(new CustomEvent("profileUpdated", { detail: data }));
+        }
+      } catch {
+        // Timeout or network failure — keep cache, stop skeleton
+      } finally {
+        if (!cancelled) setFetching(false);
+      }
+    };
+
     fetchProfile();
-  }, []);
+
+    return () => { cancelled = true; };
+  }, [isOnline]);
+
+  // ✅ Re-fetch when connection returns
+  useEffect(() => {
+    if (!isOnline || !userId) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const { data, error } = await withTimeout(
+          supabase.from("profiles").select("*").eq("user_id", userId).single(),
+          10000
+        );
+        if (cancelled || error || !data) return;
+        setProfile(data);
+        setAvatarPreview(data.avatar_url || null);
+        writeCachedProfile(data);
+        window.dispatchEvent(new CustomEvent("profileUpdated", { detail: data }));
+      } catch { /* silent */ }
+    })();
+    return () => { cancelled = true; };
+  }, [isOnline, userId]);
 
   const handleChange = (key: string, value: any) => {
     setProfile((prev: any) => ({ ...prev, [key]: value }));
@@ -383,12 +519,17 @@ export function Settings() {
 
   const handleRemoveAvatar = async () => {
     if (!userId) return;
+    if (!isOnline) {
+      toast({ title: "You're offline", description: "Reconnect to remove your avatar.", variant: "destructive" });
+      return;
+    }
     try {
       const { error: dbError } = await supabase.from("profiles").update({ avatar_url: null }).eq("user_id", userId);
       if (dbError) { toast({ title: "Error", description: "Failed to remove avatar reference" }); return; }
       const updatedProfile = { ...profile, avatar_url: null };
       setProfile(updatedProfile); setAvatarPreview(null); setAvatarFile(null);
-      localStorage.setItem("userProfile", JSON.stringify(updatedProfile));
+      writeCachedProfile(updatedProfile);
+      try { localStorage.setItem("userProfile", JSON.stringify(updatedProfile)); } catch { /* ignore */ }
       window.dispatchEvent(new CustomEvent('profileUpdated', { detail: updatedProfile }));
       toast({ title: "Avatar Removed", description: "Your profile picture has been cleared." });
     } catch (err) { toast({ title: "Error", description: "Unexpected error while removing avatar" }); }
@@ -396,6 +537,10 @@ export function Settings() {
 
   const handleSaveProfile = async () => {
     if (!userId) return;
+    if (!isOnline) {
+      toast({ title: "You're offline", description: "Changes will save when you reconnect.", variant: "destructive" });
+      return;
+    }
     const allTouched: Record<string, boolean> = {};
     activeRequiredFields.forEach(field => { allTouched[field.key] = true; });
     setTouchedFields(allTouched);
@@ -408,11 +553,7 @@ export function Settings() {
     if (profile.institution && profile.institution !== "other") {
       const known = institutions.some((i) => i.value === profile.institution);
       if (!known) {
-        toast({
-          title: "Invalid Institution",
-          description: "Please select your institution from the dropdown list.",
-          variant: "destructive",
-        });
+        toast({ title: "Invalid Institution", description: "Please select your institution from the dropdown list.", variant: "destructive" });
         return;
       }
     }
@@ -420,11 +561,7 @@ export function Settings() {
     if (profile.county) {
       const knownCounty = counties.some((c) => c.value === profile.county);
       if (!knownCounty) {
-        toast({
-          title: "Invalid County",
-          description: "Please select your county from the dropdown list.",
-          variant: "destructive",
-        });
+        toast({ title: "Invalid County", description: "Please select your county from the dropdown list.", variant: "destructive" });
         return;
       }
     }
@@ -471,7 +608,8 @@ export function Settings() {
       }
 
       setProfile(updatedProfileData);
-      localStorage.setItem("userProfile", JSON.stringify(updatedProfileData));
+      writeCachedProfile(updatedProfileData);
+      try { localStorage.setItem("userProfile", JSON.stringify(updatedProfileData)); } catch { /* ignore */ }
 
       window.dispatchEvent(new CustomEvent('profileUpdated', { detail: updatedProfileData }));
 
@@ -491,7 +629,8 @@ export function Settings() {
     finally { setLoading(false); }
   };
 
-  if (fetching) return <SettingsSkeleton />;
+  // ✅ Only skeleton when fetching AND no cache exists yet
+  if (fetching && !profile) return <SettingsSkeleton />;
 
   if (!profile) {
     return (
@@ -499,7 +638,11 @@ export function Settings() {
         <Card className="text-center p-6 md:p-8 border-0 shadow-none bg-card rounded-2xl">
           <AlertCircle className="h-10 w-10 md:h-12 md:w-12 text-destructive mx-auto mb-3 md:mb-4" />
           <CardTitle className="text-lg md:text-xl">Failed to Load Profile</CardTitle>
-          <CardDescription className="text-xs md:text-sm">Could not load your profile data. Please try refreshing the page.</CardDescription>
+          <CardDescription className="text-xs md:text-sm">
+            {isOnline
+              ? "Could not load your profile data. Please try refreshing the page."
+              : "You're offline and we have no cached profile yet. Reconnect to load your settings."}
+          </CardDescription>
           <Button onClick={() => window.location.reload()} className="mt-3 md:mt-4 text-xs md:text-sm border-0 shadow-none">Refresh</Button>
         </Card>
       </div>
@@ -526,6 +669,23 @@ export function Settings() {
           </p>
         </div>
       </header>
+
+      {/* ── Offline banner (inside scrolling content) ── */}
+      {!isOnline && (
+        <div className="mx-auto w-full max-w-3xl px-2">
+          <div className="flex items-start gap-2 px-3 py-2.5 rounded-xl
+                          bg-amber-50 dark:bg-amber-950/30
+                          text-amber-800 dark:text-amber-200">
+            <WifiOff className="w-4 h-4 mt-0.5 shrink-0" />
+            <div className="min-w-0">
+              <p className="text-[12px] font-bold leading-tight">You're offline</p>
+              <p className="text-[10px] opacity-80 leading-snug">
+                Showing cached profile. Changes will save when you reconnect.
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ── Scrolling content ── */}
       <div
@@ -780,9 +940,9 @@ export function Settings() {
                     </>
                   )}
 
-                  <Button onClick={handleSaveProfile} className="flex items-center gap-1.5 md:gap-2 w-full sm:w-auto text-xs md:text-sm h-10 md:h-11 border-0 shadow-none" disabled={loading}>
+                  <Button onClick={handleSaveProfile} className="flex items-center gap-1.5 md:gap-2 w-full sm:w-auto text-xs md:text-sm h-10 md:h-11 border-0 shadow-none" disabled={loading || !isOnline}>
                     <Save className="h-3.5 w-3.5 md:h-4 md:w-4" />
-                    {loading ? "Saving..." : "Save Changes"}
+                    {loading ? "Saving..." : !isOnline ? "Offline — Can't Save" : "Save Changes"}
                   </Button>
                 </CardContent>
               </Card>

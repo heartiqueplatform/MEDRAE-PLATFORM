@@ -41,9 +41,17 @@ export default function FeedTabs({ active, onChange, counts }: Props) {
         const el = container.querySelector<HTMLElement>(
             `[data-tab-id="${active}"]`
         );
-        if (el) {
-            el.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
-        }
+        if (!el) return;
+
+        // Compute how far to scroll so the tab is centered *within the container only*
+        const target =
+            el.offsetLeft - container.clientWidth / 2 + el.clientWidth / 2;
+
+        // Clamp to valid scroll range (prevents bounce/overflow on last tabs)
+        const maxScroll = container.scrollWidth - container.clientWidth;
+        const clamped = Math.max(0, Math.min(target, maxScroll));
+
+        container.scrollTo({ left: clamped, behavior: "smooth" });
     }, [active]);
 
     const handleTap = (key: FeedTab) => {
@@ -55,7 +63,7 @@ export default function FeedTabs({ active, onChange, counts }: Props) {
         <div className="sticky top-0 z-40 px-2 sm:px-2 pt-2 pb-3 bg-transparent">
             <div
                 ref={scrollRef}
-                className="flex items-center gap-2 overflow-x-auto no-scrollbar scroll-smooth"
+                className="flex items-center gap-2 overflow-x-auto overscroll-x-contain no-scrollbar scroll-smooth"
                 style={{ WebkitOverflowScrolling: "touch" }}
             >
                 {TABS.map((t) => {

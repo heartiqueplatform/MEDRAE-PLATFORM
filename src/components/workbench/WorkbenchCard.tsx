@@ -1,14 +1,12 @@
 // src/components/workbench/WorkbenchCard.tsx
 // ─────────────────────────────────────────────────────────────
-// The Medrae Workbench hook card — REDESIGNED.
+// The Medrae Workbench hook card.
 //
-// Design language:
-//   • Aurora gradient surface — soft, premium, alive
-//   • Lottie promoted to co-star with a fade mask
-//   • Breathing border glow when there's something to do
-//   • Live data pills (tasks · shifts · logs) always visible
-//   • Gradient action orb with ripple on tap
-//   • Copy adapts to context ("Your shift begins in 3h.")
+// Surface language:
+//   • Light mode  → bluish aurora wash, FLAT (no shadow, no ring)
+//   • Dark mode   → solid #161b22 (matches Challenge card), thin ring
+//   • Corners     → rounded-xl everywhere
+//   • Lottie kept as a soft tint, not a focal graphic
 // ─────────────────────────────────────────────────────────────
 import { useMemo } from "react";
 import { useNavigate } from "react-router-dom";
@@ -44,6 +42,16 @@ const nextHours = (ms: number) => {
     const d = Math.round(h / 24);
     return `${d}d`;
 };
+
+// ── shared surface classes ──────────────────────────────────
+// Light: flat bluish wash, no shadow, no ring.
+// Dark : solid #161b22, thin ring, inner aurora only.
+const SURFACE =
+    "relative overflow-hidden " +
+    "bg-gradient-to-br from-primary/[0.08] via-primary/[0.03] to-transparent " +
+    "dark:from-[#161b22] dark:via-[#161b22] dark:to-[#161b22] " +
+    "ring-0 ring-transparent dark:ring-1 dark:ring-white/10 " +
+    "shadow-none";
 
 // ── component ───────────────────────────────────────────────
 type Variant = "default" | "compact" | "hero";
@@ -167,20 +175,17 @@ export function WorkbenchCard({
             <motion.button
                 onClick={handleTap}
                 whileTap={{ scale: 0.98 }}
-                className="relative w-full flex items-center gap-3 rounded-2xl px-4 py-3
-                           overflow-hidden text-left
-                           bg-gradient-to-br from-primary/[0.08] via-primary/[0.03] to-transparent
-                           ring-1 ring-primary/10
-                           active:scale-[0.98] transition-transform"
+                className={`${SURFACE} w-full flex items-center gap-3 rounded-xl px-4 py-3 text-left active:scale-[0.98] transition-transform`}
             >
-                {/* Lottie — soft peeking from the right */}
-                <div className="pointer-events-none absolute -right-3 top-1/2 -translate-y-1/2 h-[150%] w-[38%] opacity-40">
+                {/* Lottie — soft tint from the right */}
+                <div className="pointer-events-none absolute -right-3 top-1/2 -translate-y-1/2 h-[150%] w-[38%] opacity-30 dark:opacity-25">
                     <WorkbenchLottie opacity={1} />
                 </div>
 
                 <div className="relative h-10 w-10 rounded-xl
-                                bg-gradient-to-br from-primary/25 to-primary/10
-                                ring-1 ring-primary/20
+                                bg-gradient-to-br from-primary/20 to-primary/8
+                                dark:from-primary/20 dark:to-primary/8
+                                ring-1 ring-primary/15
                                 flex items-center justify-center shrink-0">
                     <Sparkles className="h-4 w-4 text-primary" />
                 </div>
@@ -219,19 +224,15 @@ export function WorkbenchCard({
             <motion.button
                 onClick={handleTap}
                 whileTap={{ scale: 0.99 }}
-                className="relative w-full overflow-hidden rounded-3xl px-6 py-6 min-h-[280px] text-left
-                           bg-gradient-to-br from-primary/[0.14] via-primary/[0.05] to-transparent
-                           ring-1 ring-primary/15
-                           shadow-[0_10px_40px_-12px_rgba(0,0,0,0.18)]
-                           active:scale-[0.99] transition-transform"
+                className={`${SURFACE} w-full rounded-xl px-6 py-6 min-h-[280px] text-left active:scale-[0.99] transition-transform`}
             >
-                {/* Aurora backdrop — soft breathing */}
+                {/* Aurora backdrop — inner only, no outer glow */}
                 <motion.div
                     aria-hidden
-                    className="pointer-events-none absolute inset-0 rounded-3xl"
+                    className="pointer-events-none absolute inset-0 rounded-xl"
                     style={{
                         background:
-                            "radial-gradient(ellipse at 85% 15%, hsl(var(--primary)/0.22), transparent 55%), radial-gradient(ellipse at 10% 90%, hsl(var(--primary)/0.14), transparent 55%)",
+                            "radial-gradient(ellipse at 85% 15%, hsl(var(--primary)/0.16), transparent 55%), radial-gradient(ellipse at 10% 90%, hsl(var(--primary)/0.10), transparent 55%)",
                     }}
                     animate={
                         hasAction
@@ -241,7 +242,7 @@ export function WorkbenchCard({
                     transition={{ duration: 3.2, repeat: Infinity, ease: "easeInOut" }}
                 />
 
-                {/* Lottie — the co-star, right side with fade mask */}
+                {/* Lottie — co-star, right side with fade mask */}
                 <div className="pointer-events-none absolute -right-2 top-1/2 -translate-y-1/2 h-[180%] w-[58%]">
                     <div
                         style={{
@@ -250,7 +251,7 @@ export function WorkbenchCard({
                             WebkitMaskImage:
                                 "linear-gradient(to left, black 55%, transparent 100%)",
                         }}
-                        className="w-full h-full"
+                        className="w-full h-full opacity-60 dark:opacity-50"
                     >
                         <WorkbenchLottie opacity={0.7} />
                     </div>
@@ -260,8 +261,8 @@ export function WorkbenchCard({
                     {/* Label row with pulse dot */}
                     <div className="flex items-center gap-2 mb-1">
                         <div className="h-9 w-9 rounded-xl
-                                        bg-gradient-to-br from-primary/30 to-primary/10
-                                        ring-1 ring-primary/25
+                                        bg-gradient-to-br from-primary/25 to-primary/10
+                                        ring-1 ring-primary/20
                                         flex items-center justify-center">
                             <Sparkles className="h-[18px] w-[18px] text-primary" />
                         </div>
@@ -305,7 +306,7 @@ export function WorkbenchCard({
                     <motion.div
                         className="absolute top-2 right-0 h-12 w-12 rounded-full
                                    bg-gradient-to-br from-primary to-primary/70
-                                   shadow-[0_4px_16px_-2px_hsl(var(--primary)/0.5)]
+                                   shadow-[0_4px_16px_-2px_hsl(var(--primary)/0.4)]
                                    flex items-center justify-center"
                         animate={
                             hasAction
@@ -326,20 +327,16 @@ export function WorkbenchCard({
         <motion.button
             onClick={handleTap}
             whileTap={{ scale: 0.985 }}
-            className="group relative w-full overflow-hidden rounded-3xl px-4 py-4 text-left
-                       bg-gradient-to-br from-card via-card to-primary/[0.03]
-                       ring-1 ring-border/60
-                       shadow-[0_2px_12px_-4px_rgba(0,0,0,0.08)]
-                       active:scale-[0.985] transition-all"
+            className={`${SURFACE} group w-full rounded-xl px-4 py-4 text-left active:scale-[0.985] transition-all`}
         >
-            {/* Breathing glow — only when there's action */}
+            {/* Breathing glow — only when there's action, inner only */}
             {hasAction && (
                 <motion.div
                     aria-hidden
-                    className="pointer-events-none absolute -inset-px rounded-3xl"
+                    className="pointer-events-none absolute inset-0 rounded-xl"
                     style={{
                         background:
-                            "linear-gradient(135deg, hsl(var(--primary)/0.15), transparent 40%, transparent 60%, hsl(var(--primary)/0.12))",
+                            "linear-gradient(135deg, hsl(var(--primary)/0.14), transparent 40%, transparent 60%, hsl(var(--primary)/0.10))",
                     }}
                     animate={{ opacity: [0.5, 1, 0.5] }}
                     transition={{ duration: 2.6, repeat: Infinity, ease: "easeInOut" }}
@@ -355,18 +352,19 @@ export function WorkbenchCard({
                         WebkitMaskImage:
                             "linear-gradient(to left, black 45%, transparent 100%)",
                     }}
-                    className="w-full h-full"
+                    className="w-full h-full opacity-40 dark:opacity-30"
                 >
                     <WorkbenchLottie opacity={0.45} />
                 </div>
             </div>
 
             <div className="relative flex items-start gap-3">
-                <div className="h-11 w-11 rounded-2xl
-                                bg-gradient-to-br from-primary/25 to-primary/10
-                                ring-1 ring-primary/20
+                <div className="h-11 w-11 rounded-xl
+                                bg-gradient-to-br from-primary/20 to-primary/8
+                                dark:from-primary/20 dark:to-primary/8
+                                ring-1 ring-primary/15
                                 flex items-center justify-center shrink-0
-                                shadow-[inset_0_1px_0_rgba(255,255,255,0.4)]">
+                                dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
                     <Sparkles className="h-5 w-5 text-primary" />
                 </div>
 
@@ -413,7 +411,7 @@ export function WorkbenchCard({
                 <motion.div
                     className="shrink-0 self-center h-9 w-9 rounded-full
                                bg-gradient-to-br from-primary to-primary/70
-                               shadow-[0_2px_8px_-1px_hsl(var(--primary)/0.4)]
+                               shadow-[0_2px_8px_-1px_hsl(var(--primary)/0.35)]
                                flex items-center justify-center
                                group-hover:scale-105 transition-transform"
                     animate={hasAction ? { scale: [1, 1.08, 1] } : undefined}

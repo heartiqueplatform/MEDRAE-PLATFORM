@@ -20,6 +20,7 @@ import type { ModuleId } from "./settings/defaults";
 import { H2, META } from "./ui/tokens";
 import { useUserRole } from "@/context/UserRoleContext";
 import { NotificationBridge } from "./notifications/NotificationBridge";
+
 // ── tab model ───────────────────────────────────────────────
 type Tab = {
     to: string;
@@ -47,6 +48,18 @@ const MORE_TABS: Tab[] = [
     { to: "/workbench/personalisation", label: "Personalisation", icon: SlidersHorizontal },
     { to: "/workbench/settings", label: "Settings", icon: SettingsIcon },
 ];
+
+// ── no-focus helper ─────────────────────────────────────────
+// Stops the browser moving focus to the tapped element on mobile
+// (which is what pops the soft keyboard / scrolls-into-view).
+// Leaves the tap→click chain intact so NavLink/onClick still fire.
+const noFocus = {
+    onMouseDown: (e: React.MouseEvent) => e.preventDefault(),
+    onTouchStart: () => {
+        // don't preventDefault here — that kills the tap→click on iOS
+        (document.activeElement as HTMLElement | null)?.blur?.();
+    },
+};
 
 // Resolve the direct role-specific dashboard URL.
 function dashboardUrlFor(role?: string | null): string {
@@ -222,7 +235,6 @@ function WorkbenchDrawer({
         <AnimatePresence>
             {open && (
                 <>
-
                     {/* invisible click-catcher — closes on tap outside, no visual, no blur, no flash */}
                     <motion.div
                         key="backdrop"
@@ -302,6 +314,7 @@ function WorkbenchDrawer({
                                     to={tab.to}
                                     end={tab.end}
                                     onClick={() => onOpenChange(false)}
+                                    {...noFocus}
                                     className={({ isActive }) =>
                                         `flex items-center gap-2.5 h-10 rounded-xl px-2.5
                                          text-[13px] font-medium transition-all
@@ -491,7 +504,9 @@ export function WorkbenchLayout() {
                 {/* Scrolling content */}
                 <main
                     id="workbench-scroll"
-                    className="flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden no-scrollbar"
+                    tabIndex={-1}
+                    className="flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden no-scrollbar
+                               focus:outline-none"
                 >
                     <div className="mx-auto max-w-5xl px-4 md:px-6 lg:px-8 py-4 md:py-6 pb-24 lg:pb-6">
                         <Outlet />
@@ -513,6 +528,7 @@ export function WorkbenchLayout() {
                                 key={tab.to}
                                 to={tab.to}
                                 end={tab.end}
+                                {...noFocus}
                                 className={({ isActive }) =>
                                     `flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium
                                      transition-colors active:scale-[0.97]
@@ -527,6 +543,7 @@ export function WorkbenchLayout() {
                         {/* More → opens drawer */}
                         <button
                             onClick={() => setDrawerOpen(true)}
+                            {...noFocus}
                             className="flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium
                                        text-muted-foreground hover:text-foreground active:scale-[0.97]
                                        transition-all"

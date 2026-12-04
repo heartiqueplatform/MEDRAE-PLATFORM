@@ -3,49 +3,58 @@ import { useEffect, useState, type MouseEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   GraduationCap, Stethoscope, Users, ArrowRight, Coins,
-  CheckCircle, Star, Shield,
+  CheckCircle, Star, Shield, Briefcase,
 } from "lucide-react";
-
 const ROLES = [
   {
     id: "student",
     Icon: GraduationCap,
-    title: "I'm a nursing student",
-    desc: "Prepare for NCK, FQEs, and college exams with 6,500+ questions.",
-    highlights: ["Exam prep", "Instant explanations", "Progress tracking"],
+    title: "Nursing student",
+    meta: "NCK · FQEs · college exams",
+    desc: "20k+ questions with instant explanations.",
     accent: "text-blue-300",
     accentBg: "bg-blue-500/25",
-    cardBg: "bg-blue-500/[0.50] hover:bg-blue-500/[0.60]",
+    rowBg: "bg-blue-500/[0.42] hover:bg-blue-500/[0.55]",
   },
   {
     id: "staff",
     Icon: Stethoscope,
-    title: "I'm a nurse or midwife",
-    desc: "Track your licence, build a CPD portfolio, earn MedraeCoins.",
-    highlights: ["CPD portfolio", "MedraeCoins", "Verified contributor"],
+    title: "Nurse or midwife",
+    meta: "CPD · licence · coins",
+    desc: "Track your licence, build a CPD portfolio.",
     accent: "text-emerald-300",
     accentBg: "bg-emerald-500/25",
-    cardBg: "bg-emerald-500/[0.50] hover:bg-emerald-500/[0.60]",
+    rowBg: "bg-emerald-500/[0.42] hover:bg-emerald-500/[0.55]",
+  },
+  {
+    id: "workbench",
+    Icon: Briefcase,
+    title: "Workbench",
+    meta: "Shifts · logbook · portfolio",
+    desc: "Your own offline workspace. Free forever.",
+    accent: "text-sky-300",
+    accentBg: "bg-sky-500/25",
+    rowBg: "bg-sky-500/[0.42] hover:bg-sky-500/[0.55]",
   },
   {
     id: "tutor",
     Icon: Users,
-    title: "I'm a tutor or institution",
-    desc: "Host digital exams for your cohort with DigiProctor exam mode.",
-    highlights: ["Cohort control", "Auto grading", "Analytics"],
+    title: "Tutor or institution",
+    meta: "DigiProctor · cohorts",
+    desc: "Host digital exams, grade automatically.",
     accent: "text-violet-300",
     accentBg: "bg-violet-500/25",
-    cardBg: "bg-violet-500/[0.50] hover:bg-violet-500/[0.60]",
+    rowBg: "bg-violet-500/[0.42] hover:bg-violet-500/[0.55]",
   },
   {
     id: "medrae-coins",
     Icon: Coins,
     title: "What are MedraeCoins?",
-    desc: "Learn how coins work for students and staff, earning, cash out, and policy.",
-    highlights: ["Earn by engaging", "Earn by teaching", "Anti abuse rules"],
+    meta: "Earn · redeem · policy",
+    desc: "How coins work for students and staff.",
     accent: "text-amber-300",
     accentBg: "bg-amber-500/25",
-    cardBg: "bg-amber-500/[0.50] hover:bg-amber-500/[0.60]",
+    rowBg: "bg-amber-500/[0.42] hover:bg-amber-500/[0.55]",
   },
 ] as const;
 
@@ -92,6 +101,10 @@ export default function Index() {
       nav("/medrae-coins");
       return;
     }
+    if (id === "workbench") {
+      nav("/for/workbench");
+      return;
+    }
     localStorage.setItem("medrae.persona", id);
     sessionStorage.removeItem("medrae.seen_chooser");
     nav(`/for/${id}`);
@@ -114,7 +127,7 @@ export default function Index() {
     };
   }, []);
 
-  const onCardMove = (e: MouseEvent<HTMLButtonElement>) => {
+  const onRowMove = (e: MouseEvent<HTMLButtonElement>) => {
     const el = e.currentTarget;
     const r = el.getBoundingClientRect();
     el.style.setProperty("--mx", `${e.clientX - r.left}px`);
@@ -186,8 +199,8 @@ export default function Index() {
           content: "";
           position: absolute; inset: 0;
           border-radius: inherit;
-          background: radial-gradient(520px circle at var(--mx, 50%) var(--my, 50%),
-            rgba(255, 255, 255, 0.14), transparent 45%);
+          background: radial-gradient(420px circle at var(--mx, 50%) var(--my, 50%),
+            rgba(255, 255, 255, 0.12), transparent 45%);
           opacity: 0;
           transition: opacity .45s ease;
           pointer-events: none;
@@ -241,30 +254,32 @@ export default function Index() {
         <div className="absolute inset-0 pointer-events-none grain" />
       </div>
 
-      <main className="relative z-10 w-full max-w-6xl mx-auto px-5 md:px-8 py-10 md:py-14">
+      <main className="relative z-10 w-full max-w-4xl mx-auto px-5 md:px-8 py-10 md:py-14">
 
-        <div className="flex items-center mb-10 md:mb-16 rise" style={{ animationDelay: "0.05s" }}>
-          <div className="flex items-center gap-3.5 md:gap-5">
+        {/* BRAND */}
+        <div className="flex items-center mb-10 md:mb-14 rise" style={{ animationDelay: "0.05s" }}>
+          <div className="flex items-center gap-3.5 md:gap-4">
             <img
               src="/pwa-192x192.jpeg"
               alt="Medrae"
-              className="h-14 w-14 md:h-24 md:w-24 rounded-2xl md:rounded-3xl"
+              className="h-12 w-12 md:h-16 md:w-16 rounded-2xl"
             />
             <div>
-              <p className="text-2xl md:text-5xl font-black tracking-tight leading-none">
+              <p className="text-2xl md:text-3xl font-black tracking-tight leading-none">
                 <span className="text-red-500">MEDRAE</span>{" "}
                 <span className="text-white">NURSING</span>
               </p>
-              <p className="mt-2 md:mt-3 text-[10px] md:text-sm font-bold uppercase tracking-[0.28em] md:tracking-[0.32em] text-stone-400">
+              <p className="mt-1.5 text-[10px] md:text-[11px] font-bold uppercase tracking-[0.28em] text-stone-400">
                 Kenya Nursing Network
               </p>
             </div>
           </div>
         </div>
 
-        <div className="max-w-3xl mb-10 md:mb-14">
+        {/* HERO */}
+        <div className="max-w-3xl mb-10 md:mb-12">
           <h1
-            className="text-[34px] sm:text-5xl lg:text-6xl font-bold tracking-[-0.03em] leading-[1.02] text-white rise"
+            className="text-[32px] sm:text-4xl lg:text-5xl font-bold tracking-[-0.03em] leading-[1.05] text-white rise"
             style={{ animationDelay: "0.15s" }}
           >
             Everything a Kenyan
@@ -273,23 +288,23 @@ export default function Index() {
           </h1>
 
           <p
-            className="mt-4 md:mt-5 text-[15px] md:text-[17px] italic font-semibold text-stone-300 leading-[1.7] rise"
+            className="mt-4 text-[14px] md:text-[16px] italic font-semibold text-stone-300 leading-[1.7] rise"
             style={{ animationDelay: "0.30s" }}
           >
             We learn with love. We care with heart.
           </p>
 
           <p
-            className="mt-3 md:mt-4 text-[14px] md:text-[16px] text-stone-300 max-w-xl leading-relaxed rise"
+            className="mt-2.5 text-[13.5px] md:text-[15px] text-stone-400 max-w-xl leading-relaxed rise"
             style={{ animationDelay: "0.40s" }}
           >
             From nursing school to NCK licensure to CPD, one platform, one place.
-            Choose your path below and we will show you exactly what is waiting.
           </p>
         </div>
 
+        {/* TRUST STRIP */}
         <div
-          className="flex flex-wrap items-center gap-x-6 gap-y-2 mb-10 md:mb-14 text-[11px] md:text-[12px] text-stone-300 rise"
+          className="flex flex-wrap items-center gap-x-5 gap-y-2 mb-8 md:mb-10 text-[11px] md:text-[12px] text-stone-300 rise"
           style={{ animationDelay: "0.55s" }}
         >
           <span className="inline-flex items-center gap-1.5">
@@ -299,15 +314,16 @@ export default function Index() {
           <span className="hidden sm:inline text-stone-600">·</span>
           <span className="inline-flex items-center gap-1.5">
             <Shield className="w-3.5 h-3.5 text-amber-400" />
-            NCK aligned content
+            NCK aligned
           </span>
           <span className="hidden sm:inline text-stone-600">·</span>
           <span className="inline-flex items-center gap-1.5">
             <Star className="w-3.5 h-3.5 text-amber-400 fill-amber-400" />
-            4.8 average rating
+            4.8 rating
           </span>
         </div>
 
+        {/* SMART ROWS */}
         <div>
           <p
             className="text-[10px] font-bold uppercase tracking-[0.2em] text-stone-500 mb-3 rise"
@@ -316,76 +332,63 @@ export default function Index() {
             Choose your path
           </p>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 md:gap-4 max-w-5xl">
+          <div className="flex flex-col gap-2 max-w-2xl">
             {ROLES.map(
-              ({ id, Icon, title, desc, highlights, accent, accentBg, cardBg }, i) => (
+              ({ id, Icon, title, meta, desc, accent, accentBg, rowBg }, i) => (
                 <button
                   key={id}
                   onClick={() => pick(id)}
-                  onMouseMove={onCardMove}
+                  onMouseMove={onRowMove}
                   className={`group w-full text-left rounded-2xl rise spot
-                              ${cardBg}
-                              p-5 md:p-6
+                              ${rowBg}
+                              px-3.5 py-3 md:px-4 md:py-3.5
+                              flex items-center gap-3 md:gap-4
                               transition-colors duration-300
-                              active:scale-[0.98]`}
+                              active:scale-[0.99]`}
                   style={{
                     touchAction: "manipulation",
-                    animationDelay: `${0.75 + i * 0.08}s`,
+                    animationDelay: `${0.75 + i * 0.06}s`,
                   }}
                 >
-                  <div className="relative z-10">
-                    <div
-                      className={`shrink-0 w-11 h-11 md:w-12 md:h-12 rounded-xl
-                                  ${accentBg}
-                                  flex items-center justify-center
-                                  transition-transform duration-500
-                                  group-hover:scale-110 group-hover:-rotate-3`}
-                    >
-                      <Icon className={`w-5 h-5 md:w-6 md:h-6 ${accent}`} strokeWidth={2.2} />
-                    </div>
+                  {/* Icon chip */}
+                  <div
+                    className={`shrink-0 w-10 h-10 md:w-11 md:h-11 rounded-xl
+                                ${accentBg}
+                                flex items-center justify-center
+                                transition-transform duration-500
+                                group-hover:scale-105 group-hover:-rotate-3`}
+                  >
+                    <Icon className={`w-4.5 h-4.5 md:w-5 md:h-5 ${accent}`} strokeWidth={2.2} />
+                  </div>
 
-                    <p className="text-[15px] md:text-[16px] font-bold leading-tight mt-4 text-white">
-                      {title}
-                    </p>
-                    <p className="text-[12.5px] md:text-[13px] text-stone-300/90 mt-2 leading-snug">
+                  {/* Text */}
+                  <div className="relative z-10 min-w-0 flex-1">
+                    <div className="flex items-baseline gap-2 flex-wrap">
+                      <p className="text-[14px] md:text-[15px] font-bold leading-tight text-white">
+                        {title}
+                      </p>
+                      <span className="text-[9.5px] md:text-[10px] font-bold uppercase tracking-wider text-stone-400/90">
+                        {meta}
+                      </span>
+                    </div>
+                    <p className="text-[12px] md:text-[12.5px] text-stone-300/85 leading-snug mt-0.5 truncate">
                       {desc}
                     </p>
-
-                    <div className="flex flex-wrap items-center gap-1.5 mt-4">
-                      {highlights.map((chip) => (
-                        <span
-                          key={chip}
-                          className="text-[9px] md:text-[10px] font-bold uppercase tracking-wider
-                                     px-2 py-0.5 rounded-full
-                                     bg-white/[0.07] text-stone-200"
-                        >
-                          {chip}
-                        </span>
-                      ))}
-                    </div>
-
-                    <div className="mt-5 flex items-center justify-between">
-                      <span className="text-[11px] font-bold uppercase tracking-wider
-                                       text-stone-400
-                                       group-hover:text-white
-                                       transition-colors">
-                        Continue
-                      </span>
-                      <span className="relative flex items-center justify-center">
-                        <ArrowRight className="w-4 h-4 text-stone-400
-                                               group-hover:text-white
-                                               group-hover:translate-x-1.5
-                                               transition-all duration-300" />
-                      </span>
-                    </div>
                   </div>
+
+                  {/* Chevron */}
+                  <ArrowRight className="shrink-0 w-4 h-4 text-stone-400
+                                         group-hover:text-white
+                                         group-hover:translate-x-0.5
+                                         transition-all duration-300" />
                 </button>
               )
             )}
           </div>
         </div>
 
-        <div className="mt-10 md:mt-14 space-y-3 rise" style={{ animationDelay: "1.15s" }}>
+        {/* FOOTNOTE */}
+        <div className="mt-10 md:mt-14 space-y-2.5 rise" style={{ animationDelay: "1.15s" }}>
           <p className="text-[12px] md:text-[13px] italic font-semibold text-stone-400">
             Care begins with love.
           </p>
@@ -400,7 +403,7 @@ export default function Index() {
           </p>
         </div>
       </main>
-
+      {/* SLIDESHOW DOTS */}
       <div className="fixed bottom-5 right-5 z-20 flex items-center gap-2
                       px-3 py-2 rounded-full
                       bg-stone-900/60 backdrop-blur-md

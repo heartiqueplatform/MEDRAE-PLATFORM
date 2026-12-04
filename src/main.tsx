@@ -11,7 +11,7 @@ import "@fontsource/poppins/400.css";
 import "@fontsource/poppins/600.css";
 import "@fontsource/poppins/700.css";
 import "@fontsource/poppins/800.css";
-
+import { HelmetProvider } from "react-helmet-async";
 /**
  * App Version Control - Smart Cache Management
  *
@@ -20,7 +20,7 @@ import "@fontsource/poppins/800.css";
  *    If it never changes, cleanupOldCaches() never fires and old bundles
  *    pile up forever → "takes days to update" symptom.
  */
-const APP_VERSION = "2.0.2222223"; // ← BUMPED — required so this deploy triggers cleanup
+const APP_VERSION = "2.0.22222223"; // ← BUMPED — required so this deploy triggers cleanup
 
 const CACHE_NAMES = {
     static: `medrae-static-${APP_VERSION}`,
@@ -366,11 +366,13 @@ const initApp = async () => {
     const root = createRoot(document.getElementById("root")!);
     root.render(
         <BrowserRouter future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
-            <AuthProvider>
-                <AuthGate>
-                    <App />
-                </AuthGate>
-            </AuthProvider>
+            <HelmetProvider>
+                <AuthProvider>
+                    <AuthGate>
+                        <App />
+                    </AuthGate>
+                </AuthProvider>
+            </HelmetProvider>
         </BrowserRouter>
     );
     // ─────────────────────────────────────────────────────────────

@@ -37,6 +37,8 @@ import { EmptyState } from "@/components/MedraeQuizzes/EmptyState";
 import { QuizContributionCard } from "@/components/MedraeQuizzes/QuizContributionCard";
 import { CenteredModal } from "@/components/ui/CenteredModal";
 import { UserProfileModal } from "@/components/UserProfileModal";
+import { useConnectivity } from "@/context/ConnectivityContext";
+import OfflineLottie from "@/components/OfflineLottie";
 // Category Types
 type CategoryType = "all" | "saved" | "paper1" | "paper2" | "practice" | "medical" | "fun" | "nclex" | "help";
 
@@ -296,6 +298,7 @@ export function MedraeQuizzes() {
   const navigate = useNavigate();
   // Scroll the inner content container (not window) — used by back button
   const home = useHomeRoute();
+  const { isOnline } = useConnectivity();
   const [showHelp, setShowHelp] = React.useState(false);
   const [freeUnits, setFreeUnits] = useState<string[]>(() => getCachedFreeUnits() || []);
   const [activeCategory, setActiveCategory] = useState<CategoryType>("all");
@@ -835,7 +838,7 @@ export function MedraeQuizzes() {
             </CardContent>
 
             {/* Dynamic Papers Rendering */}
-            {isLoading ? (
+            {isLoading && isOnline ? (
               <div className="space-y-4 px-2 sm:px-0">
                 <div className="flex items-end justify-between">
                   <div className="h-12 w-48 bg-gray-200 dark:bg-gray-800 rounded-lg animate-pulse" />
@@ -861,6 +864,19 @@ export function MedraeQuizzes() {
                     </div>
                   ))}
                 </div>
+              </div>
+            ) : !isOnline && papers.length === 0 ? (
+              /* ── OFFLINE + nothing cached ── */
+              <div className="text-center py-12 px-4">
+                <div className="w-40 h-40 sm:w-52 sm:h-52 mx-auto">
+                  <OfflineLottie />
+                </div>
+                <p className="mt-4 font-semibold text-gray-700 dark:text-gray-300">
+                  You're offline
+                </p>
+                <p className="mt-1 text-sm text-gray-500 dark:text-gray-400 max-w-xs mx-auto">
+                  Quizzes need a connection to load the first time. Come back when you're online.
+                </p>
               </div>
             ) : (
               <>
