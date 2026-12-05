@@ -30,9 +30,10 @@ import { UserProfileModal } from "@/components/UserProfileModal";
 
 import { fetchWithDedupe, lsGet, lsSet, cacheInvalidate } from "@/lib/tutor/cache";
 import { tap } from "@/lib/tutor/tap";
-import { WorkbenchCard } from "@/components/workbench/WorkbenchCard";
+
 import { DailyDose } from "@/components/DailyDose";
 import { UniversalMusicFab } from "@/components/UniversalMusicFab";
+import { WorkbenchDailyBrief } from "@/components/workbench/WorkbenchDailyBrief";
 
 // ---------------------------------------------------------------
 // Types (server shapes)
@@ -545,7 +546,7 @@ export default function TutorDashboard() {
         )}
 
         <TutorStatsRow streak={streak} bestStreak={bestStreak} studentCount={totalStudents} />
-        <WorkbenchCard variant="hero" />
+        <WorkbenchDailyBrief />
         <TutorQuickAction />
         <TutorShare />
 

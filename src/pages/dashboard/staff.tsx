@@ -16,9 +16,10 @@ import { playSound } from "@/lib/soundManager";
 import DailyDose from "@/components/DailyDose";
 import { useWallet, useStaffProfile } from "@/staff-cpd/lib/contributor-hooks";
 import { ContributorEarningsCard } from "@/staff-cpd/components/ContributorEarningsCard";
-import { WorkbenchCard } from "@/components/workbench/WorkbenchCard";
+
 import DailyStatus from "@/components/DailyStatus";
 import { UniversalMusicFab } from "@/components/UniversalMusicFab";
+import { WorkbenchDailyBrief } from "@/components/workbench/WorkbenchDailyBrief";
 
 /* ------------------------------------------------------------------ */
 /*  Module-level cache                                                */
@@ -330,7 +331,7 @@ export default function StaffDashboard() {
           </div>
         </div>
       </section>
-      <WorkbenchCard variant="hero" />
+      <WorkbenchDailyBrief />
       <section className="space-y-2">
         <div className="flex items-center gap-2">
           <h2 className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">

@@ -22,7 +22,7 @@ import { DeferredMount } from "@/components/DeferredMount";
 import { SkeletonLeaderboard } from "./SkeletonLeaderboard";
 import StudentSimulationPapers from "./StudentSimulationPapers";
 import { AlgorithmCard } from "../Algorithm/AlgorithmCard";
-import { WorkbenchCard } from "../workbench/WorkbenchCard";
+
 
 type Props = {
     activeFilter: string | null;
@@ -67,7 +67,7 @@ export default function StudentSections({
                     />
                 </div>
             )}
-            <WorkbenchCard variant="hero" />
+
             {isVisible(activeFilter, "trivia") && (
                 <div id="sec-trivia" className="scroll-mt-16">
                     <DailyTriviaCard />

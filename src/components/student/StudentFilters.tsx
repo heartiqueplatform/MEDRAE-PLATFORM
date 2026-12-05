@@ -1,9 +1,11 @@
+// src/components/StudentFilters.tsx
 import { useRef, useEffect, useCallback } from "react";
 import { cn } from "@/lib/utils";
 import {
     School, Brain, Radio, Trophy, FileText, Activity, LayoutGrid,
 } from "lucide-react";
 import { usePulseCount } from "@/lib/dailystatus/usePulseCount";
+import { WorkbenchFilterChip } from "@/components/workbench/WorkbenchFilterChip";
 
 export type StudentFilter = {
     id: string;
@@ -32,6 +34,35 @@ const ACCENT_MAP: Record<string, string> = {
     rose: "bg-rose-500 text-white shadow-none",
 };
 
+// Keyboard-safe tap — same pattern as the Workbench footer.
+// Stops iOS/Android from scrolling a previously-focused input back into
+// view or re-triggering the soft keyboard when a pill is tapped.
+const tapSafe = {
+    tabIndex: -1 as const,
+    onMouseDown: (e: React.MouseEvent) => {
+        e.preventDefault();
+    },
+    onTouchStart: () => {
+        const active = document.activeElement as HTMLElement | null;
+        if (active && active !== document.body && typeof active.blur === "function") {
+            active.blur();
+        }
+    },
+    onTouchEnd: () => {
+        const active = document.activeElement as HTMLElement | null;
+        if (active && active !== document.body && typeof active.blur === "function") {
+            active.blur();
+        }
+    },
+};
+
+const blurActiveOnTouchCapture = () => {
+    const active = document.activeElement as HTMLElement | null;
+    if (active && active !== document.body && typeof active.blur === "function") {
+        active.blur();
+    }
+};
+
 type Props = {
     activeId: string | null;
     onChange: (filter: StudentFilter) => void;
@@ -44,6 +75,7 @@ export default function StudentFilters({ activeId, onChange }: Props) {
     // Auto-scroll the active pill into view (WhatsApp-style)
     useEffect(() => {
         if (!activeId || !railRef.current) return;
+        if (activeId === "workbench") return; // chip navigates away — no target to scroll to
         const el = railRef.current.querySelector<HTMLElement>(
             `[data-filter-id="${activeId}"]`
         );
@@ -64,13 +96,28 @@ export default function StudentFilters({ activeId, onChange }: Props) {
         <div className="sticky top-0 z-20 px-2 sm:px-2 pt-1 pb-0 bg-transparent">
             <div
                 ref={railRef}
+                onTouchStartCapture={blurActiveOnTouchCapture}
                 className="flex items-center gap-2 overflow-x-auto no-scrollbar scroll-smooth"
-                style={{ WebkitOverflowScrolling: "touch" }}
+                style={{
+                    WebkitOverflowScrolling: "touch",
+                    touchAction: "manipulation",
+                }}
             >
+                {/* ── Workbench entry — first, always visible ── */}
+                <WorkbenchFilterChip />
+
                 {/* All — reset pill */}
                 <button
                     data-filter-id="all"
-                    onClick={() => onChange({ id: "all", label: "All", icon: LayoutGrid, targetId: "top" })}
+                    onClick={() =>
+                        onChange({
+                            id: "all",
+                            label: "All",
+                            icon: LayoutGrid,
+                            targetId: "top",
+                        })
+                    }
+                    {...tapSafe}
                     className={cn(
                         "shrink-0 flex items-center gap-1.5 h-9 px-3.5 rounded-full text-[12px] font-bold",
                         "transition-all duration-200 active:scale-95 shadow-sm",
@@ -79,6 +126,7 @@ export default function StudentFilters({ activeId, onChange }: Props) {
                             : "bg-slate-100 text-slate-700 ring-none hover:bg-slate-200/70 " +
                             "dark:bg-slate-800 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-700"
                     )}
+                    style={{ touchAction: "manipulation" }}
                 >
                     <LayoutGrid className="w-3.5 h-3.5" />
                     All
@@ -94,6 +142,7 @@ export default function StudentFilters({ activeId, onChange }: Props) {
                             key={f.id}
                             data-filter-id={f.id}
                             onClick={() => handleClick(f)}
+                            {...tapSafe}
                             className={cn(
                                 "shrink-0 flex items-center gap-1.5 h-9 px-3.5 rounded-full text-[12px] font-bold",
                                 "transition-all duration-200 active:scale-95 shadow-none",
@@ -101,6 +150,7 @@ export default function StudentFilters({ activeId, onChange }: Props) {
                                     ? `${ACCENT_MAP[f.accent ?? "blue"]} shadow-none`
                                     : "bg-white text-slate-700 hover:bg-slate-50 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
                             )}
+                            style={{ touchAction: "manipulation" }}
                         >
                             <Icon className="w-3.5 h-3.5" />
                             {f.label}

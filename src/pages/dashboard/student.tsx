@@ -18,6 +18,7 @@ import StudentFilters, { type StudentFilter } from "@/components/student/Student
 import StudentSections from "@/components/student/StudentSections";
 import StudentCommunityCards from "@/components/student/StudentCommunityCards";
 import { WorkbenchCard } from "@/components/workbench/WorkbenchCard";
+import { WorkbenchDailyBrief } from "@/components/workbench/WorkbenchDailyBrief";
 
 /* ============================================================
    Rank Celebration Overlay (unchanged)
@@ -717,6 +718,7 @@ export default function StudentDashboard() {
           </div>
         </div>
       </CenteredModal>
+      <WorkbenchDailyBrief />
     </div>
   );
 }
