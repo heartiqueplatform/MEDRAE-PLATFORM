@@ -82,6 +82,7 @@ export function SheetPanel({
 
             {/* panel — always mounted, slide via transform */}
             <motion.div
+                inert={!open}
                 style={{
                     y,
                     touchAction: "pan-y",
