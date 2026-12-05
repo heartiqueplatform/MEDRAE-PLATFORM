@@ -11,7 +11,7 @@ import { Header } from "./Header";
 import { useUserProfile } from "@/hooks/useUserProfile";
 import { supabase } from "@/lib/supabaseClient";
 import { useUser, useSessionContext } from "@supabase/auth-helpers-react";
-
+import { MusicPlayerProvider, useMusicPlayer } from "@/components/MusicPlayerProvider";
 
 
 import { useUserRole } from "@/context/UserRoleContext";
@@ -84,7 +84,17 @@ RightPanel.displayName = "RightPanel";
 const DashboardContent = memo(({ user, role, streak, isDarkMode, toggleDarkMode, children, userId }: any) => {
   const loaderHiddenRef = useRef(false);
   const location = useLocation();
-  const isListenRoute = location.pathname === "/listen";
+  const isListenRoute = location.pathname === "/listen";  // ── Defer NowPlayingBar mount one frame so the dashboard paints first ──
+  const [showNowPlaying, setShowNowPlaying] = useState(false);
+  useEffect(() => {
+    const id = requestAnimationFrame(() => setShowNowPlaying(true));
+    return () => cancelAnimationFrame(id);
+  }, []);
+
+  // ── Only mount the bar once at least one track exists ──
+  const { tracks } = useMusicPlayer();
+  const hasTracks = (tracks?.length ?? 0) > 0;
+
   // 🎯 Chat FAB only on student dashboard — matches the amber crown FAB.
   const showChatFab = location.pathname === "/dashboard/student";
   // Admin panel follows the same rule as the chat FAB
@@ -132,7 +142,9 @@ const DashboardContent = memo(({ user, role, streak, isDarkMode, toggleDarkMode,
                 streak={streak}
               />
             )}
-            {location.pathname !== "/listen" && <NowPlayingBar />}
+            {location.pathname !== "/listen" && showNowPlaying && hasTracks && (
+              <NowPlayingBar />
+            )}
           </div>
 
           <main data-scroll-container className="flex-1 overflow-y-auto overflow-x-hidden hide-scrollbar outline-none">
@@ -471,63 +483,61 @@ export function DashboardLayout({ children }: { children?: React.ReactNode }) {
 
   const user = buildUser();
 
-  // ✅ RULE 1: If we have ANY user data, SHOW DASHBOARD
+  // ✅ RULE 1: If we have ANY user data, SHOW DASHBOARD (happy path)
   if (user) {
     return (
       <SidebarProvider>
-
-        <DashboardContent
-          user={user}
-          role={userRole || "student"}
-          isDarkMode={isDarkMode}
-          toggleDarkMode={toggleDarkMode}
-          streak={streak}
-
-          userId={user.id}
-        >
-          {children}
-        </DashboardContent>
-
+        <MusicPlayerProvider>
+          <DashboardContent
+            user={user}
+            role={userRole || "student"}
+            isDarkMode={isDarkMode}
+            toggleDarkMode={toggleDarkMode}
+            streak={streak}
+            userId={user.id}
+          >
+            {children}
+          </DashboardContent>
+        </MusicPlayerProvider>
       </SidebarProvider>
     );
   }
-  // ✅ RULE 2: If we truly have no cached data AND no auth user AND auth is done loading,
-  //            only THEN redirect to login. Never redirect while still hydrating.
+
+  // ✅ RULE 2: No cached data AND no auth user AND auth is done loading → redirect.
+  //            Never redirect while still hydrating.
   if (!authUser && !cachedUser && !_authLoading) {
     navigate("/login", { replace: true });
     return null;
   }
 
-  // ✅ RULE 3: If we have nothing cached AND auth is still hydrating, render a
-  //            minimal shell so the transition isn't blank.
+  // ✅ RULE 3: No user yet AND auth still hydrating → minimal shell so the
+  //            transition isn't blank.
   if (!user && _authLoading) {
     return (
       <SidebarProvider>
-
-        <DashboardContent
-          user={{
-            name: cachedUser?.email?.split('@')[0] || "Nurse",
-            role: userRole || "student",
-            avatar: "/avatars/default.jpg",
-            id: cachedUser?.id || "hydrating",
-          }}
-          role={userRole || "student"}
-          isDarkMode={isDarkMode}
-          toggleDarkMode={toggleDarkMode}
-          streak={streak}
-
-          userId={cachedUser?.id || authUser?.id || "hydrating"}
-        >
-          {children}
-        </DashboardContent>
-
+        <MusicPlayerProvider>
+          <DashboardContent
+            user={{
+              name: cachedUser?.email?.split('@')[0] || "Nurse",
+              role: userRole || "student",
+              avatar: "/avatars/default.jpg",
+              id: cachedUser?.id || "hydrating",
+            }}
+            role={userRole || "student"}
+            isDarkMode={isDarkMode}
+            toggleDarkMode={toggleDarkMode}
+            streak={streak}
+            userId={cachedUser?.id || authUser?.id || "hydrating"}
+          >
+            {children}
+          </DashboardContent>
+        </MusicPlayerProvider>
       </SidebarProvider>
     );
   }
 
   // ✅ RULE 4: Final fallback — always render the dashboard.
-  //            Never return null, never crash. If we got this far, use whatever
-  //            identity we can construct, even a minimal one.
+  //            Never return null, never crash. Use whatever identity we can construct.
   const fallbackUser = {
     name:
       cachedUser?.email?.split('@')[0] ||
@@ -547,7 +557,6 @@ export function DashboardLayout({ children }: { children?: React.ReactNode }) {
           isDarkMode={isDarkMode}
           toggleDarkMode={toggleDarkMode}
           streak={streak}
-
           userId={fallbackUser.id}
         >
           {children}
