@@ -352,7 +352,7 @@ export default function NotesPage() {
                             onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
                             placeholder="Give this note a title"
                             className={INPUT}
-                            autoFocus
+
                         />
                     </SheetField>
 

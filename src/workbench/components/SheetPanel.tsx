@@ -10,6 +10,23 @@
 //   • No setState on scroll (removed inset shadow toggle)
 //   • MotionConfig reducedMotion="user" respects OS setting
 //   • AnimatePresence removed — single motion div, cheaper mount/unmount
+//
+// FOCUS / KEYBOARD FIX (2026-12):
+//   Children are NOT mounted until the panel has been opened at least
+//   once. Previously an <Input autoFocus> inside the always-mounted
+//   closed panel fired React's commit-time .focus() on every page
+//   mount, which raised the mobile keyboard on navigation. `inert`
+//   could not undo that call because it lands after the same commit.
+//
+// FLASH-CLOSED FIX (2026-12):
+//   The focus-on-open effect previously fired at 60ms, while the spring
+//   was still in flight. On touch devices the browser scroll that
+//   `.focus()` triggers could land as a synthetic click on the backdrop,
+//   which called onOpenChange(false) and made the panel visibly
+//   flicker shut. Two guards fix this:
+//     • The backdrop ignores clicks for 250ms after open.
+//     • The focus timer re-checks `open` via a ref before calling focus,
+//       so it never focuses a field on a panel that is already closing.
 // ─────────────────────────────────────────────────────────────
 import {
     useEffect,
@@ -18,6 +35,17 @@ import {
 } from "react";
 import { motion, useMotionValue, useTransform, animate } from "framer-motion";
 import { X } from "lucide-react";
+
+// How long after `open` flips true the backdrop is "deaf" to clicks.
+// Chosen to sit safely past the spring's most violent phase without
+// being perceptible to a user who genuinely wants to tap-out.
+const BACKDROP_DEAF_MS = 250;
+
+// How long after `open` flips true we focus the first field. Sits
+// inside the spring's motion so the panel is visibly present when the
+// keyboard appears, and late enough that focus won't be undone by the
+// open animation's scroll.
+const FOCUS_DELAY_MS = 90;
 
 // ── root ───────────────────────────────────────────────────
 export function SheetPanel({
@@ -38,6 +66,30 @@ export function SheetPanel({
     const bodyRef = useRef<HTMLDivElement>(null);
     const y = useMotionValue(0);
     const opacity = useTransform(y, [0, 400], [1, 0.6]);
+
+    // Children must NOT mount until the panel has been opened at least once.
+    // Otherwise an <Input autoFocus> inside a closed panel fires React's
+    // commit-time .focus() on every page mount, raising the mobile keyboard
+    // before the user touches anything.
+    const hasOpenedOnce = useRef(false);
+    useEffect(() => {
+        if (open) hasOpenedOnce.current = true;
+    }, [open]);
+    const childrenVisible = open || hasOpenedOnce.current;
+
+    // Latest-value refs for the timers below so they can read the
+    // current state without re-binding on every render.
+    const openRef = useRef(open);
+    useEffect(() => {
+        openRef.current = open;
+    }, [open]);
+
+    // Timestamp of the most recent open transition. Used by the
+    // backdrop to ignore synthetic clicks during the opening spring.
+    const openedAtRef = useRef(0);
+    useEffect(() => {
+        if (open) openedAtRef.current = performance.now();
+    }, [open]);
 
     // Lock body scroll while open
     useEffect(() => {
@@ -66,7 +118,34 @@ export function SheetPanel({
         y.set(0);
     }, [open, y]);
 
+    // Focus the first field when the panel opens.
+    // Re-checks `openRef.current` before focusing so a panel that has
+    // already started closing cannot have its input focused — which
+    // would otherwise scroll the page and synthesise a backdrop click.
+    useEffect(() => {
+        if (!open) return;
+        const t = window.setTimeout(() => {
+            if (!openRef.current) return;
+            const root = bodyRef.current;
+            if (!root) return;
+            const el = root.querySelector<HTMLElement>(
+                'input:not([type="hidden"]):not([disabled]), textarea:not([disabled]), [contenteditable="true"]',
+            );
+            el?.focus();
+        }, FOCUS_DELAY_MS);
+        return () => window.clearTimeout(t);
+    }, [open]);
+
     const close = () => onOpenChange(false);
+
+    // Backdrop click handler: bail if we are still inside the opening
+    // window, so a synthetic click caused by focus-triggered scroll
+    // cannot slam the panel shut.
+    const handleBackdropClick = () => {
+        if (!open) return;
+        if (performance.now() - openedAtRef.current < BACKDROP_DEAF_MS) return;
+        close();
+    };
 
     return (
         <>
@@ -77,12 +156,13 @@ export function SheetPanel({
                 transition={{ duration: 0.15 }}
                 className="fixed inset-0 z-[70] bg-black/40"
                 style={{ pointerEvents: open ? "auto" : "none" }}
-                onClick={open ? close : undefined}
+                onClick={open ? handleBackdropClick : undefined}
             />
 
             {/* panel — always mounted, slide via transform */}
             <motion.div
                 inert={!open}
+                initial={false}
                 style={{
                     y,
                     touchAction: "pan-y",
@@ -154,7 +234,7 @@ export function SheetPanel({
                         overscrollBehavior: "contain",     // prevent scroll chaining
                     }}
                 >
-                    {children}
+                    {childrenVisible ? children : null}
                 </div>
 
                 {/* footer */}

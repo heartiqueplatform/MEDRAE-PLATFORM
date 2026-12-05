@@ -1,5 +1,5 @@
 // src/workbench/pages/Tasks.tsx
-import { useMemo, useState } from "react";
+import { useMemo, useState, useRef, useEffect } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useLiveQuery } from "dexie-react-hooks";
 import { useAuth } from "@/context/AuthProvider";
@@ -19,7 +19,7 @@ import {
 } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
-    Plus, Check, Trash2, Search, Clock, AlertCircle,
+    Plus, Check, Trash2, Search, Clock,
 } from "lucide-react";
 import { EmptyState } from "./EmptyState";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -93,6 +93,19 @@ export default function TasksPage() {
     const [form, setForm] = useState<FormState>(emptyForm());
     const [busy, setBusy] = useState(false);
     const [confirmDelete, setConfirmDelete] = useState<Task | null>(null);
+
+    // Title input ref — focus is driven explicitly on open, never via
+    // `autoFocus`, so the keyboard cannot be triggered by a page render.
+    const titleRef = useRef<HTMLInputElement>(null);
+
+    useEffect(() => {
+        if (!editorOpen) return;
+        // Focus after the dialog has mounted and settled.
+        const t = window.setTimeout(() => {
+            titleRef.current?.focus();
+        }, 60);
+        return () => window.clearTimeout(t);
+    }, [editorOpen]);
 
     // ── all tasks ────────────────────────────────────────────
     const allTasks = useLiveQuery(
@@ -407,127 +420,135 @@ export default function TasksPage() {
 
             {/* editor */}
             <Dialog open={editorOpen} onOpenChange={setEditorOpen}>
-                <DialogContent className="rounded-2xl max-w-md max-h-[90dvh] overflow-y-auto">
-                    <DialogHeader>
-                        <DialogTitle className="text-base">
-                            {editing ? "Edit task" : "New task"}
-                        </DialogTitle>
-                    </DialogHeader>
-                    <div className="space-y-3">
-                        <div>
-                            <Label htmlFor="t-title" className="text-xs">Title</Label>
-                            <Input
-                                id="t-title"
-                                value={form.title}
-                                onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
-                                placeholder="What needs to be done?"
-                                className="mt-1 h-10 rounded-xl"
-                                autoFocus
-                            />
-                        </div>
-                        <div>
-                            <Label htmlFor="t-desc" className="text-xs">Description</Label>
-                            <Textarea
-                                id="t-desc"
-                                value={form.description}
-                                onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
-                                placeholder="Optional details"
-                                rows={3}
-                                className="mt-1 rounded-xl resize-none"
-                            />
-                        </div>
-                        <div className="grid grid-cols-2 gap-2">
+                {/*
+                  Gate DialogContent by editorOpen so it can never mount
+                  while closed, regardless of Radix version or forceMount.
+                  This is the "closed → no input in DOM → no autofocus →
+                  no keyboard on navigation" guarantee.
+                */}
+                {editorOpen && (
+                    <DialogContent className="rounded-2xl max-w-md max-h-[90dvh] overflow-y-auto">
+                        <DialogHeader>
+                            <DialogTitle className="text-base">
+                                {editing ? "Edit task" : "New task"}
+                            </DialogTitle>
+                        </DialogHeader>
+                        <div className="space-y-3">
                             <div>
-                                <Label className="text-xs">Priority</Label>
+                                <Label htmlFor="t-title" className="text-xs">Title</Label>
+                                <Input
+                                    id="t-title"
+                                    ref={titleRef}
+                                    value={form.title}
+                                    onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
+                                    placeholder="What needs to be done?"
+                                    className="mt-1 h-10 rounded-xl"
+                                />
+                            </div>
+                            <div>
+                                <Label htmlFor="t-desc" className="text-xs">Description</Label>
+                                <Textarea
+                                    id="t-desc"
+                                    value={form.description}
+                                    onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
+                                    placeholder="Optional details"
+                                    rows={3}
+                                    className="mt-1 rounded-xl resize-none"
+                                />
+                            </div>
+                            <div className="grid grid-cols-2 gap-2">
+                                <div>
+                                    <Label className="text-xs">Priority</Label>
+                                    <Select
+                                        value={form.priority}
+                                        onValueChange={(v) => setForm((f) => ({ ...f, priority: v as TaskPriority }))}
+                                    >
+                                        <SelectTrigger className="mt-1 h-10 rounded-xl">
+                                            <SelectValue />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            {(Object.keys(PRIORITY_META) as TaskPriority[]).map((p) => (
+                                                <SelectItem key={p} value={p}>
+                                                    {PRIORITY_META[p].label}
+                                                </SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
+                                </div>
+                                <div>
+                                    <Label className="text-xs">Status</Label>
+                                    <Select
+                                        value={form.status}
+                                        onValueChange={(v) => setForm((f) => ({ ...f, status: v as TaskStatus }))}
+                                    >
+                                        <SelectTrigger className="mt-1 h-10 rounded-xl">
+                                            <SelectValue />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            {(Object.keys(STATUS_LABEL) as TaskStatus[]).map((s) => (
+                                                <SelectItem key={s} value={s}>
+                                                    {STATUS_LABEL[s]}
+                                                </SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
+                                </div>
+                            </div>
+                            <div>
+                                <Label className="text-xs">Category</Label>
                                 <Select
-                                    value={form.priority}
-                                    onValueChange={(v) => setForm((f) => ({ ...f, priority: v as TaskPriority }))}
+                                    value={form.category}
+                                    onValueChange={(v) => setForm((f) => ({ ...f, category: v }))}
                                 >
                                     <SelectTrigger className="mt-1 h-10 rounded-xl">
                                         <SelectValue />
                                     </SelectTrigger>
                                     <SelectContent>
-                                        {(Object.keys(PRIORITY_META) as TaskPriority[]).map((p) => (
-                                            <SelectItem key={p} value={p}>
-                                                {PRIORITY_META[p].label}
-                                            </SelectItem>
+                                        {DEFAULT_CATEGORIES.map((c) => (
+                                            <SelectItem key={c} value={c}>{c}</SelectItem>
                                         ))}
                                     </SelectContent>
                                 </Select>
                             </div>
                             <div>
-                                <Label className="text-xs">Status</Label>
-                                <Select
-                                    value={form.status}
-                                    onValueChange={(v) => setForm((f) => ({ ...f, status: v as TaskStatus }))}
-                                >
-                                    <SelectTrigger className="mt-1 h-10 rounded-xl">
-                                        <SelectValue />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        {(Object.keys(STATUS_LABEL) as TaskStatus[]).map((s) => (
-                                            <SelectItem key={s} value={s}>
-                                                {STATUS_LABEL[s]}
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
+                                <Label htmlFor="t-due" className="text-xs">Due</Label>
+                                <Input
+                                    id="t-due"
+                                    type="datetime-local"
+                                    value={form.due_at}
+                                    onChange={(e) => setForm((f) => ({ ...f, due_at: e.target.value }))}
+                                    className="mt-1 h-10 rounded-xl"
+                                />
+                                {form.due_at && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setForm((f) => ({ ...f, due_at: "" }))}
+                                        className="text-[11px] text-muted-foreground hover:text-foreground mt-1"
+                                    >
+                                        Clear date
+                                    </button>
+                                )}
                             </div>
                         </div>
-                        <div>
-                            <Label className="text-xs">Category</Label>
-                            <Select
-                                value={form.category}
-                                onValueChange={(v) => setForm((f) => ({ ...f, category: v }))}
+                        <DialogFooter className="gap-2">
+                            <Button
+                                variant="outline"
+                                onClick={() => setEditorOpen(false)}
+                                className="rounded-xl h-10"
+                                disabled={busy}
                             >
-                                <SelectTrigger className="mt-1 h-10 rounded-xl">
-                                    <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    {DEFAULT_CATEGORIES.map((c) => (
-                                        <SelectItem key={c} value={c}>{c}</SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
-                        </div>
-                        <div>
-                            <Label htmlFor="t-due" className="text-xs">Due</Label>
-                            <Input
-                                id="t-due"
-                                type="datetime-local"
-                                value={form.due_at}
-                                onChange={(e) => setForm((f) => ({ ...f, due_at: e.target.value }))}
-                                className="mt-1 h-10 rounded-xl"
-                            />
-                            {form.due_at && (
-                                <button
-                                    type="button"
-                                    onClick={() => setForm((f) => ({ ...f, due_at: "" }))}
-                                    className="text-[11px] text-muted-foreground hover:text-foreground mt-1"
-                                >
-                                    Clear date
-                                </button>
-                            )}
-                        </div>
-                    </div>
-                    <DialogFooter className="gap-2">
-                        <Button
-                            variant="outline"
-                            onClick={() => setEditorOpen(false)}
-                            className="rounded-xl h-10"
-                            disabled={busy}
-                        >
-                            Cancel
-                        </Button>
-                        <Button
-                            onClick={handleSave}
-                            className="rounded-xl h-10"
-                            disabled={busy}
-                        >
-                            {busy ? "Saving…" : editing ? "Save changes" : "Create task"}
-                        </Button>
-                    </DialogFooter>
-                </DialogContent>
+                                Cancel
+                            </Button>
+                            <Button
+                                onClick={handleSave}
+                                className="rounded-xl h-10"
+                                disabled={busy}
+                            >
+                                {busy ? "Saving…" : editing ? "Save changes" : "Create task"}
+                            </Button>
+                        </DialogFooter>
+                    </DialogContent>
+                )}
             </Dialog>
 
             <ConfirmDialog

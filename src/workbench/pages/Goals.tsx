@@ -378,7 +378,7 @@ export default function GoalsPage() {
                             onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
                             placeholder="e.g. Complete 10 clinical procedures"
                             className={INPUT}
-                            autoFocus
+
                         />
                     </SheetField>
 

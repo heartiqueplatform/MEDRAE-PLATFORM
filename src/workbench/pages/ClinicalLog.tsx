@@ -368,7 +368,7 @@ export default function ClinicalLogPage() {
                             onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
                             placeholder="e.g. Inserted urinary catheter"
                             className={INPUT}
-                            autoFocus
+
                         />
                     </SheetField>
 

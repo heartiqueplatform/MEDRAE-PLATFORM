@@ -648,7 +648,7 @@ export default function CalendarPage() {
                             onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
                             placeholder="What's the event?"
                             className={INPUT}
-                            autoFocus
+
                         />
                     </SheetField>
 

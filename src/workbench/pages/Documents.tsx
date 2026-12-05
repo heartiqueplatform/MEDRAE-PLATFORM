@@ -393,7 +393,7 @@ export default function DocumentsPage() {
                             onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
                             placeholder="e.g. NCK practising licence"
                             className={INPUT}
-                            autoFocus
+
                         />
                     </SheetField>
 

@@ -470,7 +470,7 @@ export default function FinancePage() {
                                 setForm((f) => ({ ...f, amount: e.target.value }))
                             }
                             placeholder="0"
-                            autoFocus
+
                             className={`${INPUT} mt-1 tabular-nums`}
                         />
                     </SheetField>

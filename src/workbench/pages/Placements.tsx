@@ -361,7 +361,7 @@ export default function PlacementsPage() {
                                 onChange={(e) => setForm((f) => ({ ...f, institution: e.target.value }))}
                                 placeholder="College / school"
                                 className={INPUT}
-                                autoFocus
+
                             />
                         </SheetField>
                         <SheetField label="Facility">
