@@ -32,6 +32,37 @@ async function loadLogoDataUrl(): Promise<string | null> {
     }
 }
 
+/** Which curricula does this unit belong to? */
+function unitCurricula(u: {
+    curricula?: Curriculum[];
+    curricula_count?: number;
+}): Curriculum[] {
+    if (Array.isArray(u.curricula) && u.curricula.length > 0) {
+        return u.curricula.filter((c) => c === "BSN" || c === "KRCHN");
+    }
+    // Fallback for old cached data with no `curricula` array:
+    if ((u.curricula_count ?? 1) >= 2) return ["BSN", "KRCHN"];
+    return [];
+}
+
+/** Human label for the code line, given the unit and the section we're printing. */
+function codeLabel(
+    u: { code: string; curricula?: Curriculum[]; curricula_count?: number },
+    section: Curriculum | null
+): string {
+    const cs = unitCurricula(u);
+    if (cs.length >= 2) return `${u.code}  ·  Shared (BSN + KRCHN)`;
+    if (cs.length === 1) return `${u.code}  ·  ${cs[0]} only`;
+    // No curricula info (old cache) — don't claim anything
+    if (section === "BSN" || section === "KRCHN") return `${u.code}  ·  ${section} only`;
+    return u.code;
+}
+
+function headerLabel(curriculum: Curriculum): string {
+    if (curriculum === "all") return "All Units";
+    return `${curriculum} Unit List`;
+}
+
 export async function exportUnitsPdf(
     papers: PaperData[],
     curriculum: Curriculum
@@ -49,7 +80,7 @@ export async function exportUnitsPdf(
     if (logo) {
         try {
             doc.addImage(logo, "PNG", W / 2 - logoSize / 2, y, logoSize, logoSize);
-            y += logoSize + 24;   // was +10 — gives the 22pt text room below the logo
+            y += logoSize + 24; // clearance for the 22pt wordmark baseline
         } catch {
             /* fall through to text-only header */
         }
@@ -70,12 +101,12 @@ export async function exportUnitsPdf(
     doc.setTextColor(BRAND_BLACK);
     doc.text(nursing, startX + medraeW, y);
     doc.setTextColor(0);
-    y += 22;
+    y += 26;
 
-    // Subtitle line
+    // Subtitle
     doc.setFont("helvetica", "bold");
     doc.setFontSize(13);
-    doc.text(`${curriculum} Unit List`, W / 2, y, { align: "center" });
+    doc.text(headerLabel(curriculum), W / 2, y, { align: "center" });
     y += 16;
 
     doc.setFont("helvetica", "normal");
@@ -87,67 +118,111 @@ export async function exportUnitsPdf(
 
     const totalUnits = papers.reduce((n, p) => n + p.units.length, 0);
     doc.setFontSize(11);
-    doc.text(`${totalUnits} units across ${papers.length} sections`, W / 2, y, { align: "center" });
+    doc.text(
+        `${totalUnits} units across ${papers.length} sections`,
+        W / 2,
+        y,
+        { align: "center" }
+    );
     y += 18;
 
-    const line = () => {
+    const hr = () => {
         doc.setDrawColor(220);
         doc.line(M, y, W - M, y);
         y += 14;
     };
-    line();
+    hr();
 
-    // ── Sections (unchanged body from before) ──
-    for (const paper of papers) {
-        if (paper.units.length === 0) continue;
-        if (y > H - 120) { doc.addPage(); y = M; }
+    // ── Body ──
+    // For "all", print two labeled sections (BSN first, then KRCHN).
+    // For a single curriculum, print once with no section banner.
+    const sections: Array<{ label: string | null; only: Curriculum | null }> =
+        curriculum === "all"
+            ? [
+                { label: "BSN", only: "BSN" },
+                { label: "KRCHN", only: "KRCHN" },
+            ]
+            : [{ label: null, only: curriculum as Curriculum }];
 
-        doc.setFont("helvetica", "bold");
-        doc.setFontSize(13);
-        doc.text(paper.paper, M, y);
-        y += 6;
-        doc.setFont("helvetica", "normal");
-        doc.setFontSize(9);
-        doc.setTextColor(110);
-        doc.text(`${paper.units.length} units · ${paper.total_questions} questions`, M, y + 6);
-        doc.setTextColor(0);
-        y += 20;
-        line();
+    for (const section of sections) {
+        if (section.label) {
+            // Section banner
+            if (y > H - 120) { doc.addPage(); y = M; }
+            doc.setFont("helvetica", "bold");
+            doc.setFontSize(16);
+            doc.setTextColor(BRAND_RED);
+            doc.text(section.label, M, y);
+            doc.setTextColor(0);
+            y += 18;
+            doc.setDrawColor(200);
+            doc.line(M, y, W - M, y);
+            y += 14;
+        }
 
-        for (const u of paper.units) {
-            const shared = (u.curricula_count ?? 1) >= 2;
-            const codeLine = shared ? `${u.code}  ·  BSN + KRCHN` : u.code;
-            if (y > H - 70) { doc.addPage(); y = M; }
+        for (const paper of papers) {
+            // Which units of this paper go in this section?
+            const units = paper.units.filter((u) => {
+                const cs = unitCurricula(u);
+                if (cs.length === 0) {
+                    // Old cache / unknown — include only in single-curriculum export
+                    return section.only === curriculum;
+                }
+                return section.only ? cs.includes(section.only) : true;
+            });
+            if (units.length === 0) continue;
+
+            if (y > H - 120) { doc.addPage(); y = M; }
 
             doc.setFont("helvetica", "bold");
-            doc.setFontSize(11);
-            const titleLines = doc.splitTextToSize(u.title, W - M * 2);
-            doc.text(titleLines, M, y);
-            y += titleLines.length * 13;
+            doc.setFontSize(13);
+            doc.text(paper.paper, M, y);
+            y += 6;
 
+            const qTotal = units.reduce((n, u) => n + (u.question_count || 0), 0);
             doc.setFont("helvetica", "normal");
             doc.setFontSize(9);
-            doc.setTextColor(90);
-            doc.text(codeLine, M, y);
-            y += 12;
-
-            const meta = `${u.question_count} questions · ${u.level}${u.topic ? ` · ${u.topic}` : ""}`;
-            doc.text(meta, M, y);
-            y += 16;
+            doc.setTextColor(110);
+            doc.text(`${units.length} units · ${qTotal} questions`, M, y + 6);
             doc.setTextColor(0);
+            y += 20;
+            hr();
+
+            for (const u of units) {
+                if (y > H - 70) { doc.addPage(); y = M; }
+
+                doc.setFont("helvetica", "bold");
+                doc.setFontSize(11);
+                const titleLines = doc.splitTextToSize(u.title, W - M * 2);
+                doc.text(titleLines, M, y);
+                y += titleLines.length * 13;
+
+                doc.setFont("helvetica", "normal");
+                doc.setFontSize(9);
+                doc.setTextColor(90);
+                doc.text(codeLabel(u, section.only), M, y);
+                y += 12;
+
+                const meta = `${u.question_count} questions · ${u.level}${u.topic ? ` · ${u.topic}` : ""
+                    }`;
+                doc.text(meta, M, y);
+                y += 16;
+                doc.setTextColor(0);
+            }
+            y += 8;
         }
-        y += 8;
     }
 
-    // Footer
+    // ── Footer ──
     const pages = doc.getNumberOfPages();
+    const footerTag = curriculum === "all" ? "All Units" : curriculum;
     for (let i = 1; i <= pages; i++) {
         doc.setPage(i);
         doc.setFontSize(8);
         doc.setTextColor(140);
-        doc.text(`Medrae Nursing · ${curriculum} · page ${i} of ${pages}`, M, H - 20);
+        doc.text(`Medrae Nursing · ${footerTag} · page ${i} of ${pages}`, M, H - 20);
     }
 
     const safeDate = new Date().toISOString().slice(0, 10);
-    doc.save(`Medrae-${curriculum}-units-${safeDate}.pdf`);
+    const safeName = curriculum === "all" ? "All" : curriculum;
+    doc.save(`Medrae-${safeName}-units-${safeDate}.pdf`);
 }

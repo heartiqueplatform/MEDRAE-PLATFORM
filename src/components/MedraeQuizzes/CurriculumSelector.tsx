@@ -11,6 +11,12 @@ type Props = {
     papers: PaperData[];
 };
 
+const OPTIONS: { value: Curriculum; label: string }[] = [
+    { value: "KRCHN", label: "KRCHN" },
+    { value: "BSN", label: "BSN" },
+    { value: "all", label: "All" },
+];
+
 export function CurriculumSelector({ curriculum, onChange, papers }: Props) {
     const [exportOpen, setExportOpen] = useState(false);
     const [exporting, setExporting] = useState<Curriculum | null>(null);
@@ -30,20 +36,20 @@ export function CurriculumSelector({ curriculum, onChange, papers }: Props) {
     return (
         <>
             <div className="flex gap-2 px-4 md:px-0 pt-2 items-stretch">
-                {(["KRCHN", "BSN"] as const).map((c) => {
-                    const isActive = curriculum === c;
+                {OPTIONS.map(({ value, label }) => {
+                    const isActive = curriculum === value;
                     return (
                         <button
-                            key={c}
-                            onClick={() => onChange(c)}
+                            key={value}
+                            onClick={() => onChange(value)}
                             aria-pressed={isActive}
-                            className={`flex-1 sm:flex-none sm:min-w-[110px] px-4 py-2.5 rounded-xl text-[12px] md:text-sm font-bold transition-all touch-manipulation
+                            className={`flex-1 sm:flex-none sm:min-w-[80px] px-4 py-2.5 rounded-xl text-[12px] md:text-sm font-bold transition-all touch-manipulation
                 ${isActive
                                     ? "bg-blue-600 text-white shadow-sm shadow-blue-500/30"
                                     : "bg-slate-100 dark:bg-white/[0.06] text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-white/[0.1]"
                                 }`}
                         >
-                            {c}
+                            {label}
                         </button>
                     );
                 })}
@@ -78,24 +84,27 @@ export function CurriculumSelector({ curriculum, onChange, papers }: Props) {
                         Choose which curriculum you want to export.
                     </p>
 
-                    <div className="grid grid-cols-2 gap-2">
-                        {(["KRCHN", "BSN"] as const).map((c) => (
-                            <button
-                                key={c}
-                                onClick={() => handleExport(c)}
-                                disabled={!!exporting}
-                                className={`flex flex-col items-center justify-center gap-1.5 h-20 rounded-xl font-bold transition-all
+                    <div className="grid grid-cols-3 gap-2">
+                        {OPTIONS.map(({ value, label }) => {
+                            const isBuilding = exporting === value;
+                            return (
+                                <button
+                                    key={value}
+                                    onClick={() => handleExport(value)}
+                                    disabled={!!exporting}
+                                    className={`flex flex-col items-center justify-center gap-1.5 h-20 rounded-xl font-bold transition-all
                   active:scale-[0.97] disabled:opacity-60 touch-manipulation
-                  ${exporting === c
-                                        ? "bg-blue-600 text-white"
-                                        : "bg-slate-100 dark:bg-white/[0.06] text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-white/[0.1]"
-                                    }`}
-                            >
-                                <Download className="w-5 h-5" />
-                                <span className="text-sm">{c}</span>
-                                {exporting === c && <span className="text-[10px] opacity-80">Building…</span>}
-                            </button>
-                        ))}
+                  ${isBuilding
+                                            ? "bg-blue-600 text-white"
+                                            : "bg-slate-100 dark:bg-white/[0.06] text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-white/[0.1]"
+                                        }`}
+                                >
+                                    <Download className="w-5 h-5" />
+                                    <span className="text-sm">{label}</span>
+                                    {isBuilding && <span className="text-[10px] opacity-80">Building…</span>}
+                                </button>
+                            );
+                        })}
                     </div>
 
                     <button

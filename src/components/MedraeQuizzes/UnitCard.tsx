@@ -229,15 +229,40 @@ export function UnitCard({
                         <Badge variant="secondary" className="bg-slate-100 dark:bg-white/[0.06] text-slate-600 dark:text-slate-300 border-none font-bold text-[8px] px-1.5 py-0 leading-none h-4">
                             {unit.code}
                         </Badge>
-                        {(unit.curricula_count ?? 1) >= 2 && (
-                            <span
-                                className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-teal-100 text-teal-700 dark:bg-teal-400/10 dark:text-teal-300"
-                                title="This unit is available in both BSN and KRCHN"
-                            >
-                                <Layers size={10} className="shrink-0" />
-                                BSN <span className="opacity-50">+</span> KRCHN
-                            </span>
-                        )}
+                        {(() => {
+                            const cs = Array.isArray(unit.curricula) && unit.curricula.length > 0
+                                ? unit.curricula.filter((c) => c === "BSN" || c === "KRCHN")
+                                : (unit.curricula_count ?? 1) >= 2
+                                    ? (["BSN", "KRCHN"] as const)
+                                    : [];
+
+                            if (cs.length >= 2) {
+                                return (
+                                    <span
+                                        className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-teal-100 text-teal-700 dark:bg-teal-400/10 dark:text-teal-300"
+                                        title="This unit is available in both BSN and KRCHN"
+                                    >
+                                        <Layers size={10} className="shrink-0" />
+                                        BSN <span className="opacity-50">+</span> KRCHN
+                                    </span>
+                                );
+                            }
+                            if (cs.length === 1) {
+                                const only = cs[0];
+                                const cls = only === "BSN"
+                                    ? "bg-indigo-100 text-indigo-700 dark:bg-indigo-400/10 dark:text-indigo-300"
+                                    : "bg-amber-100 text-amber-700 dark:bg-amber-400/10 dark:text-amber-300";
+                                return (
+                                    <span
+                                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${cls}`}
+                                        title={`Available in ${only} only`}
+                                    >
+                                        {only} only
+                                    </span>
+                                );
+                            }
+                            return null;
+                        })()}
                         <Badge variant={getLevelVariant(unit.level)} className="font-bold border-none">
                             {unit.level}
                         </Badge>

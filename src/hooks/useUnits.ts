@@ -2,7 +2,7 @@
 import { useEffect, useState, useCallback, useRef } from "react";
 import { supabase } from "@/lib/supabaseClient";
 
-export type Curriculum = "BSN" | "KRCHN";
+export type Curriculum = "KRCHN" | "BSN" | "all";
 
 export interface Unit {
     id: string;
@@ -35,6 +35,9 @@ export interface Unit {
 
     // 🆕 how many curricula this quiz is mapped to (1 = specific, 2 = shared)
     curricula_count?: number;
+
+    /** Which curricula this unit belongs to. ["KRCHN"], ["BSN"], or both. */
+    curricula?: Curriculum[];
 }
 
 export interface PaperData {
@@ -49,7 +52,7 @@ export interface PaperData {
 
 // ⬅️ v11 — curriculum-scoped cache. Each curriculum gets its own key so
 // BSN and KRCHN never overwrite each other's cached unit lists.
-const UNITS_CACHE_KEY_BASE = "dynamic_units_cache_v11";
+const UNITS_CACHE_KEY_BASE = "dynamic_units_cache_v12";
 const cacheKeyFor = (c: Curriculum) => `${UNITS_CACHE_KEY_BASE}:${c}`;
 
 const CACHE_DURATION = 60 * 60 * 1000; // 1 hour — ONLINE only
@@ -293,7 +296,8 @@ const getPaperFromUnitCode = (
 
 const transformUnits = (
     quizzes: any[],
-    curriculaCountByQuizId: Map<string, number> = new Map()
+    curriculaCountByQuizId: Map<string, number> = new Map(),
+    curriculaByQuizId: Map<string, Set<Curriculum>> = new Map()
 ): { allUnits: Unit[]; papersMap: Map<number, PaperData> } => {
     const uniqueUnitsMap = new Map<string, Unit>();
 
@@ -333,6 +337,9 @@ const transformUnits = (
 
                 // 🆕 1 = curriculum-specific, 2 = shared between BSN & KRCHN
                 curricula_count: curriculaCountByQuizId.get(quiz.id) ?? 1,
+                curricula: Array.from(curriculaByQuizId.get(quiz.id) ?? []).filter(
+                    (c): c is Curriculum => c === "KRCHN" || c === "BSN"
+                ),
             });
         }
     });
@@ -460,21 +467,33 @@ export function useUnits(curriculum: Curriculum = "KRCHN") {
 
         try {
             // ── STEP 1: get the quiz IDs linked to this curriculum ──
-            const { data: linkRows, error: linkError } = await supabase
-                .from("quiz_curricula")
-                .select("quiz_id")
-                .eq("curriculum", curriculum);
+            // ── STEP 1: get the quiz IDs linked to this curriculum ──
+            // For "all", pull every link row (no curriculum filter) so BSN-only,
+            // KRCHN-only, and Shared units all come through.
+            const linkQuery = supabase.from("quiz_curricula").select("quiz_id, curriculum");
+            const { data: linkRows, error: linkError } =
+                curriculum === "all"
+                    ? await linkQuery
+                    : await linkQuery.eq("curriculum", curriculum);
 
             if (linkError) throw linkError;
 
-            const quizIds = (linkRows ?? [])
-                .map((r) => r.quiz_id)
-                .filter((id): id is string => !!id);
+            // Remember which curricula each quiz belongs to — used for per-card chips.
+            const curriculaByQuizId = new Map<string, Set<Curriculum>>();
+            for (const row of linkRows ?? []) {
+                if (!row?.quiz_id || !row?.curriculum) continue;
+                if (!curriculaByQuizId.has(row.quiz_id)) curriculaByQuizId.set(row.quiz_id, new Set());
+                curriculaByQuizId.get(row.quiz_id)!.add(row.curriculum as Curriculum);
+            }
+
+            const quizIds = Array.from(curriculaByQuizId.keys());
 
             if (quizIds.length === 0) {
-                // No quizzes mapped to this curriculum yet — clean empty state,
-                // not an error. Fall through to the cache/shell below.
-                throw new Error(`No ${curriculum} units mapped yet`);
+                throw new Error(
+                    curriculum === "all"
+                        ? "No units mapped yet"
+                        : `No ${curriculum} units mapped yet`
+                );
             }
 
             // ── STEP 2: fetch those quizzes ──
@@ -482,66 +501,48 @@ export function useUnits(curriculum: Curriculum = "KRCHN") {
                 .from("quizzes")
                 .select(
                     `
-                    id,
-                    unit_code,
-                    title,
-                    description,
-                    topic,
-                    course,
-                    block,
-                    unit,
-                    quiz_type,
-                    is_free,
-                    question_count,
-                    image_url,
-                    image_alt,
-                    accent_color,
-                    created_by,
-                    profiles:created_by (
-                        name,
-                        avatar_url,
-                        role,
-                        institution,
-                        is_verified_contributor,
-                        contributor_tier,
-                        nck_license_verified
-                    )
-                    `
+        id,
+        unit_code,
+        title,
+        description,
+        topic,
+        course,
+        block,
+        unit,
+        quiz_type,
+        is_free,
+        question_count,
+        image_url,
+        image_alt,
+        accent_color,
+        created_by,
+        profiles:created_by (
+            name,
+            avatar_url,
+            role,
+            institution,
+            is_verified_contributor,
+            contributor_tier,
+            nck_license_verified
+        )
+        `
                 )
                 .in("id", quizIds)
                 .eq("is_active", true)
                 .order("created_at", { ascending: true });
 
             if (fetchError) throw fetchError;
+            if (!data || data.length === 0) throw new Error("No units found");
 
-            if (!data || data.length === 0) {
-                throw new Error("No units found");
-            }
-
-            // ── STEP 3: how many curricula is each quiz mapped to? ──
-            // Shared units (HNX1/HNX2) have 2 rows in quiz_curricula; BSN-only
-            // placeholders have 1. This drives the "Shared" badge in the UI.
+            // ── STEP 3: derive curricula count from STEP 1 (no extra query) ──
             const curriculaCountByQuizId = new Map<string, number>();
-            const { data: allLinks, error: allLinksError } = await supabase
-                .from("quiz_curricula")
-                .select("quiz_id, curriculum");
-
-            if (!allLinksError && allLinks) {
-                const sets = new Map<string, Set<string>>();
-                for (const row of allLinks) {
-                    if (!row?.quiz_id || !row?.curriculum) continue;
-                    if (!sets.has(row.quiz_id)) sets.set(row.quiz_id, new Set());
-                    sets.get(row.quiz_id)!.add(row.curriculum);
-                }
-                for (const [qid, currSet] of sets) {
-                    curriculaCountByQuizId.set(qid, currSet.size);
-                }
+            for (const [qid, currSet] of curriculaByQuizId) {
+                curriculaCountByQuizId.set(qid, currSet.size);
             }
-            // Non-fatal: if this query fails we just show no "Shared" badge.
-
             const { allUnits: transformedUnits, papersMap } = transformUnits(
                 data,
-                curriculaCountByQuizId
+                curriculaCountByQuizId,
+                curriculaByQuizId
             );
             const papersArray = mergeHelpPaper(
                 Array.from(papersMap.values()).sort(

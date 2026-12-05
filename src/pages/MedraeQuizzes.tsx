@@ -184,7 +184,7 @@ export function MedraeQuizzes() {
   const [curriculum, setCurriculum] = useState<Curriculum>(() => {
     if (typeof window === "undefined") return "KRCHN";
     const stored = localStorage.getItem(CURRICULUM_STORAGE_KEY);
-    return stored === "BSN" || stored === "KRCHN" ? stored : "KRCHN";
+    return stored === "BSN" || stored === "KRCHN" || stored === "all" ? stored : "KRCHN";
   });
 
   useEffect(() => {
