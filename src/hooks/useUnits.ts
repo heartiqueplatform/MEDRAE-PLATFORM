@@ -2,6 +2,8 @@
 import { useEffect, useState, useCallback, useRef } from "react";
 import { supabase } from "@/lib/supabaseClient";
 
+export type Curriculum = "BSN" | "KRCHN";
+
 export interface Unit {
     id: string;
     code: string;
@@ -30,6 +32,9 @@ export interface Unit {
     creator_verified?: boolean | null;
     creator_tier?: string | null;
     creator_nck_verified?: boolean | null;
+
+    // 🆕 how many curricula this quiz is mapped to (1 = specific, 2 = shared)
+    curricula_count?: number;
 }
 
 export interface PaperData {
@@ -42,16 +47,21 @@ export interface PaperData {
     description: string;
 }
 
-const UNITS_CACHE_KEY = "dynamic_units_cache_v10"; // ⬅️ bumped — adds creator + trust fields
+// ⬅️ v11 — curriculum-scoped cache. Each curriculum gets its own key so
+// BSN and KRCHN never overwrite each other's cached unit lists.
+const UNITS_CACHE_KEY_BASE = "dynamic_units_cache_v11";
+const cacheKeyFor = (c: Curriculum) => `${UNITS_CACHE_KEY_BASE}:${c}`;
+
 const CACHE_DURATION = 60 * 60 * 1000; // 1 hour — ONLINE only
 const MIN_FETCH_INTERVAL = 5 * 60 * 1000; // 5 minutes
 
-// Memory cache
-let cachedPapers: PaperData[] | null = null;
-let cachedAllUnits: Unit[] | null = null;
-let cacheTimestamp = 0;
+// Memory cache — keyed per curriculum so switching tabs doesn't thrash.
+const memCache = new Map<
+    Curriculum,
+    { papers: PaperData[]; allUnits: Unit[]; timestamp: number; lastFetchTime: number }
+>();
+
 let fetchInProgress = false;
-let lastFetchTime = 0;
 
 // ---------------------------------------------------------------
 // 🆘 STATIC HELP PAPER — edit freely, no DB needed
@@ -177,10 +187,11 @@ const isOffline = (): boolean =>
     typeof navigator !== "undefined" && navigator.onLine === false;
 
 const getCachedUnits = (
+    curriculum: Curriculum,
     ignoreTTL = false
 ): { papers: PaperData[]; allUnits: Unit[] } | null => {
     try {
-        const cached = localStorage.getItem(UNITS_CACHE_KEY);
+        const cached = localStorage.getItem(cacheKeyFor(curriculum));
         if (!cached) return null;
 
         const { papers, allUnits, timestamp } = JSON.parse(cached);
@@ -196,20 +207,27 @@ const getCachedUnits = (
     }
 };
 
-const saveUnitsToCache = (papers: PaperData[], allUnits: Unit[]) => {
+const saveUnitsToCache = (
+    curriculum: Curriculum,
+    papers: PaperData[],
+    allUnits: Unit[]
+) => {
     try {
         const merged = mergeHelpPaper(papers);
         localStorage.setItem(
-            UNITS_CACHE_KEY,
+            cacheKeyFor(curriculum),
             JSON.stringify({
                 papers: merged,
                 allUnits,
                 timestamp: Date.now(),
             })
         );
-        cachedPapers = merged;
-        cachedAllUnits = allUnits;
-        cacheTimestamp = Date.now();
+        memCache.set(curriculum, {
+            papers: merged,
+            allUnits,
+            timestamp: Date.now(),
+            lastFetchTime: Date.now(),
+        });
     } catch (error) {
         console.error("Failed to cache units:", error);
     }
@@ -274,7 +292,8 @@ const getPaperFromUnitCode = (
 };
 
 const transformUnits = (
-    quizzes: any[]
+    quizzes: any[],
+    curriculaCountByQuizId: Map<string, number> = new Map()
 ): { allUnits: Unit[]; papersMap: Map<number, PaperData> } => {
     const uniqueUnitsMap = new Map<string, Unit>();
 
@@ -311,6 +330,9 @@ const transformUnits = (
                 creator_verified: quiz.profiles?.is_verified_contributor ?? null,
                 creator_tier: quiz.profiles?.contributor_tier ?? null,
                 creator_nck_verified: quiz.profiles?.nck_license_verified ?? null,
+
+                // 🆕 1 = curriculum-specific, 2 = shared between BSN & KRCHN
+                curricula_count: curriculaCountByQuizId.get(quiz.id) ?? 1,
             });
         }
     });
@@ -348,14 +370,17 @@ const transformUnits = (
 // Hook
 // ---------------------------------------------------------------
 
-export function useUnits() {
+export function useUnits(curriculum: Curriculum = "KRCHN") {
     const [papers, setPapers] = useState<PaperData[]>(() => {
         if (typeof window === "undefined") return [HELP_PAPER];
-        const cached = getCachedUnits(isOffline());
+        const cached = getCachedUnits(curriculum, isOffline());
         if (cached) {
-            cachedPapers = cached.papers;
-            cachedAllUnits = cached.allUnits;
-            cacheTimestamp = Date.now();
+            memCache.set(curriculum, {
+                papers: cached.papers,
+                allUnits: cached.allUnits,
+                timestamp: Date.now(),
+                lastFetchTime: Date.now(),
+            });
             return mergeHelpPaper(cached.papers);
         }
         return [HELP_PAPER];
@@ -363,14 +388,14 @@ export function useUnits() {
 
     const [allUnits, setAllUnits] = useState<Unit[]>(() => {
         if (typeof window === "undefined") return HELP_PAPER.units;
-        const cached = getCachedUnits(isOffline());
+        const cached = getCachedUnits(curriculum, isOffline());
         if (cached) return cached.allUnits;
         return HELP_PAPER.units;
     });
 
     const [loading, setLoading] = useState<boolean>(() => {
         if (typeof window === "undefined") return true;
-        return getCachedUnits(isOffline()) === null;
+        return getCachedUnits(curriculum, isOffline()) === null;
     });
 
     const [error, setError] = useState<string | null>(null);
@@ -388,9 +413,27 @@ export function useUnits() {
         };
     }, []);
 
+    // When the curriculum changes, swap in that curriculum's cache (or clear
+    // to the HELP-only shell) and let the fetch effect below repopulate.
+    useEffect(() => {
+        if (typeof window === "undefined") return;
+        const cached = getCachedUnits(curriculum, isOffline());
+        if (cached) {
+            setPapers(mergeHelpPaper(cached.papers));
+            setAllUnits(cached.allUnits);
+            setLoading(false);
+            setError(null);
+        } else {
+            setPapers([HELP_PAPER]);
+            setAllUnits(HELP_PAPER.units);
+            setLoading(!isOffline());
+            setError(null);
+        }
+    }, [curriculum]);
+
     const fetchUnits = useCallback(async () => {
         if (isOffline()) {
-            const cached = getCachedUnits(true);
+            const cached = getCachedUnits(curriculum, true);
             if (cached && isMounted.current) {
                 setPapers(mergeHelpPaper(cached.papers));
                 setAllUnits(cached.allUnits);
@@ -401,11 +444,12 @@ export function useUnits() {
         }
 
         const now = Date.now();
+        const mem = memCache.get(curriculum);
 
-        if (now - lastFetchTime < MIN_FETCH_INTERVAL && cachedPapers) {
+        if (mem && now - mem.lastFetchTime < MIN_FETCH_INTERVAL) {
             if (isMounted.current) {
-                setPapers(mergeHelpPaper(cachedPapers));
-                setAllUnits(cachedAllUnits || []);
+                setPapers(mergeHelpPaper(mem.papers));
+                setAllUnits(mem.allUnits);
                 setLoading(false);
             }
             return;
@@ -413,9 +457,27 @@ export function useUnits() {
 
         if (fetchInProgress) return;
         fetchInProgress = true;
-        lastFetchTime = now;
 
         try {
+            // ── STEP 1: get the quiz IDs linked to this curriculum ──
+            const { data: linkRows, error: linkError } = await supabase
+                .from("quiz_curricula")
+                .select("quiz_id")
+                .eq("curriculum", curriculum);
+
+            if (linkError) throw linkError;
+
+            const quizIds = (linkRows ?? [])
+                .map((r) => r.quiz_id)
+                .filter((id): id is string => !!id);
+
+            if (quizIds.length === 0) {
+                // No quizzes mapped to this curriculum yet — clean empty state,
+                // not an error. Fall through to the cache/shell below.
+                throw new Error(`No ${curriculum} units mapped yet`);
+            }
+
+            // ── STEP 2: fetch those quizzes ──
             const { data, error: fetchError } = await supabase
                 .from("quizzes")
                 .select(
@@ -446,6 +508,7 @@ export function useUnits() {
                     )
                     `
                 )
+                .in("id", quizIds)
                 .eq("is_active", true)
                 .order("created_at", { ascending: true });
 
@@ -455,7 +518,31 @@ export function useUnits() {
                 throw new Error("No units found");
             }
 
-            const { allUnits: transformedUnits, papersMap } = transformUnits(data);
+            // ── STEP 3: how many curricula is each quiz mapped to? ──
+            // Shared units (HNX1/HNX2) have 2 rows in quiz_curricula; BSN-only
+            // placeholders have 1. This drives the "Shared" badge in the UI.
+            const curriculaCountByQuizId = new Map<string, number>();
+            const { data: allLinks, error: allLinksError } = await supabase
+                .from("quiz_curricula")
+                .select("quiz_id, curriculum");
+
+            if (!allLinksError && allLinks) {
+                const sets = new Map<string, Set<string>>();
+                for (const row of allLinks) {
+                    if (!row?.quiz_id || !row?.curriculum) continue;
+                    if (!sets.has(row.quiz_id)) sets.set(row.quiz_id, new Set());
+                    sets.get(row.quiz_id)!.add(row.curriculum);
+                }
+                for (const [qid, currSet] of sets) {
+                    curriculaCountByQuizId.set(qid, currSet.size);
+                }
+            }
+            // Non-fatal: if this query fails we just show no "Shared" badge.
+
+            const { allUnits: transformedUnits, papersMap } = transformUnits(
+                data,
+                curriculaCountByQuizId
+            );
             const papersArray = mergeHelpPaper(
                 Array.from(papersMap.values()).sort(
                     (a, b) => a.paperNumber - b.paperNumber
@@ -466,12 +553,12 @@ export function useUnits() {
                 setPapers(papersArray);
                 setAllUnits(transformedUnits);
                 setError(null);
-                saveUnitsToCache(papersArray, transformedUnits);
+                saveUnitsToCache(curriculum, papersArray, transformedUnits);
             }
         } catch (err) {
             console.error("Error fetching units:", err);
 
-            const cached = getCachedUnits(true);
+            const cached = getCachedUnits(curriculum, true);
             if (cached && cached.papers.length > 0) {
                 if (isMounted.current) {
                     setPapers(mergeHelpPaper(cached.papers));
@@ -489,7 +576,7 @@ export function useUnits() {
             if (isMounted.current) setLoading(false);
             fetchInProgress = false;
         }
-    }, []);
+    }, [curriculum]);
 
     useEffect(() => {
         const timer = setTimeout(() => {
@@ -505,8 +592,11 @@ export function useUnits() {
                 if (visibilityTimeout) clearTimeout(visibilityTimeout);
                 visibilityTimeout = setTimeout(() => {
                     if (isOffline()) return;
-                    const cached = getCachedUnits();
-                    if (!cached || Date.now() - cacheTimestamp > 30 * 60 * 1000) {
+                    const cached = getCachedUnits(curriculum);
+                    const mem = memCache.get(curriculum);
+                    const stale =
+                        !cached || !mem || Date.now() - mem.timestamp > 30 * 60 * 1000;
+                    if (stale) {
                         fetchUnits();
                     }
                 }, 500);
@@ -518,7 +608,7 @@ export function useUnits() {
             document.removeEventListener("visibilitychange", handleVisibilityChange);
             if (visibilityTimeout) clearTimeout(visibilityTimeout);
         };
-    }, [fetchUnits]);
+    }, [fetchUnits, curriculum]);
 
     useEffect(() => {
         const handleOnline = () => {
@@ -530,7 +620,7 @@ export function useUnits() {
 
     useEffect(() => {
         const handleStorageChange = (e: StorageEvent) => {
-            if (e.key === UNITS_CACHE_KEY && e.newValue && isMounted.current) {
+            if (e.key === cacheKeyFor(curriculum) && e.newValue && isMounted.current) {
                 try {
                     const { papers: cachedPapersData, allUnits: cachedUnitsData } =
                         JSON.parse(e.newValue);
@@ -538,9 +628,12 @@ export function useUnits() {
                         const merged = mergeHelpPaper(cachedPapersData);
                         setPapers(merged);
                         setAllUnits(cachedUnitsData);
-                        cachedPapers = merged;
-                        cachedAllUnits = cachedUnitsData;
-                        cacheTimestamp = Date.now();
+                        memCache.set(curriculum, {
+                            papers: merged,
+                            allUnits: cachedUnitsData,
+                            timestamp: Date.now(),
+                            lastFetchTime: Date.now(),
+                        });
                     }
                 } catch (err) {
                     console.error("Failed to parse storage event:", err);
@@ -550,17 +643,15 @@ export function useUnits() {
 
         window.addEventListener("storage", handleStorageChange);
         return () => window.removeEventListener("storage", handleStorageChange);
-    }, []);
+    }, [curriculum]);
 
     const refreshUnits = useCallback(async () => {
         if (!isOffline()) {
-            localStorage.removeItem(UNITS_CACHE_KEY);
-            cachedPapers = null;
-            cachedAllUnits = null;
-            cacheTimestamp = 0;
+            localStorage.removeItem(cacheKeyFor(curriculum));
+            memCache.delete(curriculum);
         }
         await fetchUnits();
-    }, [fetchUnits]);
+    }, [fetchUnits, curriculum]);
 
     const getUnitsByPaper = useCallback(
         (paperNumber: number) => papers.find((p) => p.paperNumber === paperNumber),
@@ -577,6 +668,7 @@ export function useUnits() {
         allUnits,
         loading,
         error,
+        curriculum,
         refreshUnits,
         getUnitsByPaper,
         getUnitByCode,
@@ -584,21 +676,21 @@ export function useUnits() {
 }
 
 // ✅ Optional: Lightweight hook for just units count
-export function useUnitsCount() {
-    const { allUnits, loading } = useUnits();
+export function useUnitsCount(curriculum: Curriculum = "KRCHN") {
+    const { allUnits, loading } = useUnits(curriculum);
     return { count: allUnits.length, loading };
 }
 
 // ✅ Optional: Hook for free units only
-export function useFreeUnits() {
-    const { allUnits, loading } = useUnits();
+export function useFreeUnits(curriculum: Curriculum = "KRCHN") {
+    const { allUnits, loading } = useUnits(curriculum);
     const freeUnits = allUnits.filter((unit) => unit.is_free);
     return { freeUnits, count: freeUnits.length, loading };
 }
 
 // ✅ Optional: Hook for fun/riddle units only (FUN prefix)
-export function useFunUnits() {
-    const { allUnits, loading } = useUnits();
+export function useFunUnits(curriculum: Curriculum = "KRCHN") {
+    const { allUnits, loading } = useUnits(curriculum);
     const funUnits = allUnits.filter((unit) => unit.code.startsWith("FUN"));
     return { funUnits, count: funUnits.length, loading };
 }
