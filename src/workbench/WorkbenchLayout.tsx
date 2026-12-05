@@ -468,7 +468,7 @@ export function WorkbenchLayout() {
     );
 
     return (
-        <div className="h-[100dvh] w-full flex bg-background overflow-hidden">
+        <div className="h-[100svh] w-full flex bg-background overflow-hidden">
             <DesktopRail
                 items={drawerItems}
                 displayName={displayName}
@@ -515,9 +515,9 @@ export function WorkbenchLayout() {
                     id="workbench-scroll"
                     tabIndex={-1}
                     className="flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden no-scrollbar
-                               focus:outline-none"
+               focus:outline-none overscroll-contain"
                 >
-                    <div className="mx-auto max-w-5xl px-4 md:px-6 lg:px-8 py-4 md:py-6 pb-24 lg:pb-6">
+                    <div className="mx-auto max-w-5xl px-4 md:px-6 lg:px-8 py-4 md:py-6 pb-6">
                         <Outlet />
                     </div>
                 </main>
