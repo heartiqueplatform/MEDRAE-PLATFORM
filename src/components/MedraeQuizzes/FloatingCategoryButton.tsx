@@ -96,7 +96,7 @@ export function FloatingCategoryButton({ activeCategory, onSelect }: Props) {
                         exit={{ opacity: 0 }}
                         transition={{ duration: 0.12 }}
                         onClick={() => setOpen(false)}
-                        className="fixed inset-0 z-[60] bg-black/30"
+                        className="fixed inset-0 z-[99999] bg-black/30"
                         aria-hidden="true"
                     />
                 )}
@@ -104,7 +104,7 @@ export function FloatingCategoryButton({ activeCategory, onSelect }: Props) {
 
             {/* Floating stack — lifted above the 4rem bottom tab bar */}
             <div
-                className="fixed right-4 z-[70] flex flex-col items-end gap-2.5 pointer-events-none"
+                className="fixed right-4 z-[99999999] flex flex-col items-end gap-2.5 pointer-events-none"
                 style={{
                     bottom: "calc(6rem + env(safe-area-inset-bottom, 0px))",
                 }}
