@@ -9,6 +9,9 @@ import { VlcVolumeSlider } from "./VlcVolumeSlider";
 import { EpisodeRow } from "./EpisodeRow";
 import { fmtTime, fmtDate } from "./utils";
 
+const SWIPE_THRESHOLD_PX = 80;
+const SWIPE_VELOCITY_THRESHOLD = 400;
+
 export const PlayerContent = React.memo(function PlayerContent(props: any) {
     const {
         artworkSrc, isPlaying, currentTrack, progress, currentTime, totalDuration,
@@ -62,10 +65,25 @@ export const PlayerContent = React.memo(function PlayerContent(props: any) {
     const effectiveVolume = muted ? 0 : volume;
     const volPct = Math.round(effectiveVolume * 100);
 
+    // ── Swipe on artwork → next / prev ──
+    const handleArtworkDragEnd = useCallback(
+        (_e: unknown, info: { offset: { x: number; y: number }; velocity: { x: number; y: number } }) => {
+            const { offset, velocity } = info;
+            const swipeX =
+                Math.abs(offset.x) > SWIPE_THRESHOLD_PX ||
+                Math.abs(velocity.x) > SWIPE_VELOCITY_THRESHOLD;
+            if (!swipeX) return;
+            // swipe left (negative x) → next ; swipe right (positive x) → prev
+            if (offset.x < 0) onNext?.();
+            else onPrev?.();
+        },
+        [onNext, onPrev]
+    );
+
     if (showSkeleton) {
         return (
-            <div className="w-full flex flex-col items-center animate-pulse">
-                <div className="w-full max-w-[320px] md:max-w-[340px] aspect-square rounded-[2rem] bg-slate-200 dark:bg-gh-hover" />
+            <div className="w-full flex flex-col items-center animate-pulse px-4">
+                <div className="w-[78vw] max-w-[320px] md:max-w-[340px] aspect-square rounded-[2rem] bg-slate-200 dark:bg-gh-hover" />
                 <div className="w-full mt-6 space-y-3">
                     <div className="h-4 rounded-full bg-slate-200 dark:bg-gh-hover mx-auto" style={{ width: "70%" }} />
                     <div className="h-3 rounded-full bg-slate-200 dark:bg-gh-hover mx-auto" style={{ width: "40%" }} />
@@ -85,16 +103,27 @@ export const PlayerContent = React.memo(function PlayerContent(props: any) {
     }
 
     return (
-        <div className="w-full flex flex-col">
+        <div className="w-full flex flex-col px-4 md:px-0">
+            {/* ── Artwork — centered card, swipeable ── */}
             <div className="flex justify-center">
-                <div className="relative w-[72vw] max-w-[320px] md:max-w-[340px] aspect-square rounded-[2rem] overflow-hidden bg-slate-100 dark:bg-gh-card">
+                <motion.div
+                    key={currentTrackSrc || "artwork"}
+                    drag="x"
+                    dragConstraints={{ left: 0, right: 0 }}
+                    dragElastic={0.35}
+                    dragMomentum={false}
+                    onDragEnd={handleArtworkDragEnd}
+                    whileTap={{ cursor: "grabbing" }}
+                    className="relative w-[78vw] max-w-[320px] md:max-w-[340px] aspect-square rounded-[2rem] overflow-hidden bg-slate-100 dark:bg-gh-card shadow-[0_20px_50px_-20px_rgba(0,0,0,0.25)] dark:shadow-[0_20px_50px_-20px_rgba(0,0,0,0.6)] touch-pan-y cursor-grab"
+                >
                     {artworkSrc ? (
                         <img
                             src={artworkSrc}
                             alt={currentTrack?.showTitle ?? "Artwork"}
                             loading="lazy"
                             decoding="async"
-                            className={`absolute inset-0 w-full h-full object-cover transition-transform duration-[6000ms] ease-out ${isPlaying ? "scale-105" : "scale-100"}`}
+                            draggable={false}
+                            className={`absolute inset-0 w-full h-full object-cover select-none pointer-events-none transition-transform duration-[6000ms] ease-out ${isPlaying ? "scale-105" : "scale-100"}`}
                         />
                     ) : (
                         <div className="absolute inset-0 flex items-center justify-center">
@@ -113,12 +142,13 @@ export const PlayerContent = React.memo(function PlayerContent(props: any) {
                             ))}
                         </div>
                     )}
-                </div>
+                </motion.div>
             </div>
 
+            {/* ── Text + controls ── */}
             <div className="w-full mt-6">
-                <div className="text-center">
-                    <h2 className="text-lg md:text-xl font-bold text-slate-900 dark:text-gh-text leading-snug line-clamp-2 px-2">
+                <div className="text-center px-2">
+                    <h2 className="text-lg md:text-xl font-bold text-slate-900 dark:text-gh-text leading-snug line-clamp-2">
                         {currentTrack?.name || "Pick an episode"}
                     </h2>
                     <p className="mt-1 text-[11px] font-semibold text-blue-600 dark:text-blue-400 uppercase tracking-widest">

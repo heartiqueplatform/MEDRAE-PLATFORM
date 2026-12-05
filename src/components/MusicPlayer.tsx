@@ -897,14 +897,12 @@ export const MusicPlayer = ({ forceOpen = false }: { forceOpen?: boolean } = {})
                                             animate={{ opacity: 1 }}
                                             exit={{ opacity: 0 }}
                                             transition={{ duration: 0.12, ease: "easeOut" }}
-                                            className="absolute inset-0 overflow-y-auto custom-scrollbar p-4 bg-gh-l-canvas dark:bg-gh-canvas"
+                                            className="absolute inset-0 overflow-y-auto custom-scrollbar bg-gh-l-canvas dark:bg-gh-canvas"
                                         >
-                                            <div className="w-full rounded-xl bg-gh-l-card dark:bg-gh-card shadow-none p-3 sm:p-4">
-                                                {playerEl}
-                                            </div>
+                                            {/* 👇 no padding, no card — PlayerContent handles its own mobile spacing */}
+                                            {playerEl}
                                         </motion.div>
                                     )}
-
                                     {screen === "episodes" && (
                                         <motion.div
                                             key="m-episodes"

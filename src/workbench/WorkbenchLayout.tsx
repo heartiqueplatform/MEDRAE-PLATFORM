@@ -50,23 +50,6 @@ const MORE_TABS: Tab[] = [
 ];
 
 // ── tap-safe helper ─────────────────────────────────────────
-// Makes a tappable element never steal focus and never trigger the
-// soft keyboard, while preserving the tap → click chain so NavLink /
-// onClick still fire. Applied to every footer / drawer / header tap.
-//
-// Why each part exists:
-//   • tabIndex={-1}      → element is not in the tab order and not
-//                          focusable by tap in most engines.
-//   • onMouseDown prev.  → stops desktop focus AND the focus step in
-//                          the synthetic tap chain on hybrid devices.
-//                          Does NOT block click on <button>/<a>.
-//   • onTouchStart blur  → if an input elsewhere is still focused
-//                          (e.g. a Notes editor), blur it BEFORE the
-//                          browser's "restore focus / scroll into
-//                          view" heuristic runs. No preventDefault,
-//                          so the tap→click on iOS still resolves.
-//   • onTouchEnd blur    → belt-and-braces: if the browser refocused
-//                          something during the tap, blur it again.
 const tapSafe = {
     tabIndex: -1 as const,
     onMouseDown: (e: React.MouseEvent) => {
@@ -86,9 +69,6 @@ const tapSafe = {
     },
 };
 
-// Blur any focused input before a tap anywhere inside a scroll container
-// resolves. Fires in the capture phase so it beats child handlers and the
-// browser's scroll-into-view heuristic.
 const blurActiveOnTouchCapture = () => {
     const active = document.activeElement as HTMLElement | null;
     if (active && active !== document.body && typeof active.blur === "function") {
@@ -96,15 +76,14 @@ const blurActiveOnTouchCapture = () => {
     }
 };
 
-// Resolve the direct role-specific dashboard URL.
 function dashboardUrlFor(role?: string | null): string {
     const r = (role ?? "").trim().toLowerCase();
     if (r === "tutor") return "/dashboard/tutor";
     if (r === "staff") return "/dashboard/staff";
     if (r === "student") return "/dashboard/student";
-    // Unknown role → send to the neutral dashboard that redirects by role
     return "/dashboard";
 }
+
 // ── floating trigger (mobile / tablet only) ───────────────
 function FloatingTrigger({ onClick }: { onClick: () => void }) {
     return (
@@ -150,7 +129,6 @@ function DesktopRail({ items, displayName, backTo }: {
                         transition-[width] duration-200 ease-out
                         ${hovered ? "w-60" : "w-16"}`}
         >
-            {/* Header / logo */}
             <div className="shrink-0 h-14 flex items-center px-3 gap-2.5">
                 <div className="h-9 w-9 rounded-2xl bg-primary/12 flex items-center justify-center shrink-0">
                     <LayoutDashboard className="h-4 w-4 text-primary" />
@@ -166,7 +144,6 @@ function DesktopRail({ items, displayName, backTo }: {
                 </div>
             </div>
 
-            {/* Back to Medrae */}
             <button
                 onClick={() => navigate(backTo, { replace: true })}
                 className="mx-2 mb-2 flex items-center gap-2.5 h-10 rounded-xl px-2.5
@@ -183,7 +160,6 @@ function DesktopRail({ items, displayName, backTo }: {
                 </span>
             </button>
 
-            {/* Nav */}
             <nav className="flex-1 min-h-0 overflow-y-auto no-scrollbar px-2 py-2 space-y-0.5">
                 {items.map((tab) => (
                     <NavLink
@@ -211,7 +187,6 @@ function DesktopRail({ items, displayName, backTo }: {
                 ))}
             </nav>
 
-            {/* Footer */}
             <div className="shrink-0 px-4 py-3 text-center">
                 <p
                     className={`text-[9px] tracking-[0.18em] text-muted-foreground/60 uppercase
@@ -241,7 +216,6 @@ function WorkbenchDrawer({
 }) {
     const navigate = useNavigate();
 
-    // Lock body scroll while open
     useEffect(() => {
         if (!open) return;
         const prev = document.body.style.overflow;
@@ -251,7 +225,6 @@ function WorkbenchDrawer({
         };
     }, [open]);
 
-    // Escape closes
     useEffect(() => {
         if (!open) return;
         const onKey = (e: KeyboardEvent) => {
@@ -270,7 +243,6 @@ function WorkbenchDrawer({
         <AnimatePresence>
             {open && (
                 <>
-                    {/* invisible click-catcher — closes on tap outside, no visual, no blur, no flash */}
                     <motion.div
                         key="backdrop"
                         initial={{ opacity: 0 }}
@@ -282,7 +254,6 @@ function WorkbenchDrawer({
                         style={{ backgroundColor: "transparent" }}
                     />
 
-                    {/* panel */}
                     <motion.aside
                         key="panel"
                         initial={{ x: "-100%" }}
@@ -305,7 +276,6 @@ function WorkbenchDrawer({
                                    shadow-[8px_0_32px_rgba(0,0,0,0.10)]
                                    flex flex-col safe-top safe-bottom"
                     >
-                        {/* header */}
                         <div className="px-4 pt-3 pb-2 flex items-center justify-between shrink-0">
                             <div className="flex items-center gap-2.5 min-w-0">
                                 <div className="h-9 w-9 rounded-2xl bg-primary/12 flex items-center justify-center shrink-0">
@@ -331,7 +301,6 @@ function WorkbenchDrawer({
                             </button>
                         </div>
 
-                        {/* Back to Medrae */}
                         <button
                             onClick={() => go(backTo, true)}
                             {...tapSafe}
@@ -345,7 +314,6 @@ function WorkbenchDrawer({
                             <span className="truncate">Back to Medrae</span>
                         </button>
 
-                        {/* nav */}
                         <nav
                             onTouchStartCapture={blurActiveOnTouchCapture}
                             className="flex-1 min-h-0 overflow-y-auto no-scrollbar px-2 py-2 space-y-0.5"
@@ -373,7 +341,6 @@ function WorkbenchDrawer({
                             ))}
                         </nav>
 
-                        {/* footer hint */}
                         <div className="shrink-0 px-4 py-3 text-center">
                             <p className="text-[9px] tracking-[0.18em] text-muted-foreground/60 uppercase">
                                 Workbench · v1
@@ -393,22 +360,30 @@ export function WorkbenchLayout() {
     const { profile } = useUserProfile();
     const { data: settings } = useSettings();
     const { role: authRole } = useUserRole();
-    const [drawerOpen, setDrawerOpen] = useState(false);
 
-    // Close drawer on route change
+    // Drawer open state with a synchronous ref. The ref is updated
+    // inside the setter, not in a useEffect, so the swipe-to-open
+    // handler can't re-fire during the one-frame window between
+    // setState(true) and the effect running.
+    const [drawerOpenState, setDrawerOpenState] = useState(false);
+    const drawerOpenRef = useRef(false);
+    const setDrawerOpen = (v: boolean) => {
+        drawerOpenRef.current = v;
+        setDrawerOpenState(v);
+    };
+
+    // Navigation cooldown for the swipe-to-open handler.
+    const lastNavAtRef = useRef(0);
+
     useEffect(() => {
+        lastNavAtRef.current = performance.now();
         setDrawerOpen(false);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [location.pathname]);
 
     // ── swipe-from-left-edge opens drawer (touch only) ───────
     const touchStartX = useRef<number | null>(null);
     const touchStartY = useRef<number | null>(null);
-    const drawerOpenRef = useRef(drawerOpen);
-
-    // keep ref in sync — lets the touch effect bind ONCE without re-binding on toggle
-    useEffect(() => {
-        drawerOpenRef.current = drawerOpen;
-    }, [drawerOpen]);
 
     useEffect(() => {
         const isTouch =
@@ -416,11 +391,12 @@ export function WorkbenchLayout() {
             ("ontouchstart" in window || navigator.maxTouchPoints > 0);
         if (!isTouch) return;
 
-        const EDGE = 24;   // px from left edge
-        const MOVE_X = 60; // px to trigger open
+        const EDGE = 24;
+        const MOVE_X = 60;
 
         const onTouchStart = (e: TouchEvent) => {
             if (drawerOpenRef.current) return;
+            if (performance.now() - lastNavAtRef.current < 300) return;
             const t = e.touches[0];
             if (t.clientX <= EDGE) {
                 touchStartX.current = t.clientX;
@@ -436,7 +412,6 @@ export function WorkbenchLayout() {
             const t = e.touches[0];
             const dx = t.clientX - touchStartX.current;
             const dy = Math.abs(t.clientY - touchStartY.current);
-            // Must be predominantly horizontal
             if (dx > MOVE_X && dy < 40) {
                 setDrawerOpen(true);
                 touchStartX.current = null;
@@ -456,9 +431,8 @@ export function WorkbenchLayout() {
             window.removeEventListener("touchmove", onTouchMove);
             window.removeEventListener("touchend", onTouchEnd);
         };
-    }, []); // ← bind once, no churn during open/close
+    }, []);
 
-    // Filter tabs by user's enabled modules
     const enabled = useMemo(
         () => new Set(settings.enabled_modules),
         [settings.enabled_modules],
@@ -469,7 +443,6 @@ export function WorkbenchLayout() {
         [enabled],
     );
 
-    // Drawer / rail shows all primary + all more, deduped
     const drawerItems = useMemo(() => {
         const seen = new Set<string>();
         const out: Tab[] = [];
@@ -485,7 +458,6 @@ export function WorkbenchLayout() {
         return out;
     }, [visiblePrimary, enabled]);
 
-    // Bottom bar column count
     const columnCount = Math.min(5, Math.max(2, visiblePrimary.length + 1));
 
     const displayName = profile?.name ? profile.name.split(" ")[0] : null;
@@ -497,30 +469,24 @@ export function WorkbenchLayout() {
 
     return (
         <div className="h-[100dvh] w-full flex bg-background overflow-hidden">
-            {/* Desktop rail — persistent, expands on hover */}
             <DesktopRail
                 items={drawerItems}
                 displayName={displayName}
                 backTo={backTo}
             />
 
-            {/* Main column */}
             <div className="flex-1 min-w-0 flex flex-col">
-                {/* Notifications — permission, channels, boot resync, tap routing */}
                 <NotificationBridge />
-                {/* Floating trigger — mobile / tablet only */}
                 <FloatingTrigger onClick={() => setDrawerOpen(true)} />
 
-                {/* Drawer — mobile / tablet only (rendered but hidden on lg via trigger being the only entry) */}
                 <WorkbenchDrawer
-                    open={drawerOpen}
+                    open={drawerOpenState}
                     onOpenChange={setDrawerOpen}
                     items={drawerItems}
                     displayName={displayName}
                     backTo={backTo}
                 />
 
-                {/* Header — mobile only (desktop uses the rail) */}
                 <header
                     className="lg:hidden flex-shrink-0 w-full flex items-center gap-2
                                pl-[136px] pr-3 sm:pr-6 pt-2.5 pb-2 sm:py-3
@@ -545,7 +511,6 @@ export function WorkbenchLayout() {
                     </button>
                 </header>
 
-                {/* Scrolling content */}
                 <main
                     id="workbench-scroll"
                     tabIndex={-1}
@@ -557,16 +522,19 @@ export function WorkbenchLayout() {
                     </div>
                 </main>
 
-                {/* Bottom tabs — mobile / tablet only */}
                 <nav
                     onTouchStartCapture={blurActiveOnTouchCapture}
-                    className="lg:hidden flex-shrink-0 w-full bg-background
-                               shadow-[0_-1px_2px_rgba(0,0,0,0.04)] safe-bottom"
                     aria-label="Workbench navigation"
-                    style={{ touchAction: "manipulation" }}
+                    className="lg:hidden flex-shrink-0 w-full bg-background/95 backdrop-blur-xl
+               border-t border-border/40 z-40
+               shadow-[0_-1px_3px_rgba(0,0,0,0.06)]"
+                    style={{
+                        touchAction: "manipulation",
+                        paddingBottom: "max(env(safe-area-inset-bottom), 8px)",
+                    }}
                 >
                     <div
-                        className="mx-auto max-w-2xl grid h-16"
+                        className="mx-auto max-w-2xl grid h-[60px]"
                         style={{ gridTemplateColumns: `repeat(${columnCount}, minmax(0, 1fr))` }}
                     >
                         {visiblePrimary.map((tab) => (
@@ -576,26 +544,38 @@ export function WorkbenchLayout() {
                                 end={tab.end}
                                 {...tapSafe}
                                 className={({ isActive }) =>
-                                    `flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium
-                                     transition-colors active:scale-[0.97]
-                                     ${isActive ? "text-primary" : "text-muted-foreground hover:text-foreground"}`
+                                    `relative flex flex-col items-center justify-center gap-[3px]
+                     text-[10px] font-medium leading-none
+                     transition-colors active:scale-[0.94]
+                     ${isActive
+                                        ? "text-primary"
+                                        : "text-muted-foreground hover:text-foreground"}`
                                 }
+                                style={{ WebkitTapHighlightColor: "transparent" }}
                             >
-                                <tab.icon className="h-5 w-5" />
-                                {tab.label}
+                                {({ isActive }) => (
+                                    <>
+                                        <tab.icon
+                                            className="h-[22px] w-[22px]"
+                                            strokeWidth={isActive ? 2.4 : 1.9}
+                                        />
+                                        <span className="tracking-tight">{tab.label}</span>
+                                    </>
+                                )}
                             </NavLink>
                         ))}
 
-                        {/* More → opens drawer */}
                         <button
                             onClick={() => setDrawerOpen(true)}
                             {...tapSafe}
-                            className="flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium
-                                       text-muted-foreground hover:text-foreground active:scale-[0.97]
-                                       transition-all"
+                            className="relative flex flex-col items-center justify-center gap-[3px]
+                       text-[10px] font-medium leading-none
+                       text-muted-foreground hover:text-foreground
+                       active:scale-[0.94] transition-colors"
+                            style={{ WebkitTapHighlightColor: "transparent" }}
                         >
-                            <MoreHorizontal className="h-5 w-5" />
-                            More
+                            <MoreHorizontal className="h-[22px] w-[22px]" strokeWidth={1.9} />
+                            <span className="tracking-tight">More</span>
                         </button>
                     </div>
                 </nav>

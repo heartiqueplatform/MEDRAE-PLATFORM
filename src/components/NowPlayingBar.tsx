@@ -7,7 +7,7 @@ interface NowPlayingBarProps {
     scrollRef?: React.RefObject<HTMLElement | null>;
 }
 
-const PAUSE_HIDE_MS = 5 * 1000; // 👈 5 seconds (was 5 * 60 * 1000)
+const AUTO_HIDE_MS = 3 * 1000; // 👈 show for 3 seconds, then hide
 const SWIPE_THRESHOLD_PX = 80;
 const SWIPE_VELOCITY_THRESHOLD = 400;
 
@@ -25,29 +25,29 @@ export function NowPlayingBar({ scrollRef }: NowPlayingBarProps = {}) {
     const activeTrack = currentTrack ?? tracks?.[currentIndex ?? 0];
     const hasTrack = (tracks?.length ?? 0) > 0 && !!activeTrack;
 
-    // Scroll-hide state (unchanged behavior)
+    // Scroll-hide state
     const [hidden, setHidden] = useState(false);
-    // User swipe-dismiss state (new)
+    // User swipe-dismiss / auto-hide state
     const [dismissed, setDismissed] = useState(false);
 
     const lastY = React.useRef(0);
 
-    // ── Reset dismissal when track changes or playback resumes ──
+    // ── Re-show the bar whenever the track changes ──
     useEffect(() => {
         setDismissed(false);
     }, [currentIndex]);
 
+    // ── Re-show the bar whenever play/pause is toggled ──
     useEffect(() => {
-        if (isPlaying) setDismissed(false);
+        setDismissed(false);
     }, [isPlaying]);
 
-    // ── Auto-hide 5 minutes after pausing ──
+    // ── Auto-hide 3 seconds after it becomes visible (playing OR paused) ──
     useEffect(() => {
         if (!hasTrack) return;
-        if (isPlaying) return;      // playing → no countdown
-        if (dismissed) return;      // already gone
+        if (dismissed) return; // already gone — don't restart the timer
 
-        const t = setTimeout(() => setDismissed(true), PAUSE_HIDE_MS);
+        const t = setTimeout(() => setDismissed(true), AUTO_HIDE_MS);
         return () => clearTimeout(t);
     }, [isPlaying, hasTrack, dismissed, currentIndex]);
 
@@ -182,7 +182,8 @@ export function NowPlayingBar({ scrollRef }: NowPlayingBarProps = {}) {
         <AnimatePresence initial={false}>
             {visible && (
                 <div
-                    className="absolute inset-x-0 top-full mt-1 z-[45] flex justify-center px-3 pointer-events-none"
+                    // 👇 moved lower: mt-3 (was mt-1) and a bit extra bottom breathing room
+                    className="absolute inset-x-0 top-full mt-8 pb-2 z-[45] flex justify-center px-3 pointer-events-none"
                     style={{ willChange: "transform" }}
                 >
                     <motion.div
@@ -199,7 +200,6 @@ export function NowPlayingBar({ scrollRef }: NowPlayingBarProps = {}) {
                             damping: 34,
                             mass: 0.9,
                         }}
-                        // 👇 swipe-to-dismiss
                         drag
                         dragConstraints={{ left: 0, right: 0, top: 0, bottom: 0 }}
                         dragElastic={0.25}

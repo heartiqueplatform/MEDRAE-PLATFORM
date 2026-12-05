@@ -53,7 +53,7 @@ export const EpisodeRow = React.memo(function EpisodeRow({
                 : "bg-transparent"
                 }`}
         >
-            <button onClick={onSelect} className="w-full flex items-start gap-3 px-3 py-3.5 md:py-3 text-left">
+            <button onClick={onSelect} className="w-full flex items-start gap-3 px-4 py-3.5 md:py-3 text-left">
                 <div className="relative shrink-0 w-16 h-16 rounded-full overflow-hidden bg-gh-l-hover dark:bg-gh-hover">
                     {track.artwork ? (
                         <img src={track.artwork} alt="" loading="lazy" decoding="async" className="w-full h-full object-cover" />
