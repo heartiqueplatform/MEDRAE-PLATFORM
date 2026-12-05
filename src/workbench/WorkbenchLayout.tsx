@@ -49,16 +49,51 @@ const MORE_TABS: Tab[] = [
     { to: "/workbench/settings", label: "Settings", icon: SettingsIcon },
 ];
 
-// ── no-focus helper ─────────────────────────────────────────
-// Stops the browser moving focus to the tapped element on mobile
-// (which is what pops the soft keyboard / scrolls-into-view).
-// Leaves the tap→click chain intact so NavLink/onClick still fire.
-const noFocus = {
-    onMouseDown: (e: React.MouseEvent) => e.preventDefault(),
-    onTouchStart: () => {
-        // don't preventDefault here — that kills the tap→click on iOS
-        (document.activeElement as HTMLElement | null)?.blur?.();
+// ── tap-safe helper ─────────────────────────────────────────
+// Makes a tappable element never steal focus and never trigger the
+// soft keyboard, while preserving the tap → click chain so NavLink /
+// onClick still fire. Applied to every footer / drawer / header tap.
+//
+// Why each part exists:
+//   • tabIndex={-1}      → element is not in the tab order and not
+//                          focusable by tap in most engines.
+//   • onMouseDown prev.  → stops desktop focus AND the focus step in
+//                          the synthetic tap chain on hybrid devices.
+//                          Does NOT block click on <button>/<a>.
+//   • onTouchStart blur  → if an input elsewhere is still focused
+//                          (e.g. a Notes editor), blur it BEFORE the
+//                          browser's "restore focus / scroll into
+//                          view" heuristic runs. No preventDefault,
+//                          so the tap→click on iOS still resolves.
+//   • onTouchEnd blur    → belt-and-braces: if the browser refocused
+//                          something during the tap, blur it again.
+const tapSafe = {
+    tabIndex: -1 as const,
+    onMouseDown: (e: React.MouseEvent) => {
+        e.preventDefault();
     },
+    onTouchStart: (_e: React.TouchEvent) => {
+        const active = document.activeElement as HTMLElement | null;
+        if (active && active !== document.body && typeof active.blur === "function") {
+            active.blur();
+        }
+    },
+    onTouchEnd: (_e: React.TouchEvent) => {
+        const active = document.activeElement as HTMLElement | null;
+        if (active && active !== document.body && typeof active.blur === "function") {
+            active.blur();
+        }
+    },
+};
+
+// Blur any focused input before a tap anywhere inside a scroll container
+// resolves. Fires in the capture phase so it beats child handlers and the
+// browser's scroll-into-view heuristic.
+const blurActiveOnTouchCapture = () => {
+    const active = document.activeElement as HTMLElement | null;
+    if (active && active !== document.body && typeof active.blur === "function") {
+        active.blur();
+    }
 };
 
 // Resolve the direct role-specific dashboard URL.
@@ -70,7 +105,6 @@ function dashboardUrlFor(role?: string | null): string {
     // Unknown role → send to the neutral dashboard that redirects by role
     return "/dashboard";
 }
-
 // ── floating trigger (mobile / tablet only) ───────────────
 function FloatingTrigger({ onClick }: { onClick: () => void }) {
     return (
@@ -80,13 +114,14 @@ function FloatingTrigger({ onClick }: { onClick: () => void }) {
             transition={{ delay: 0.15, type: "spring", damping: 28, stiffness: 320 }}
             onClick={onClick}
             aria-label="Open menu"
+            {...tapSafe}
             className="lg:hidden fixed top-[calc(env(safe-area-inset-top)+10px)] left-3 z-[50]
                        flex items-center gap-2 h-10 pl-2 pr-3.5
                        rounded-full bg-background/90 backdrop-blur-xl
                        shadow-[0_2px_12px_rgba(0,0,0,0.08)]
                        active:scale-[0.96] transition-transform
                        hover:bg-background"
-            style={{ WebkitTapHighlightColor: "transparent" }}
+            style={{ WebkitTapHighlightColor: "transparent", touchAction: "manipulation" }}
         >
             <div className="h-6 w-6 rounded-full bg-primary/12 flex items-center justify-center">
                 <Menu className="h-3.5 w-3.5 text-primary" />
@@ -286,9 +321,11 @@ function WorkbenchDrawer({
                             <button
                                 onClick={() => onOpenChange(false)}
                                 aria-label="Close menu"
+                                {...tapSafe}
                                 className="h-8 w-8 rounded-full bg-muted/70 hover:bg-muted
                                            flex items-center justify-center shrink-0
                                            active:scale-90 transition-transform"
+                                style={{ touchAction: "manipulation" }}
                             >
                                 <X className="h-4 w-4" />
                             </button>
@@ -297,24 +334,30 @@ function WorkbenchDrawer({
                         {/* Back to Medrae */}
                         <button
                             onClick={() => go(backTo, true)}
+                            {...tapSafe}
                             className="mx-2 mb-2 flex items-center gap-2.5 h-10 rounded-xl px-2.5
                                        bg-muted/50 text-foreground text-[13px] font-medium
                                        hover:bg-muted/70 active:bg-muted/80 active:scale-[0.99]
                                        transition-all text-left shrink-0"
+                            style={{ touchAction: "manipulation" }}
                         >
                             <ChevronLeft className="h-4 w-4 text-muted-foreground shrink-0" />
                             <span className="truncate">Back to Medrae</span>
                         </button>
 
                         {/* nav */}
-                        <nav className="flex-1 min-h-0 overflow-y-auto no-scrollbar px-2 py-2 space-y-0.5">
+                        <nav
+                            onTouchStartCapture={blurActiveOnTouchCapture}
+                            className="flex-1 min-h-0 overflow-y-auto no-scrollbar px-2 py-2 space-y-0.5"
+                            style={{ touchAction: "manipulation" }}
+                        >
                             {items.map((tab) => (
                                 <NavLink
                                     key={tab.to}
                                     to={tab.to}
                                     end={tab.end}
                                     onClick={() => onOpenChange(false)}
-                                    {...noFocus}
+                                    {...tapSafe}
                                     className={({ isActive }) =>
                                         `flex items-center gap-2.5 h-10 rounded-xl px-2.5
                                          text-[13px] font-medium transition-all
@@ -405,7 +448,6 @@ export function WorkbenchLayout() {
             touchStartX.current = null;
             touchStartY.current = null;
         };
-
         window.addEventListener("touchstart", onTouchStart, { passive: true });
         window.addEventListener("touchmove", onTouchMove, { passive: true });
         window.addEventListener("touchend", onTouchEnd, { passive: true });
@@ -490,9 +532,11 @@ export function WorkbenchLayout() {
                     <button
                         onClick={() => navigate(backTo, { replace: true })}
                         aria-label="Back to Medrae"
+                        {...tapSafe}
                         className="flex items-center gap-2 h-9 pl-2.5 pr-3 rounded-full
                                    bg-muted hover:bg-muted/80 active:scale-[0.97]
                                    transition-all shrink-0"
+                        style={{ touchAction: "manipulation" }}
                     >
                         <ChevronLeft className="h-4 w-4 text-muted-foreground shrink-0" />
                         <span className="text-[12.5px] font-medium text-foreground truncate">
@@ -515,9 +559,11 @@ export function WorkbenchLayout() {
 
                 {/* Bottom tabs — mobile / tablet only */}
                 <nav
+                    onTouchStartCapture={blurActiveOnTouchCapture}
                     className="lg:hidden flex-shrink-0 w-full bg-background
                                shadow-[0_-1px_2px_rgba(0,0,0,0.04)] safe-bottom"
                     aria-label="Workbench navigation"
+                    style={{ touchAction: "manipulation" }}
                 >
                     <div
                         className="mx-auto max-w-2xl grid h-16"
@@ -528,7 +574,7 @@ export function WorkbenchLayout() {
                                 key={tab.to}
                                 to={tab.to}
                                 end={tab.end}
-                                {...noFocus}
+                                {...tapSafe}
                                 className={({ isActive }) =>
                                     `flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium
                                      transition-colors active:scale-[0.97]
@@ -543,7 +589,7 @@ export function WorkbenchLayout() {
                         {/* More → opens drawer */}
                         <button
                             onClick={() => setDrawerOpen(true)}
-                            {...noFocus}
+                            {...tapSafe}
                             className="flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium
                                        text-muted-foreground hover:text-foreground active:scale-[0.97]
                                        transition-all"

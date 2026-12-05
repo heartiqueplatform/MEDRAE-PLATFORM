@@ -30,9 +30,6 @@ type CategoryType =
     | "nclex"
     | "help";
 
-// ─────────────────────────────────────────────────────────
-// Categories — exactly like before
-// ─────────────────────────────────────────────────────────
 const CATEGORIES: {
     id: CategoryType;
     label: string;
@@ -50,7 +47,6 @@ const CATEGORIES: {
         { id: "help", label: "Help", icon: HelpCircle, gradient: "from-yellow-400 to-amber-600", ring: "ring-yellow-400" },
     ];
 
-// ⚠️ Change this if your Last Minute route is different
 const LAST_MINUTE_ROUTE = "/last-minute";
 
 interface Props {
@@ -90,25 +86,28 @@ export function FloatingCategoryButton({ activeCategory, onSelect }: Props) {
 
     return (
         <>
-            {/* Dim backdrop — tap anywhere to close */}
+            {/* Dim backdrop — no blur (fullscreen backdrop-filter is the
+                most expensive thing on weak phones). Plain tint only. */}
             <AnimatePresence>
                 {open && (
                     <motion.div
                         initial={{ opacity: 0 }}
                         animate={{ opacity: 1 }}
                         exit={{ opacity: 0 }}
-                        transition={{ duration: 0.15 }}
+                        transition={{ duration: 0.12 }}
                         onClick={() => setOpen(false)}
-                        className="fixed inset-0 z-[60] bg-black/25 backdrop-blur-[2px]"
+                        className="fixed inset-0 z-[60] bg-black/30"
                         aria-hidden="true"
                     />
                 )}
             </AnimatePresence>
 
-            {/* Floating stack — phone-safe */}
+            {/* Floating stack — lifted above the 4rem bottom tab bar */}
             <div
                 className="fixed right-4 z-[70] flex flex-col items-end gap-2.5 pointer-events-none"
-                style={{ bottom: "calc(1.25rem + env(safe-area-inset-bottom, 0px))" }}
+                style={{
+                    bottom: "calc(6rem + env(safe-area-inset-bottom, 0px))",
+                }}
             >
                 <AnimatePresence>
                     {open && (
@@ -116,21 +115,17 @@ export function FloatingCategoryButton({ activeCategory, onSelect }: Props) {
                             {/* ─── 🎫 AFFORDABLE PAPERS (top of list) ─── */}
                             <motion.button
                                 key="affordable-papers"
-                                initial={{ opacity: 0, y: 16, scale: 0.7 }}
-                                animate={{ opacity: 1, y: 0, scale: 1 }}
-                                exit={{ opacity: 0, y: 12, scale: 0.7 }}
-                                transition={{
-                                    delay: 0,
-                                    type: "spring",
-                                    damping: 22,
-                                    stiffness: 320,
-                                }}
+                                initial={{ opacity: 0, y: 10 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                exit={{ opacity: 0, y: 8 }}
+                                transition={{ duration: 0.16 }}
                                 onClick={handleAffordablePapers}
                                 className="flex items-center gap-2.5 pointer-events-auto"
                                 aria-label="Affordable Papers"
+                                style={{ touchAction: "manipulation" }}
                             >
                                 <span className="px-3 py-1.5 rounded-full text-sm font-semibold whitespace-nowrap
-                                    bg-white/95 dark:bg-gray-800/95 text-gray-700 dark:text-gray-100 shadow-sm">
+                                    bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-100 shadow-sm">
                                     Affordable Papers
                                 </span>
                                 <span className="relative w-12 h-12 rounded-full flex items-center justify-center
@@ -141,35 +136,31 @@ export function FloatingCategoryButton({ activeCategory, onSelect }: Props) {
                                 </span>
                             </motion.button>
 
-                            {/* ─── CATEGORY LIST (same as before) ─── */}
-                            {CATEGORIES.map((cat, index) => {
+                            {/* ─── CATEGORY LIST ─── */}
+                            {CATEGORIES.map((cat) => {
                                 const Icon = cat.icon;
                                 const isActive = activeCategory === cat.id;
 
                                 return (
                                     <motion.button
                                         key={cat.id}
-                                        initial={{ opacity: 0, y: 16, scale: 0.7 }}
-                                        animate={{ opacity: 1, y: 0, scale: 1 }}
-                                        exit={{ opacity: 0, y: 12, scale: 0.7 }}
-                                        transition={{
-                                            delay: (index + 1) * 0.03,
-                                            type: "spring",
-                                            damping: 22,
-                                            stiffness: 320,
-                                        }}
+                                        initial={{ opacity: 0, y: 10 }}
+                                        animate={{ opacity: 1, y: 0 }}
+                                        exit={{ opacity: 0, y: 8 }}
+                                        transition={{ duration: 0.16 }}
                                         onClick={() => handlePickCategory(cat.id)}
                                         className="flex items-center gap-2.5 pointer-events-auto"
                                         aria-label={`Filter by ${cat.label}`}
                                         aria-pressed={isActive}
+                                        style={{ touchAction: "manipulation" }}
                                     >
-                                        {/* Label chip */}
+                                        {/* Label chip — opaque, no backdrop blur */}
                                         <span
                                             className={`px-3 py-1.5 rounded-full text-sm font-semibold whitespace-nowrap
-                                                backdrop-blur-md transition-colors
+                                                transition-colors
                                                 ${isActive
                                                     ? "bg-gray-900 dark:bg-white text-white dark:text-gray-900"
-                                                    : "bg-white/95 dark:bg-gray-800/95 text-gray-700 dark:text-gray-100 shadow-sm"
+                                                    : "bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-100 shadow-sm"
                                                 }`}
                                         >
                                             {cat.label}
@@ -210,14 +201,6 @@ export function FloatingCategoryButton({ activeCategory, onSelect }: Props) {
                         <X className="w-6 h-6" strokeWidth={2.5} />
                     ) : (
                         <Sparkles className="w-6 h-6" strokeWidth={2.5} />
-                    )}
-
-                    {!open && (
-                        <motion.span
-                            animate={{ scale: [1, 1.3, 1], opacity: [0.4, 0, 0.4] }}
-                            transition={{ duration: 2.4, repeat: Infinity, ease: "easeOut" }}
-                            className="absolute inset-0 rounded-full bg-blue-400/30 pointer-events-none"
-                        />
                     )}
                 </motion.button>
             </div>

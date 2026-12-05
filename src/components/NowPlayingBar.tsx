@@ -7,6 +7,10 @@ interface NowPlayingBarProps {
     scrollRef?: React.RefObject<HTMLElement | null>;
 }
 
+const PAUSE_HIDE_MS = 5 * 1000; // 👈 5 seconds (was 5 * 60 * 1000)
+const SWIPE_THRESHOLD_PX = 80;
+const SWIPE_VELOCITY_THRESHOLD = 400;
+
 export function NowPlayingBar({ scrollRef }: NowPlayingBarProps = {}) {
     const {
         isPlaying,
@@ -14,17 +18,40 @@ export function NowPlayingBar({ scrollRef }: NowPlayingBarProps = {}) {
         togglePlay,
         tracks,
         currentIndex,
-        progress: playbackProgress, // 👈 0..1 from provider
-        audioRef,                   // 👈 for tap-to-seek (optional)
+        progress: playbackProgress,
+        audioRef,
     } = useMusicPlayer();
 
     const activeTrack = currentTrack ?? tracks?.[currentIndex ?? 0];
     const hasTrack = (tracks?.length ?? 0) > 0 && !!activeTrack;
 
-    // ── Smart scroll: hide on scroll down, show on scroll up ──
+    // Scroll-hide state (unchanged behavior)
     const [hidden, setHidden] = useState(false);
+    // User swipe-dismiss state (new)
+    const [dismissed, setDismissed] = useState(false);
+
     const lastY = React.useRef(0);
 
+    // ── Reset dismissal when track changes or playback resumes ──
+    useEffect(() => {
+        setDismissed(false);
+    }, [currentIndex]);
+
+    useEffect(() => {
+        if (isPlaying) setDismissed(false);
+    }, [isPlaying]);
+
+    // ── Auto-hide 5 minutes after pausing ──
+    useEffect(() => {
+        if (!hasTrack) return;
+        if (isPlaying) return;      // playing → no countdown
+        if (dismissed) return;      // already gone
+
+        const t = setTimeout(() => setDismissed(true), PAUSE_HIDE_MS);
+        return () => clearTimeout(t);
+    }, [isPlaying, hasTrack, dismissed, currentIndex]);
+
+    // ── Smart scroll (mostly unchanged, but respects `dismissed`) ──
     useEffect(() => {
         let container: Element | null = null;
         let detach: (() => void) | null = null;
@@ -98,6 +125,7 @@ export function NowPlayingBar({ scrollRef }: NowPlayingBarProps = {}) {
     }, [scrollRef]);
 
     const openPlayer = () => {
+        setDismissed(false);
         if (typeof window.__studifyOpen === "function") {
             window.__studifyOpen("player");
         } else {
@@ -109,7 +137,6 @@ export function NowPlayingBar({ scrollRef }: NowPlayingBarProps = {}) {
         activeTrack?.name || activeTrack?.showTitle || "Medrae Podcasts";
     const subtitle = isPlaying ? "Now playing" : "Paused";
 
-    // ── Progress math ──
     const pct = Math.min(1, Math.max(0, playbackProgress || 0));
     const currentTime = activeTrack?.duration ? activeTrack.duration * pct : 0;
 
@@ -120,7 +147,6 @@ export function NowPlayingBar({ scrollRef }: NowPlayingBarProps = {}) {
         return `${m}:${r.toString().padStart(2, "0")}`;
     };
 
-    // ── Tap to seek (only if provider exposes audioRef) ──
     const handleSeek = (e: React.MouseEvent<HTMLDivElement>) => {
         const audio = audioRef?.current;
         if (!audio || !audio.duration) return;
@@ -133,9 +159,28 @@ export function NowPlayingBar({ scrollRef }: NowPlayingBarProps = {}) {
         }
     };
 
+    const handleDragEnd = (
+        _e: unknown,
+        info: { offset: { x: number; y: number }; velocity: { x: number; y: number } }
+    ) => {
+        const { offset, velocity } = info;
+        const swipeX =
+            Math.abs(offset.x) > SWIPE_THRESHOLD_PX ||
+            Math.abs(velocity.x) > SWIPE_VELOCITY_THRESHOLD;
+        const swipeY =
+            Math.abs(offset.y) > SWIPE_THRESHOLD_PX ||
+            Math.abs(velocity.y) > SWIPE_VELOCITY_THRESHOLD;
+
+        if (swipeX || swipeY) {
+            setDismissed(true);
+        }
+    };
+
+    const visible = hasTrack && !dismissed;
+
     return (
         <AnimatePresence initial={false}>
-            {hasTrack && (
+            {visible && (
                 <div
                     className="absolute inset-x-0 top-full mt-1 z-[45] flex justify-center px-3 pointer-events-none"
                     style={{ willChange: "transform" }}
@@ -154,14 +199,21 @@ export function NowPlayingBar({ scrollRef }: NowPlayingBarProps = {}) {
                             damping: 34,
                             mass: 0.9,
                         }}
+                        // 👇 swipe-to-dismiss
+                        drag
+                        dragConstraints={{ left: 0, right: 0, top: 0, bottom: 0 }}
+                        dragElastic={0.25}
+                        dragMomentum={false}
+                        onDragEnd={handleDragEnd}
                         className="
                             pointer-events-auto
                             w-full sm:w-[440px] md:w-[480px]
                             max-w-[calc(100%-1.5rem)]
+                            touch-pan-y
                         "
                         style={{ pointerEvents: hidden ? "none" : "auto" }}
                     >
-                        {/* Card */}
+                        {/* Card — unchanged */}
                         <div
                             className="
                                 relative overflow-hidden
@@ -196,7 +248,6 @@ export function NowPlayingBar({ scrollRef }: NowPlayingBarProps = {}) {
                                 )}
                             </button>
 
-                            {/* Text + timestamps */}
                             <button
                                 onClick={openPlayer}
                                 className="flex flex-col min-w-0 flex-1 text-left active:opacity-70 transition-opacity"
@@ -208,7 +259,6 @@ export function NowPlayingBar({ scrollRef }: NowPlayingBarProps = {}) {
                                     {title}
                                 </span>
 
-                                {/* Time row — only when we have duration */}
                                 {activeTrack?.duration ? (
                                     <div className="flex items-center justify-between mt-1 text-[10px] tabular-nums text-slate-500 dark:text-slate-400">
                                         <span>{formatTime(currentTime)}</span>
@@ -237,7 +287,6 @@ export function NowPlayingBar({ scrollRef }: NowPlayingBarProps = {}) {
                                 )}
                             </button>
 
-                            {/* 🎯 Progress line at the bottom of the card */}
                             <div
                                 className="absolute left-0 right-0 bottom-0 h-[2.5px]
                                            bg-slate-200/70 dark:bg-white/[0.08]
