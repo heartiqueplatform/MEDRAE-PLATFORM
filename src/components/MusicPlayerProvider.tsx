@@ -32,10 +32,12 @@ export interface Track {
 }
 
 type RepeatMode = "off" | "one" | "all";
-
 interface MusicPlayerContextProps {
     tracks: Track[];
     currentIndex: number;
+    currentTrack: Track | undefined;
+    currentTime: number;
+    totalDuration: number;
     isPlaying: boolean;
     volume: number;
     muted: boolean;
@@ -224,12 +226,14 @@ export const MusicPlayerProvider = ({ children }: { children: ReactNode }) => {
         return (snapshot?.length ?? 0) === 0;
     });
     const [currentIndex, setCurrentIndex] = useState(0);
+    const currentTrack = tracks[currentIndex];
     const [isPlaying, setIsPlaying] = useState(false);
     const [volume, setVolumeState] = useState(1);
     const [muted, setMuted] = useState(false);
     const [repeatMode, setRepeatMode] = useState<RepeatMode>("off");
     const [progress, setProgress] = useState(0);
-
+    const [currentTime, setCurrentTime] = useState(0);
+    const [totalDuration, setTotalDuration] = useState(0);
     const [history, setHistory] = useState<HistoryEntry[]>(() => readHistory());
     const historyRef = useRef<HistoryEntry[]>(history);
     useEffect(() => {
@@ -238,7 +242,16 @@ export const MusicPlayerProvider = ({ children }: { children: ReactNode }) => {
 
     const audioRef = useRef<HTMLAudioElement | null>(null);
     const lastRefreshRef = useRef<number>(0);
+
+    // Requested source and successfully loaded source are tracked separately.
     const currentSrcRef = useRef<string | undefined>(undefined);
+    const loadedSrcRef = useRef<string | undefined>(undefined);
+
+    // Prevent outdated asynchronous requests from changing playback.
+    const playbackRequestRef = useRef(0);
+
+    // Track temporary downloaded audio URLs so they can be released.
+    const blobUrlRef = useRef<string | null>(null);
 
     // ── Server-side episode pagination ──
     const nextEpisodeOffsetRef = useRef<number>(MAIN_FETCH_LIMIT);
@@ -591,7 +604,53 @@ export const MusicPlayerProvider = ({ children }: { children: ReactNode }) => {
         refreshEpisodes({ silent: tracks.length > 0 });
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);   // ← mount only
+    // ── Centralized audio progress tracking ──
+    useEffect(() => {
+        const audio = audioRef.current;
+        if (!audio) return;
+
+        const updateProgress = () => {
+            const time = Number.isFinite(audio.currentTime)
+                ? audio.currentTime
+                : 0;
+
+            const duration = Number.isFinite(audio.duration)
+                ? audio.duration
+                : 0;
+
+            setCurrentTime(time);
+            setTotalDuration(duration);
+            setProgress(duration > 0 ? time / duration : 0);
+        };
+
+        const resetProgress = () => {
+            setCurrentTime(0);
+            setTotalDuration(0);
+            setProgress(0);
+        };
+
+        audio.addEventListener("timeupdate", updateProgress);
+        audio.addEventListener("loadedmetadata", updateProgress);
+        audio.addEventListener("durationchange", updateProgress);
+        audio.addEventListener("seeked", updateProgress);
+        audio.addEventListener("pause", updateProgress);
+        audio.addEventListener("ended", updateProgress);
+        audio.addEventListener("emptied", resetProgress);
+
+        updateProgress();
+
+        return () => {
+            audio.removeEventListener("timeupdate", updateProgress);
+            audio.removeEventListener("loadedmetadata", updateProgress);
+            audio.removeEventListener("durationchange", updateProgress);
+            audio.removeEventListener("seeked", updateProgress);
+            audio.removeEventListener("pause", updateProgress);
+            audio.removeEventListener("ended", updateProgress);
+            audio.removeEventListener("emptied", resetProgress);
+        };
+    }, []);
     // ── History recording ──
+
     useEffect(() => {
         const audio = audioRef.current;
         if (!audio) return;
@@ -630,73 +689,151 @@ export const MusicPlayerProvider = ({ children }: { children: ReactNode }) => {
     }, [tracks, currentIndex]);
 
     // ── PLAY / PAUSE / VOLUME (with offline guard + blob playback) ──
+    // ── PLAYBACK ENGINE: safe source switching + offline blob playback ──
     useEffect(() => {
         const audio = audioRef.current;
         if (!audio) return;
 
-        const next = tracks[currentIndex]?.src;
-        if (!next) return;
+        const track = tracks[currentIndex];
+        const next = track?.src;
+
+        // Invalidate any previous asynchronous playback request.
+        const requestId = ++playbackRequestRef.current;
+
+        if (!next) {
+            audio.pause();
+
+            currentSrcRef.current = undefined;
+            loadedSrcRef.current = undefined;
+
+            if (blobUrlRef.current) {
+                URL.revokeObjectURL(blobUrlRef.current);
+                blobUrlRef.current = null;
+            }
+
+            audio.removeAttribute("src");
+            audio.load();
+
+            setCurrentTime(0);
+            setTotalDuration(0);
+            setProgress(0);
+
+            return;
+        }
 
         let cancelled = false;
 
-        void (async () => {
-            if (currentSrcRef.current !== next) {
-                currentSrcRef.current = next;
+        const sourceChanged = loadedSrcRef.current !== next;
 
-                // ✅ If this episode was downloaded, play from blob: URL.
-                const trackId = tracks[currentIndex]?.id;
-                if (trackId) {
-                    try {
-                        const row = await getAudioBlob(trackId);
-                        if (cancelled) return;
-                        if (row?.blob) {
-                            const blobUrl = URL.createObjectURL(row.blob);
-                            audio.src = blobUrl;
-                            audio.volume = volume;
-                            audio.muted = muted;
-                            if (isPlaying) {
-                                audio.play().catch(() => setLoading(false));
-                            } else {
-                                audio.pause();
-                            }
-                            return;
-                        }
-                    } catch { /* fall through to remote */ }
-                }
-                if (cancelled) return;
-                audio.src = next;
+        // Stop the old episode immediately, before fetching the new source.
+        if (sourceChanged) {
+            audio.pause();
+
+            try {
+                audio.currentTime = 0;
+            } catch {
+                // The previous source may not have loaded metadata.
             }
+
+            setCurrentTime(0);
+            setTotalDuration(track.duration ?? 0);
+            setProgress(0);
+        }
+
+        currentSrcRef.current = next;
+
+        const isLatestRequest = () =>
+            !cancelled && playbackRequestRef.current === requestId;
+
+        const startPlayback = async () => {
+            if (sourceChanged) {
+                let sourceToUse = next;
+                let newBlobUrl: string | null = null;
+
+                // Prefer downloaded audio when available.
+                if (track.id) {
+                    try {
+                        const row = await getAudioBlob(track.id);
+
+                        if (!isLatestRequest()) return;
+
+                        if (row?.blob) {
+                            newBlobUrl = URL.createObjectURL(row.blob);
+                            sourceToUse = newBlobUrl;
+                        }
+                    } catch {
+                        // Use the remote source if local audio is unavailable.
+                    }
+                }
+
+                if (!isLatestRequest()) {
+                    if (newBlobUrl) URL.revokeObjectURL(newBlobUrl);
+                    return;
+                }
+
+                // Release the previous downloaded audio URL.
+                if (blobUrlRef.current) {
+                    URL.revokeObjectURL(blobUrlRef.current);
+                    blobUrlRef.current = null;
+                }
+
+                if (newBlobUrl) {
+                    blobUrlRef.current = newBlobUrl;
+                }
+
+                audio.src = sourceToUse;
+                loadedSrcRef.current = next;
+                audio.load();
+            }
+
+            if (!isLatestRequest()) return;
 
             audio.volume = volume;
             audio.muted = muted;
 
             if (isPlaying) {
-                // ✅ Offline guard — allow blob or already-buffered.
                 const offline =
-                    typeof navigator !== "undefined" && navigator.onLine === false;
+                    typeof navigator !== "undefined" &&
+                    navigator.onLine === false;
+
                 if (offline) {
                     const isBlob = audio.src.startsWith("blob:");
                     const buffered = audio.readyState >= 2;
+
                     if (!isBlob && !buffered) {
                         toast.error("You're offline", {
-                            description: "This episode isn't downloaded. Reconnect to play it.",
+                            description:
+                                "This episode isn't downloaded. Reconnect to play it.",
                             id: "offline-play-block",
                         });
+
                         setIsPlaying(false);
                         setLoading(false);
                         return;
                     }
                 }
 
-                audio.play().catch((err: any) => {
-                    if (err?.name === "AbortError") return;
-                    console.warn("[MusicPlayer] play() failed:", err?.name, err?.message);
-                    setLoading(false);
-                });
+                try {
+                    await audio.play();
+                } catch (err: any) {
+                    if (!isLatestRequest()) return;
+
+                    if (err?.name !== "AbortError") {
+                        console.warn(
+                            "[MusicPlayer] play() failed:",
+                            err?.name,
+                            err?.message
+                        );
+                        setIsPlaying(false);
+                        setLoading(false);
+                    }
+                }
             } else {
                 audio.pause();
             }
-        })();
+        };
+
+        void startPlayback();
 
         return () => {
             cancelled = true;
@@ -759,7 +896,17 @@ export const MusicPlayerProvider = ({ children }: { children: ReactNode }) => {
             if (safetyTimer) clearTimeout(safetyTimer);
         };
     }, []);
+    // ── Release temporary audio resources on provider unmount ──
+    useEffect(() => {
+        return () => {
+            audioRef.current?.pause();
 
+            if (blobUrlRef.current) {
+                URL.revokeObjectURL(blobUrlRef.current);
+                blobUrlRef.current = null;
+            }
+        };
+    }, []);
     const toggleMute = useCallback(() => setMuted((prev) => !prev), []);
     const toggleRepeat = useCallback(
         () =>
@@ -800,6 +947,9 @@ export const MusicPlayerProvider = ({ children }: { children: ReactNode }) => {
             value={{
                 tracks,
                 currentIndex,
+                currentTrack,
+                currentTime,
+                totalDuration,
                 isPlaying,
                 volume,
                 muted,

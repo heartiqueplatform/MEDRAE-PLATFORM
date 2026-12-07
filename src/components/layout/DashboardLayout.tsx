@@ -11,7 +11,7 @@ import { Header } from "./Header";
 import { useUserProfile } from "@/hooks/useUserProfile";
 import { supabase } from "@/lib/supabaseClient";
 import { useUser, useSessionContext } from "@supabase/auth-helpers-react";
-import { MusicPlayerProvider, useMusicPlayer } from "@/components/MusicPlayerProvider";
+import { MusicPlayerProvider } from "@/components/MusicPlayerProvider";
 
 
 import { useUserRole } from "@/context/UserRoleContext";
@@ -21,7 +21,7 @@ import { FloatingChatButton } from "../FloatingChatButton";
 import { AdminNotificationPanel } from "@/components/AdminNotificationPanel";
 import { ErrorBoundary } from "../ErrorBoundary";
 import { TabStack } from "./TabStack";
-import { NowPlayingBar } from "../NowPlayingBar";
+
 // ✅ Lazy load heavy components
 const FloatingChat = lazy(() => import("@/components/FloatingChat"));
 
@@ -84,16 +84,7 @@ RightPanel.displayName = "RightPanel";
 const DashboardContent = memo(({ user, role, streak, isDarkMode, toggleDarkMode, children, userId }: any) => {
   const loaderHiddenRef = useRef(false);
   const location = useLocation();
-  const isListenRoute = location.pathname === "/listen";  // ── Defer NowPlayingBar mount one frame so the dashboard paints first ──
-  const [showNowPlaying, setShowNowPlaying] = useState(false);
-  useEffect(() => {
-    const id = requestAnimationFrame(() => setShowNowPlaying(true));
-    return () => cancelAnimationFrame(id);
-  }, []);
-
-  // ── Only mount the bar once at least one track exists ──
-  const { tracks } = useMusicPlayer();
-  const hasTracks = (tracks?.length ?? 0) > 0;
+  const isListenRoute = location.pathname === "/listen";
 
   // 🎯 Chat FAB only on student dashboard — matches the amber crown FAB.
   const showChatFab = location.pathname === "/dashboard/student";
@@ -131,8 +122,6 @@ const DashboardContent = memo(({ user, role, streak, isDarkMode, toggleDarkMode,
         <AppSidebar userRole={role} className="flex-shrink-0" />
 
         <div className="flex flex-col flex-1 min-w-0 h-full overflow-hidden max-w-[880px] mx-auto">
-          {/* 🎯 Header + NowPlayingBar share a relative wrapper.
-        NowPlayingBar is absolutely positioned, so it centers on the column. */}
           <div className="relative shrink-0">
             {location.pathname !== "/listen" && (
               <Header
@@ -141,9 +130,6 @@ const DashboardContent = memo(({ user, role, streak, isDarkMode, toggleDarkMode,
                 onToggleDarkMode={toggleDarkMode}
                 streak={streak}
               />
-            )}
-            {location.pathname !== "/listen" && showNowPlaying && hasTracks && (
-              <NowPlayingBar />
             )}
           </div>
 
@@ -483,81 +469,39 @@ export function DashboardLayout({ children }: { children?: React.ReactNode }) {
 
   const user = buildUser();
 
-  // ✅ RULE 1: If we have ANY user data, SHOW DASHBOARD (happy path)
-  if (user) {
-    return (
-      <SidebarProvider>
-        <MusicPlayerProvider>
-          <DashboardContent
-            user={user}
-            role={userRole || "student"}
-            isDarkMode={isDarkMode}
-            toggleDarkMode={toggleDarkMode}
-            streak={streak}
-            userId={user.id}
-          >
-            {children}
-          </DashboardContent>
-        </MusicPlayerProvider>
-      </SidebarProvider>
-    );
-  }
 
-  // ✅ RULE 2: No cached data AND no auth user AND auth is done loading → redirect.
-  //            Never redirect while still hydrating.
-  if (!authUser && !cachedUser && !_authLoading) {
+  // ==============================================================
+  // ONE SHARED MUSIC PLAYER PROVIDER
+  // ==============================================================
+
+  // Redirect only when authentication has finished and no user exists.
+  if (!user && !authUser && !cachedUser && !_authLoading) {
     navigate("/login", { replace: true });
     return null;
   }
 
-  // ✅ RULE 3: No user yet AND auth still hydrating → minimal shell so the
-  //            transition isn't blank.
-  if (!user && _authLoading) {
-    return (
-      <SidebarProvider>
-        <MusicPlayerProvider>
-          <DashboardContent
-            user={{
-              name: cachedUser?.email?.split('@')[0] || "Nurse",
-              role: userRole || "student",
-              avatar: "/avatars/default.jpg",
-              id: cachedUser?.id || "hydrating",
-            }}
-            role={userRole || "student"}
-            isDarkMode={isDarkMode}
-            toggleDarkMode={toggleDarkMode}
-            streak={streak}
-            userId={cachedUser?.id || authUser?.id || "hydrating"}
-          >
-            {children}
-          </DashboardContent>
-        </MusicPlayerProvider>
-      </SidebarProvider>
-    );
-  }
-
-  // ✅ RULE 4: Final fallback — always render the dashboard.
-  //            Never return null, never crash. Use whatever identity we can construct.
-  const fallbackUser = {
+  // Keep one stable provider while the dashboard moves between
+  // authenticated, cached, and authentication-hydration states.
+  const displayUser = user || {
     name:
-      cachedUser?.email?.split('@')[0] ||
-      authUser?.email?.split('@')[0] ||
+      cachedUser?.email?.split("@")[0] ||
+      authUser?.email?.split("@")[0] ||
       "Nurse",
     role: userRole || "Student",
     avatar: "/avatars/default.jpg",
-    id: cachedUser?.id || authUser?.id || "unknown",
+    id: cachedUser?.id || authUser?.id || "hydrating",
   };
 
   return (
     <SidebarProvider>
       <MusicPlayerProvider>
         <DashboardContent
-          user={fallbackUser}
+          user={displayUser}
           role={userRole || "student"}
           isDarkMode={isDarkMode}
           toggleDarkMode={toggleDarkMode}
           streak={streak}
-          userId={fallbackUser.id}
+          userId={displayUser.id}
         >
           {children}
         </DashboardContent>

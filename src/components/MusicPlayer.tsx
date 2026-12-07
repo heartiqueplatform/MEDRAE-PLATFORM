@@ -77,8 +77,7 @@ export const MusicPlayer = ({ forceOpen = false }: { forceOpen?: boolean } = {})
             );
         };
     }, [isOpen]);
-    const [currentTime, setCurrentTime] = useState(0);
-    const [totalTime, setTotalTime] = useState(0);
+
     const [selectedShowId, setSelectedShowId] = useState<string | null>(null);
     const [showTracks, setShowTracks] = useState<Track[] | null>(null);
     const [showTracksLoading, setShowTracksLoading] = useState(false);
@@ -91,10 +90,24 @@ export const MusicPlayer = ({ forceOpen = false }: { forceOpen?: boolean } = {})
     const [confirmHide, setConfirmHide] = useState<string | null>(null);
 
     const {
-        tracks, currentIndex, isPlaying, volume, muted, repeatMode, progress,
+        tracks,
+        currentIndex,
+        currentTrack,
+        currentTime,
+        totalDuration,
+        isPlaying,
+        volume,
+        muted,
+        repeatMode,
+        progress,
         loading,
-        audioRef, setTracks, setCurrentIndex, togglePlay,
-        setVolume, setMuted, setRepeatMode, setProgress,
+        audioRef,
+        setTracks,
+        setCurrentIndex,
+        togglePlay,
+        setVolume,
+        setMuted,
+        setRepeatMode,
         refreshEpisodes,
         loadMoreEpisodes,
         hasMoreEpisodes,
@@ -144,44 +157,6 @@ export const MusicPlayer = ({ forceOpen = false }: { forceOpen?: boolean } = {})
 
     const location = useLocation();
 
-
-
-    // Live time
-    useEffect(() => {
-        const audio = audioRef.current;
-        if (!audio) return;
-
-        let rafId = 0;
-        let lastPushed = -1;
-
-        const push = () => {
-            rafId = 0;
-            const t = audio.currentTime;
-            const d = audio.duration || 0;
-            if (Math.abs(t - lastPushed) < 0.5 && lastPushed !== -1) return;
-            lastPushed = t;
-            setCurrentTime(t);
-            setTotalTime(d);
-            setProgress(d ? t / d : 0);
-        };
-
-        const onTime = () => {
-            if (rafId) return;
-            rafId = requestAnimationFrame(push);
-        };
-        const onLoaded = () => setTotalTime(audio.duration || 0);
-
-        audio.addEventListener("timeupdate", onTime);
-        audio.addEventListener("loadedmetadata", onLoaded);
-        audio.addEventListener("durationchange", onLoaded);
-
-        return () => {
-            if (rafId) cancelAnimationFrame(rafId);
-            audio.removeEventListener("timeupdate", onTime);
-            audio.removeEventListener("loadedmetadata", onLoaded);
-            audio.removeEventListener("durationchange", onLoaded);
-        };
-    }, [audioRef, setProgress]);
 
     // End of track
     useEffect(() => {
@@ -234,14 +209,9 @@ export const MusicPlayer = ({ forceOpen = false }: { forceOpen?: boolean } = {})
         window.addEventListener("keydown", onKey);
         return () => window.removeEventListener("keydown", onKey);
     }, [isOpen, screen, togglePlay, forceOpen]);
-    const currentTrack = tracks[currentIndex];
     const artworkSrc = currentTrack?.artwork || "";
     const currentTrackSrc = currentTrack?.src;
 
-    const totalDuration = useMemo(
-        () => (totalTime > 0 ? totalTime : currentTrack?.duration ?? 0),
-        [totalTime, currentTrack?.duration]
-    );
 
     const visibleTracks = useMemo(() => {
         if (!selectedShowId) return tracks;

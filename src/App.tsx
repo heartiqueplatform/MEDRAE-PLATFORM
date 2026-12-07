@@ -28,6 +28,7 @@ import ListenPage from "@/pages/ListenPage";
 import MenuPage from "@/pages/MenuPage";
 import { workbenchRoutes } from "./workbench/routes";
 import WorkbenchLanding from "./pages/marketing/WorkbenchLanding";
+import { NowPlayingBar } from "@/components/NowPlayingBar";
 // Pages
 import ChallengePage from "./pages/challenge/index";
 import { AuthProvider } from "@/context/AuthProvider";
@@ -442,21 +443,53 @@ const PLAYER_HIDDEN_PREFIXES = [
   "/tutor/exams",   // tutor exam control (remove this line if you want the list page to keep the player)
 ];
 
+
 const GlobalMusicPlayerGate = () => {
   const location = useLocation();
+  const [playerOpen, setPlayerOpen] = useState(false);
 
-  if (PLAYER_HIDDEN_PREFIXES.some((p) => location.pathname.startsWith(p))) {
+  // Listen for the full music player opening/closing.
+  useEffect(() => {
+    const handlePlayerVisibility = (e: Event) => {
+      const detail = (e as CustomEvent<{ open: boolean }>).detail;
+      setPlayerOpen(!!detail?.open);
+    };
+
+    window.addEventListener("music-player-visibility", handlePlayerVisibility);
+
+    return () => {
+      window.removeEventListener(
+        "music-player-visibility",
+        handlePlayerVisibility
+      );
+    };
+  }, []);
+
+  if (PLAYER_HIDDEN_PREFIXES.some((p) =>
+    location.pathname.startsWith(p)
+  )) {
     return null;
   }
 
   return (
-    <ErrorBoundary label="MusicPlayer">
-      <Suspense fallback={null}>
-        <MusicPlayer />
-      </Suspense>
-    </ErrorBoundary>
+    <>
+      {/* Global floating mini-player */}
+      {!playerOpen && (
+        <ErrorBoundary label="NowPlayingBar">
+          <NowPlayingBar />
+        </ErrorBoundary>
+      )}
+
+      {/* Full music player */}
+      <ErrorBoundary label="MusicPlayer">
+        <Suspense fallback={null}>
+          <MusicPlayer />
+        </Suspense>
+      </ErrorBoundary>
+    </>
   );
 };
+
 const AppContent = () => {
   const { user, loading } = useAuth();
   const [forceLogout, setForceLogout] = useState(false);
