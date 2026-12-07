@@ -2,6 +2,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useMemo } from "react";
+import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { useUser } from "@supabase/auth-helpers-react";
 import {
@@ -13,7 +14,11 @@ const SOUND_SRC = "/sounds/Toast.mp3";
 const SOUND_VOLUME = 0.55;
 const CACHE_PREFIX = "notifs_page_";
 
-/** Clear the notifications page cache for a user so it refetches fresh. */
+// ⭐ One below the music-player overlay (2147483647), above everything else.
+const NOTICE_Z = 2147483646;
+const CANVAS_Z = 2147483646;
+const CARD_Z = 2147483646;
+
 function invalidateNotifsCache(userId: string | null | undefined) {
     if (!userId || typeof window === "undefined") return;
     try {
@@ -23,7 +28,6 @@ function invalidateNotifsCache(userId: string | null | undefined) {
     }
 }
 
-/** Notify any listening pages/hooks that notifications changed. */
 function broadcastNotifsChanged(userId: string | null | undefined) {
     if (typeof window === "undefined") return;
     try {
@@ -71,7 +75,6 @@ const TYPE_COPY: Record<
     },
 };
 
-/** Safe haptic wrapper. Never throws, no-ops on unsupported devices. */
 function vibrate(pattern: number | number[] = 40) {
     if (typeof navigator === "undefined" || !("vibrate" in navigator)) return;
     try {
@@ -81,9 +84,7 @@ function vibrate(pattern: number | number[] = 40) {
     }
 }
 
-// ============================================================
-// 🎊 CONFETTI ENGINE — minimal, calm, tasteful
-// ============================================================
+// 🎊 CONFETTI ENGINE
 function fireConfetti(canvas: HTMLCanvasElement) {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
@@ -187,9 +188,6 @@ function fireConfetti(canvas: HTMLCanvasElement) {
     return () => cancelAnimationFrame(raf);
 }
 
-// ============================================================
-// COMPONENT
-// ============================================================
 export default function MaintenanceNotice() {
     const navigate = useNavigate();
     const user = useUser();
@@ -210,7 +208,6 @@ export default function MaintenanceNotice() {
     const [dismissing, setDismissing] = useState(false);
     const audioRef = useRef<HTMLAudioElement | null>(null);
 
-    // ?notice=1 → demo notice for testing
     useEffect(() => {
         if (typeof window === "undefined") return;
         if (new URLSearchParams(window.location.search).has("notice")) {
@@ -236,7 +233,7 @@ export default function MaintenanceNotice() {
     const copy = TYPE_COPY[activeNotice?.type || "system"] || TYPE_COPY.system;
     const ctaHref = activeNotice?.link_url || copy.ctaHrefFallback;
 
-    // 🔊 Play sound on open
+    // 🔊 Sound on open
     useEffect(() => {
         if (!open) {
             const a = audioRef.current;
@@ -261,9 +258,7 @@ export default function MaintenanceNotice() {
             if (p && typeof p.catch === "function") {
                 p.catch(() => { /* autoplay blocked, ignore */ });
             }
-        } catch {
-            /* ignore */
-        }
+        } catch { /* ignore */ }
 
         return () => {
             try {
@@ -273,20 +268,20 @@ export default function MaintenanceNotice() {
         };
     }, [open, activeNotice?.id]);
 
-    // 🔔 Haptic on open
+    // 🔔 Haptic
     useEffect(() => {
         if (!open) return;
         vibrate([40, 30, 60]);
     }, [open, activeNotice?.id]);
 
-    // Fire confetti shortly after card mounts
+    // Confetti trigger
     useEffect(() => {
         if (!open) return;
         const t = setTimeout(() => setBurstKey((k) => k + 1), 220);
         return () => clearTimeout(t);
     }, [open]);
 
-    // Lock body scroll — save & restore real original values
+    // Scroll lock — save & restore real values
     useEffect(() => {
         if (!open) return;
         const originalBody = document.body.style.overflow;
@@ -299,22 +294,18 @@ export default function MaintenanceNotice() {
         };
     }, [open]);
 
-    // Run confetti on burstKey change
+    // Confetti run
     useEffect(() => {
         if (!open || !canvasEl || burstKey === 0) return;
         const stop = fireConfetti(canvasEl);
         return stop;
     }, [burstKey, open, canvasEl]);
 
-    // ============================================================
-    // ⭐ CENTRALIZED DISMISS — awaits markRead, then closes,
-    //    invalidates page cache, and broadcasts to listeners.
-    // ============================================================
+    // Dismiss — awaits markRead, invalidates cache, broadcasts
     const dismiss = useCallback(async () => {
         if (dismissing) return;
         setDismissing(true);
 
-        // Stop audio immediately
         const a = audioRef.current;
         if (a) {
             try {
@@ -323,7 +314,6 @@ export default function MaintenanceNotice() {
             } catch { /* ignore */ }
         }
 
-        // Persist read BEFORE closing so badge + page are in sync
         if (activeNotice && !activeNotice.id.startsWith("demo-")) {
             try {
                 await markRead(activeNotice.id);
@@ -339,7 +329,7 @@ export default function MaintenanceNotice() {
         setDismissing(false);
     }, [dismissing, activeNotice, markRead, userId]);
 
-    // Escape to dismiss
+    // Escape
     useEffect(() => {
         if (!open) return;
         const onKey = (e: KeyboardEvent) => {
@@ -357,27 +347,41 @@ export default function MaintenanceNotice() {
     const isClient = useMemo(() => typeof window !== "undefined", []);
     if (!open || !isClient || !activeNotice) return null;
 
-    return (
+    // ⭐ Portal to document.body — escapes any parent stacking context
+    //    so NOTICE_Z is compared against siblings of <body>, not siblings
+    //    inside whatever component tree mounted this notice.
+    const overlay = (
         <div
             role="dialog"
             aria-modal="true"
             aria-labelledby="announcement-title"
-            className="fixed inset-0 z-[10000] flex items-center justify-center p-4"
-            style={{ backgroundColor: "rgba(0,0,0,0.6)", backdropFilter: "blur(8px)" }}
+            className="fixed inset-0 flex items-center justify-center p-4"
+            style={{
+                zIndex: NOTICE_Z,
+                top: 0,
+                left: 0,
+                right: 0,
+                bottom: 0,
+                width: "100vw",
+                height: "100dvh",
+                backgroundColor: "rgba(0,0,0,0.72)",
+                backdropFilter: "blur(10px)",
+                WebkitBackdropFilter: "blur(10px)",
+            }}
         >
             <canvas
                 ref={setCanvasEl}
                 className="pointer-events-none fixed inset-0"
-                style={{ zIndex: 10001 }}
+                style={{ zIndex: CANVAS_Z }}
                 aria-hidden="true"
             />
 
             <div
                 className="relative w-full max-w-md rounded-2xl bg-white dark:bg-[#0d0d10] p-6 text-left overflow-hidden"
                 style={{
-                    zIndex: 10002,
+                    zIndex: CARD_Z,
                     boxShadow:
-                        "0 24px 80px rgba(0,0,0,0.45), 0 0 0 1px rgba(255,31,31,0.15)",
+                        "0 24px 80px rgba(0,0,0,0.55), 0 0 0 1px rgba(255,31,31,0.15)",
                     animation: "medrae-notice-in 320ms cubic-bezier(0.2,0.8,0.2,1) both",
                 }}
             >
@@ -458,14 +462,16 @@ export default function MaintenanceNotice() {
             </div>
 
             <style>{`
-        @keyframes medrae-notice-in {
-          from { opacity: 0; transform: translateY(10px) scale(0.96); }
-          to   { opacity: 1; transform: translateY(0)   scale(1); }
-        }
-        @media (prefers-reduced-motion: reduce) {
-          [role="dialog"] > div { animation: none !important; }
-        }
-      `}</style>
+                @keyframes medrae-notice-in {
+                    from { opacity: 0; transform: translateY(10px) scale(0.96); }
+                    to   { opacity: 1; transform: translateY(0)   scale(1); }
+                }
+                @media (prefers-reduced-motion: reduce) {
+                    [role="dialog"] > div { animation: none !important; }
+                }
+            `}</style>
         </div>
     );
+
+    return createPortal(overlay, document.body);
 }
