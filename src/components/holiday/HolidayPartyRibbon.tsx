@@ -2,32 +2,28 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import MerryChristmasSplash from "@/components/holiday/MerryChristmasSplash";
 
 /**
  * ─────────────────────────────────────────────────────────────
- * Holiday String-Light Ribbon  (splash edition)
+ * Holiday Party Ribbon — centered splash
  * ─────────────────────────────────────────────────────────────
  * Season:   Dec 1 → Jan 7
- *
  * Behavior:
  *   • Shows ONCE per browser tab session (sessionStorage flag).
- *   • Auto-slides up after 10 seconds — no manual dismiss needed.
- *   • User can still ✕ it early.
- *   • On the next fresh app open (new tab / after browser restart),
- *     it reappears for 10s again.
- *   • Zero JS animation — CSS-only twinkle, GPU transform for tuck.
+ *   • Auto-hides after 10 seconds.
+ *   • ✕ button (top-right) to dismiss early.
+ *   • Centered Lottie + animated message below.
+ *   • `mount` prop (default true) — keeps component in DOM after
+ *     hiding; set false to fully unmount.
  * ─────────────────────────────────────────────────────────────
  */
 
-const SCROLL_THRESHOLD = 24;
-const TUCK_Y = -84;
 const CONFETTI_KEY = "holiday_confetti_fired_v1";
 const SPLASH_SHOWN_KEY = "holiday_splash_shown_v1";
-const AUTO_HIDE_MS = 10_000;
+const AUTO_HIDE_MS = 10_000;   // ← 10-second auto-hide
+const HIDE_ANIM_MS = 420;
 
-// ─────────────────────────────────────────────────────────────
-// Season window:  Dec 1 → Jan 7  (inclusive)
-// ─────────────────────────────────────────────────────────────
 function getSeasonWindow() {
     const now = new Date();
     const year = now.getFullYear();
@@ -51,9 +47,6 @@ export function isHolidaySeason(): boolean {
     return now >= start && now <= end;
 }
 
-// ─────────────────────────────────────────────────────────────
-// Rotating "smart" fallback lines
-// ─────────────────────────────────────────────────────────────
 const FALLBACK_LINES: { message: string; emoji: string }[] = [
     { message: "Happy Holidays", emoji: "✨" },
     { message: "Season's Greetings", emoji: "🎄" },
@@ -81,15 +74,11 @@ function pickFallbackLine(now: Date) {
     return FALLBACK_LINES[dayOfYear(now) % FALLBACK_LINES.length];
 }
 
-// ─────────────────────────────────────────────────────────────
-// Day config
-// ─────────────────────────────────────────────────────────────
 type DayConfig = {
     message: string;
     emoji: string;
     bg: string;
     confetti: boolean;
-    palette: "warm" | "colorful" | "nye";
 };
 
 function getDayConfig(now: Date, name?: string): DayConfig {
@@ -98,31 +87,28 @@ function getDayConfig(now: Date, name?: string): DayConfig {
     const who = name ? `, ${name}` : "";
 
     if (m === 11) {
-        if (d === 24) return { message: `Christmas Eve is here${who}!`, emoji: "🎅", bg: "bg-gradient-to-r from-red-700 to-red-500", confetti: false, palette: "warm" };
-        if (d === 25) return { message: `Merry Christmas${who}!`, emoji: "🎄", bg: "bg-gradient-to-r from-red-600 via-emerald-600 to-red-600", confetti: true, palette: "colorful" };
-        if (d === 26) return { message: `Happy Boxing Day${who}!`, emoji: "🎁", bg: "bg-gradient-to-r from-amber-600 to-red-600", confetti: false, palette: "warm" };
-        if (d === 31) return { message: `New Year's Eve${who} — almost there!`, emoji: "🎆", bg: "bg-gradient-to-r from-purple-700 to-pink-600", confetti: false, palette: "nye" };
+        if (d === 24) return { message: `Christmas Eve is here${who}!`, emoji: "🎅", bg: "bg-gradient-to-r from-red-700 to-red-500", confetti: false };
+        if (d === 25) return { message: `Merry Christmas${who}!`, emoji: "🎄", bg: "bg-gradient-to-r from-red-600 via-emerald-600 to-red-600", confetti: true };
+        if (d === 26) return { message: `Happy Boxing Day${who}!`, emoji: "🎁", bg: "bg-gradient-to-r from-amber-600 to-red-600", confetti: false };
+        if (d === 31) return { message: `New Year's Eve${who} — almost there!`, emoji: "🎆", bg: "bg-gradient-to-r from-purple-700 to-pink-600", confetti: false };
         const line = pickFallbackLine(now);
-        return { message: `${line.message}${who}`, emoji: line.emoji, bg: "bg-gradient-to-r from-red-600 via-amber-500 to-emerald-600", confetti: false, palette: "colorful" };
+        return { message: `${line.message}${who}`, emoji: line.emoji, bg: "bg-gradient-to-r from-red-600 via-amber-500 to-emerald-600", confetti: false };
     }
 
     if (m === 0) {
-        if (d === 1) return { message: `Happy New Year${who}!`, emoji: "🎉", bg: "bg-gradient-to-r from-yellow-500 via-pink-500 to-purple-600", confetti: true, palette: "nye" };
-        if (d === 2) return { message: `Happy 2nd of January${who}!`, emoji: "🎊", bg: "bg-gradient-to-r from-pink-500 to-indigo-600", confetti: false, palette: "nye" };
-        if (d === 3) return { message: `Still celebrating${who}!`, emoji: "🥂", bg: "bg-gradient-to-r from-indigo-600 to-purple-600", confetti: false, palette: "nye" };
-        if (d === 4) return { message: `New year, new goals${who}!`, emoji: "🌟", bg: "bg-gradient-to-r from-purple-600 to-pink-500", confetti: false, palette: "nye" };
-        if (d === 5) return { message: `Fresh start energy${who}!`, emoji: "✨", bg: "bg-gradient-to-r from-pink-500 to-cyan-500", confetti: false, palette: "nye" };
-        if (d === 6) return { message: `Happy Epiphany Eve${who}!`, emoji: "🌠", bg: "bg-gradient-to-r from-cyan-500 to-indigo-600", confetti: false, palette: "nye" };
-        if (d === 7) return { message: `Last day of the season${who}!`, emoji: "🎇", bg: "bg-gradient-to-r from-amber-500 via-red-500 to-purple-600", confetti: false, palette: "nye" };
+        if (d === 1) return { message: `Happy New Year${who}!`, emoji: "🎉", bg: "bg-gradient-to-r from-yellow-500 via-pink-500 to-purple-600", confetti: true };
+        if (d === 2) return { message: `Happy 2nd of January${who}!`, emoji: "🎊", bg: "bg-gradient-to-r from-pink-500 to-indigo-600", confetti: false };
+        if (d === 3) return { message: `Still celebrating${who}!`, emoji: "🥂", bg: "bg-gradient-to-r from-indigo-600 to-purple-600", confetti: false };
+        if (d === 4) return { message: `New year, new goals${who}!`, emoji: "🌟", bg: "bg-gradient-to-r from-purple-600 to-pink-500", confetti: false };
+        if (d === 5) return { message: `Fresh start energy${who}!`, emoji: "✨", bg: "bg-gradient-to-r from-pink-500 to-cyan-500", confetti: false };
+        if (d === 6) return { message: `Happy Epiphany Eve${who}!`, emoji: "🌠", bg: "bg-gradient-to-r from-cyan-500 to-indigo-600", confetti: false };
+        if (d === 7) return { message: `Last day of the season${who}!`, emoji: "🎇", bg: "bg-gradient-to-r from-amber-500 via-red-500 to-purple-600", confetti: false };
     }
 
     const line = pickFallbackLine(now);
-    return { message: `${line.message}${who}`, emoji: line.emoji, bg: "bg-gradient-to-r from-red-600 via-amber-500 to-emerald-600", confetti: false, palette: "colorful" };
+    return { message: `${line.message}${who}`, emoji: line.emoji, bg: "bg-gradient-to-r from-red-600 via-amber-500 to-emerald-600", confetti: false };
 }
 
-// ─────────────────────────────────────────────────────────────
-// Confetti — once per big day
-// ─────────────────────────────────────────────────────────────
 async function fireConfetti() {
     try {
         const mod = await import("canvas-confetti");
@@ -139,28 +125,23 @@ async function fireConfetti() {
         setTimeout(() => confetti({ ...base, origin: { x: 0.8, y: 0 } }), 200);
         setTimeout(() => confetti({ ...base, origin: { x: 0.5, y: 0 }, particleCount: 120 }), 400);
     } catch (e) {
-        console.warn("[HolidayRibbon] confetti failed:", e);
+        console.warn("[HolidaySplash] confetti failed:", e);
     }
 }
 
-// ─────────────────────────────────────────────────────────────
-// Bulb palettes
-// ─────────────────────────────────────────────────────────────
-const PALETTES: Record<DayConfig["palette"], string[]> = {
-    warm: ["#ffd166", "#ffb703", "#fb8500", "#ffd60a"],
-    colorful: ["#ef4444", "#22c55e", "#f59e0b", "#3b82f6", "#ec4899", "#a855f7"],
-    nye: ["#facc15", "#ec4899", "#a855f7", "#22d3ee", "#ffffff"],
-};
+interface HolidayPartyRibbonProps {
+    userName?: string;
+    /** Keep mounted after hiding (default true). */
+    mount?: boolean;
+}
 
-// ─────────────────────────────────────────────────────────────
-// Component
-// ─────────────────────────────────────────────────────────────
-export function HolidayPartyRibbon({ userName }: { userName?: string }) {
+export function HolidayPartyRibbon({
+    userName,
+    mount = true,
+}: HolidayPartyRibbonProps) {
     const inSeason = useMemo(() => isHolidaySeason(), []);
     const day = useMemo(() => getDayConfig(new Date(), userName), [userName]);
 
-    // Whether the ribbon should render AT ALL this mount.
-    // False if we've already shown it in this tab session.
     const [visible, setVisible] = useState(() => {
         if (typeof window === "undefined") return false;
         if (!inSeason) return false;
@@ -171,36 +152,41 @@ export function HolidayPartyRibbon({ userName }: { userName?: string }) {
         }
     });
 
-    const [tucked, setTucked] = useState(false);
-    const lastY = useRef(0);
-    const rafPending = useRef(false);
+    const [hiding, setHiding] = useState(false);
+    const [dismissing, setDismissing] = useState(false);
+    const [unmounted, setUnmounted] = useState(false);
     const hideTimer = useRef<number | null>(null);
 
-    // ── Mark as shown + schedule auto-hide ─────────────────────
+    // ⭐ SHARED DISMISS — used by both the auto-hide timer and the ✕ button.
+    //   Guaranteed to run only once, even if both fire.
+    const triggerHide = () => {
+        if (dismissing) return;
+        setDismissing(true);
+        setHiding(true);
+        window.setTimeout(() => {
+            if (mount) setUnmounted(true);
+            else setVisible(false);
+        }, HIDE_ANIM_MS);
+    };
+
+    // ⭐ 10-second auto-hide
     useEffect(() => {
         if (!visible || !inSeason) return;
-
-        // Mark this session as "already shown" immediately,
-        // so a route change or a refresh doesn't re-trigger it.
         try {
             sessionStorage.setItem(SPLASH_SHOWN_KEY, "1");
         } catch { /* ignore */ }
 
-        // Auto-hide after 10s
-        hideTimer.current = window.setTimeout(() => {
-            setTucked(true); // slide up
-            // Unmount after the slide completes so no DOM remains
-            window.setTimeout(() => setVisible(false), 350);
-        }, AUTO_HIDE_MS);
+        hideTimer.current = window.setTimeout(triggerHide, AUTO_HIDE_MS);
 
         return () => {
             if (hideTimer.current) window.clearTimeout(hideTimer.current);
         };
-    }, [visible, inSeason]);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [visible, inSeason, mount]);
 
-    // ── Confetti once per big day ──────────────────────────────
+    // Confetti once per big day
     useEffect(() => {
-        if (!visible || !inSeason || !day.confetti) return;
+        if (!visible || unmounted || !inSeason || !day.confetti) return;
         try {
             const today = new Date().toISOString().split("T")[0];
             if (localStorage.getItem(CONFETTI_KEY) === today) return;
@@ -208,135 +194,136 @@ export function HolidayPartyRibbon({ userName }: { userName?: string }) {
         } catch { /* ignore */ }
         const t = setTimeout(fireConfetti, 900);
         return () => clearTimeout(t);
-    }, [visible, inSeason, day.confetti]);
+    }, [visible, unmounted, inSeason, day.confetti]);
 
-    // ── Scroll tuck (rAF-throttled) ────────────────────────────
-    useEffect(() => {
-        if (!visible || !inSeason) return;
-
-        const evaluate = () => {
-            rafPending.current = false;
-            const mainEl = document.querySelector("[data-scroll-container]") as HTMLElement | null;
-            const mainY = mainEl ? mainEl.scrollTop : 0;
-            const winY = window.scrollY || document.documentElement.scrollTop || 0;
-            const y = Math.max(mainY, winY);
-            const dy = y - lastY.current;
-            if (y <= 4) { setTucked(false); lastY.current = y; return; }
-            if (Math.abs(dy) < SCROLL_THRESHOLD) { lastY.current = y; return; }
-            setTucked(dy > 0);
-            lastY.current = y;
-        };
-
-        const onScroll = () => {
-            if (rafPending.current) return;
-            rafPending.current = true;
-            requestAnimationFrame(evaluate);
-        };
-
-        const mainEl = document.querySelector("[data-scroll-container]") as HTMLElement | null;
-        const seedY = Math.max(window.scrollY || 0, mainEl?.scrollTop || 0);
-        lastY.current = seedY;
-        if (seedY > 4) setTucked(true);
-
-        window.addEventListener("scroll", onScroll, { passive: true, capture: true });
-        return () => {
-            window.removeEventListener("scroll", onScroll, { capture: true } as any);
-        };
-    }, [visible, inSeason]);
-
+    // ⭐ Manual ✕ — same handler, plus cancel the auto-hide timer
     const handleDismiss = () => {
-        setTucked(true);
-        window.setTimeout(() => setVisible(false), 350);
+        if (hideTimer.current) {
+            window.clearTimeout(hideTimer.current);
+            hideTimer.current = null;
+        }
+        triggerHide();
     };
 
-    if (!inSeason || !visible) return null;
-
-    const bulbColors = PALETTES[day.palette];
-    const bulbCount = 18;
+    if (!inSeason) return null;
+    if (!visible && !mount) return null;
+    if (!visible && mount && unmounted) {
+        return (
+            <div aria-hidden="true" style={{ display: "none" }}>
+                <MerryChristmasSplash />
+            </div>
+        );
+    }
 
     return (
         <div
-            className="fixed top-0 left-0 right-0 z-[9998] pointer-events-none select-none"
-            aria-hidden="true"
-            style={{
-                transform: `translate3d(0, ${tucked ? TUCK_Y : 0}px, 0)`,
-                transition: "transform 320ms cubic-bezier(0.22, 1, 0.36, 1)",
-                willChange: "transform",
-            }}
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Holiday greeting: ${day.message}`}
+            className={`fixed inset-0 z-[9998] flex items-center justify-center
+                        px-4 pointer-events-none select-none
+                        holiday-splash ${hiding ? "holiday-splash-out" : ""}`}
+            style={unmounted ? { display: "none" } : undefined}
         >
-            <div className="relative w-full">
-                <div className="relative w-full h-[64px]">
-                    <svg className="absolute inset-0 w-full h-full" viewBox="0 0 1000 64" preserveAspectRatio="none">
-                        <defs>
-                            <linearGradient id="wireGrad" x1="0" x2="1">
-                                <stop offset="0%" stopColor="#3f3f46" />
-                                <stop offset="50%" stopColor="#52525b" />
-                                <stop offset="100%" stopColor="#3f3f46" />
-                            </linearGradient>
-                        </defs>
-                        <path d="M 0 4 Q 250 26 500 18 T 1000 4" fill="none" stroke="url(#wireGrad)" strokeWidth="2.5" strokeLinecap="round" />
-                        <path d="M 0 6 Q 250 30 500 22 T 1000 6" fill="none" stroke="rgba(0,0,0,0.15)" strokeWidth="1" />
-                    </svg>
+            {/* Backdrop */}
+            <div
+                aria-hidden
+                className="absolute inset-0"
+                style={{
+                    background:
+                        "radial-gradient(120% 90% at 50% 40%, rgba(0,0,0,0.35) 0%, rgba(0,0,0,0.72) 100%)",
+                    backdropFilter: "blur(6px)",
+                    WebkitBackdropFilter: "blur(6px)",
+                }}
+            />
 
-                    {Array.from({ length: bulbCount }).map((_, i) => {
-                        const t = (i + 0.5) / bulbCount;
-                        const stemH = 10 + (i % 3) * 3;
-                        const color = bulbColors[i % bulbColors.length];
-                        const delay = ((i * 0.17) % 2.4).toFixed(2);
+            {/* ⭐ MANUAL CLOSE BUTTON — for anyone who can't wait 10s */}
+            <button
+                onClick={handleDismiss}
+                disabled={dismissing}
+                aria-label="Close holiday greeting"
+                title="Close"
+                className="pointer-events-auto absolute top-4 right-4 z-20
+                           h-11 w-11 rounded-full
+                           flex items-center justify-center
+                           bg-black/55 hover:bg-black/75 active:bg-black
+                           text-white/90 hover:text-white
+                           shadow-lg backdrop-blur-sm
+                           active:scale-95 transition-all
+                           disabled:opacity-50 disabled:pointer-events-none"
+                style={{
+                    WebkitTapHighlightColor: "transparent",
+                    touchAction: "manipulation",
+                }}
+            >
+                <svg
+                    viewBox="0 0 24 24"
+                    className="w-5 h-5"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                >
+                    <path d="M6 6l12 12M18 6L6 18" />
+                </svg>
+            </button>
 
-                        return (
-                            <div key={i} className="absolute" style={{ left: `${t * 100}%`, top: 0, transform: "translateX(-50%)" }}>
-                                <div className="mx-auto" style={{ width: 1, height: stemH, backgroundColor: "#3f3f46" }} />
-                                <div
-                                    className="holiday-bulb mx-auto relative"
-                                    style={{
-                                        width: 10,
-                                        height: 14,
-                                        ["--bulb-color" as any]: color,
-                                        ["--bulb-delay" as any]: `${delay}s`,
-                                    }}
-                                >
-                                    <div
-                                        className="absolute inset-0"
-                                        style={{
-                                            background: `radial-gradient(circle at 50% 35%, #ffffff 0%, ${color} 45%, ${color} 100%)`,
-                                            borderRadius: "50% 50% 50% 50% / 60% 60% 40% 40%",
-                                            boxShadow: `0 0 6px ${color}, 0 0 14px ${color}66`,
-                                        }}
-                                    />
-                                    <div className="absolute left-1/2 -translate-x-1/2" style={{ top: -2, width: 4, height: 3, backgroundColor: "#52525b", borderRadius: 1 }} />
-                                </div>
-                            </div>
-                        );
-                    })}
+            {/* Centered stack */}
+            <div className="relative flex flex-col items-center justify-center gap-6 max-w-md w-full">
+                <div className="holiday-lottie-in">
+                    <MerryChristmasSplash size={320} />
                 </div>
 
-                <div className={`mx-auto mt-[-2px] w-fit rounded-b-2xl ${day.bg} px-4 py-1 text-[11px] sm:text-xs font-semibold tracking-wide text-white shadow-lg flex items-center gap-2`}>
-                    <span>{day.emoji} {day.message}</span>
-                    <button
-                        onClick={handleDismiss}
-                        className="ml-1 rounded-full bg-white/20 hover:bg-white/30 px-2 py-0.5 text-[10px] transition-colors pointer-events-auto"
-                        aria-label="Dismiss holiday ribbon"
+                <div className="holiday-msg-in text-center">
+                    <div
+                        className={`holiday-msg-pill inline-flex items-center gap-2
+                                    px-5 py-2 rounded-full
+                                    text-white text-[14px] sm:text-[15px]
+                                    font-semibold tracking-wide
+                                    shadow-[0_10px_30px_-10px_rgba(0,0,0,0.6)]
+                                    ${day.bg}`}
+                        style={{ backgroundSize: "300% 100%" }}
                     >
-                        ✕
-                    </button>
+                        <span className="text-[16px]">{day.emoji}</span>
+                        <span>{day.message}</span>
+                    </div>
                 </div>
             </div>
 
             <style>{`
-        .holiday-bulb {
-          animation: holiday-twinkle 2s ease-in-out infinite;
-          animation-delay: var(--bulb-delay, 0s);
-          will-change: opacity;
-        }
-        @keyframes holiday-twinkle {
-          0%, 100% { opacity: 0.75; }
-          50%      { opacity: 1; }
-        }
-        @media (prefers-reduced-motion: reduce) {
-          .holiday-bulb { animation: none; opacity: 0.9; }
-        }
-      `}</style>
+                .holiday-splash { animation: holiday-splash-in 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+                .holiday-splash-out { animation: holiday-splash-out 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+                @keyframes holiday-splash-in { from { opacity: 0; } to { opacity: 1; } }
+                @keyframes holiday-splash-out { from { opacity: 1; } to { opacity: 0; } }
+
+                .holiday-lottie-in { animation: holiday-lottie-in 700ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+                @keyframes holiday-lottie-in {
+                    0%   { opacity: 0; transform: translateY(12px) scale(0.92); filter: blur(6px); }
+                    60%  { opacity: 1; transform: translateY(0)   scale(1.01); filter: blur(0); }
+                    100% { opacity: 1; transform: translateY(0)   scale(1);     filter: blur(0); }
+                }
+
+                .holiday-msg-in { animation: holiday-msg-in 700ms 180ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+                @keyframes holiday-msg-in {
+                    0%   { opacity: 0; transform: translateY(10px); }
+                    100% { opacity: 1; transform: translateY(0); }
+                }
+
+                .holiday-msg-pill { animation: holiday-flow 8s ease-in-out infinite; }
+                @keyframes holiday-flow {
+                    0%   { background-position:   0% 50%; }
+                    50%  { background-position: 100% 50%; }
+                    100% { background-position:   0% 50%; }
+                }
+
+                @media (prefers-reduced-motion: reduce) {
+                    .holiday-splash, .holiday-splash-out,
+                    .holiday-lottie-in, .holiday-msg-in, .holiday-msg-pill {
+                        animation: none !important;
+                    }
+                }
+            `}</style>
         </div>
     );
 }

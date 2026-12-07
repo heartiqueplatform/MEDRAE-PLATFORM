@@ -7,6 +7,7 @@ import { useNavigate } from "react-router-dom";
 import { useUser } from "@supabase/auth-helpers-react";
 import {
     useCelebrationNotification,
+    markNoticeSeenLocal,
     type CelebrationNotice,
 } from "@/hooks/useCelebrationNotification";
 
@@ -315,12 +316,20 @@ export default function MaintenanceNotice() {
         }
 
         if (activeNotice && !activeNotice.id.startsWith("demo-")) {
+            // ⭐ 1. Local kill switch FIRST — the notice can never come back
+            //       on this device, even if the server write fails.
+            markNoticeSeenLocal(activeNotice.id);
+
+            // ⭐ 2. Best-effort server write (updates badge + other devices).
             try {
                 await markRead(activeNotice.id);
             } catch {
                 // eslint-disable-next-line no-console
                 console.warn("[MaintenanceNotice] markRead failed");
             }
+
+            // ⭐ 3. Bust page cache + broadcast so the Notifications page
+            //       and the bell badge stay in sync.
             invalidateNotifsCache(userId);
             broadcastNotifsChanged(userId);
         }
