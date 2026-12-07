@@ -40,12 +40,26 @@ import {
 } from "@/lib/notifications/api";
 
 const CACHE_PREFIX = "notifs_page_";
+const CACHE_TS_PREFIX = "notifs_page_ts_";
+const CACHE_TTL_MS = 30_000; // treat cached rows older than 30s as stale
 
 const REFERRAL_TYPES = new Set([
   "referral_referrer",
   "referral_referee",
   "referral_nudge",
 ]);
+
+/** Broadcast a change so other tabs/components (badge, popup) stay in sync. */
+function broadcastNotifsChanged(userId: string | null) {
+  if (typeof window === "undefined" || !userId) return;
+  try {
+    window.dispatchEvent(
+      new CustomEvent("notifs:changed", { detail: { userId } })
+    );
+  } catch {
+    /* ignore */
+  }
+}
 
 function NotificationSkeleton() {
   return (
@@ -183,11 +197,18 @@ export function Notifications() {
     navigate(home, { replace: true });
   }, [navigate, home]);
 
-  const cacheRead = useCallback(() => {
-    if (!userId) return [] as NotificationRow[];
+  // ── Cache: read (with freshness check) ───────────────────
+  const cacheRead = useCallback((): NotificationRow[] => {
+    if (!userId) return [];
     try {
       const raw = localStorage.getItem(`${CACHE_PREFIX}${userId}`);
+      const tsRaw = localStorage.getItem(`${CACHE_TS_PREFIX}${userId}`);
       if (!raw) return [];
+      const ts = tsRaw ? Number(tsRaw) : 0;
+      if (!ts || Date.now() - ts > CACHE_TTL_MS) {
+        // Stale — don't paint it as ready
+        return [];
+      }
       const parsed = JSON.parse(raw);
       return Array.isArray(parsed) ? (parsed as NotificationRow[]) : [];
     } catch {
@@ -203,6 +224,7 @@ export function Notifications() {
           `${CACHE_PREFIX}${userId}`,
           JSON.stringify(rows.slice(0, 30))
         );
+        localStorage.setItem(`${CACHE_TS_PREFIX}${userId}`, String(Date.now()));
       } catch {
         /* ignore */
       }
@@ -210,6 +232,17 @@ export function Notifications() {
     [userId]
   );
 
+  const cacheClear = useCallback(() => {
+    if (!userId) return;
+    try {
+      localStorage.removeItem(`${CACHE_PREFIX}${userId}`);
+      localStorage.removeItem(`${CACHE_TS_PREFIX}${userId}`);
+    } catch {
+      /* ignore */
+    }
+  }, [userId]);
+
+  // ── Fetch feed ──────────────────────────────────────────
   const fetchFeed = useCallback(async () => {
     if (!userId) return;
     const seq = ++fetchSeq.current;
@@ -228,6 +261,7 @@ export function Notifications() {
     }
   }, [userId, cacheWrite]);
 
+  // ── Initial load ────────────────────────────────────────
   useEffect(() => {
     if (!userId) {
       setLoading(false);
@@ -244,6 +278,35 @@ export function Notifications() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userId]);
 
+  // ── Listen for external notification changes ───────────
+  // (MaintenanceNotice popup, other tabs, badge refresh, etc.)
+  useEffect(() => {
+    if (!userId) return;
+    const onChanged = () => {
+      // Drop cache — the emitter cleared theirs, we clear ours too.
+      cacheClear();
+      refreshBadge();
+      fetchFeed();
+    };
+    const onStorage = (e: StorageEvent) => {
+      if (!e.key) return;
+      // Cross-tab sync: if another tab cleared/updated the cache, refetch.
+      if (
+        e.key === `${CACHE_PREFIX}${userId}` ||
+        e.key === `${CACHE_TS_PREFIX}${userId}`
+      ) {
+        refreshBadge();
+        fetchFeed();
+      }
+    };
+    window.addEventListener("notifs:changed", onChanged);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener("notifs:changed", onChanged);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, [userId, refreshBadge, fetchFeed, cacheClear]);
+
   const bumpBusy = (id: string, on: boolean) => {
     setBusyIds((prev) => {
       const next = new Set(prev);
@@ -253,6 +316,7 @@ export function Notifications() {
     });
   };
 
+  // ── Mark one read (optimistic + rollback + broadcast) ──
   const markOne = async (id: string) => {
     const prev = notifications;
     const next = prev.map((n) => (n.id === id ? { ...n, is_read: true } : n));
@@ -263,6 +327,7 @@ export function Notifications() {
       await markNotificationRead(id);
       tapSuccess();
       refreshBadge();
+      broadcastNotifsChanged(userId);
     } catch (e: any) {
       tapError();
       setNotifications(prev);
@@ -273,6 +338,7 @@ export function Notifications() {
     }
   };
 
+  // ── Mark all read ──────────────────────────────────────
   const markAll = async () => {
     if (!userId) return;
     const prev = notifications;
@@ -284,6 +350,7 @@ export function Notifications() {
       tapSuccess();
       toast.success("All marked as read");
       refreshBadge();
+      broadcastNotifsChanged(userId);
     } catch (e: any) {
       tapError();
       setNotifications(prev);
@@ -292,6 +359,7 @@ export function Notifications() {
     }
   };
 
+  // ── Delete one ─────────────────────────────────────────
   const removeOne = async (id: string) => {
     const prev = notifications;
     const next = prev.filter((n) => n.id !== id);
@@ -303,6 +371,7 @@ export function Notifications() {
       await apiDeleteNotification(id);
       tapSuccess();
       refreshBadge();
+      broadcastNotifsChanged(userId);
     } catch (e: any) {
       tapError();
       setNotifications(prev);

@@ -768,9 +768,11 @@ export default function QuizPage() {
     }
     if (answers[questionId]) return;
 
-    const nextIndex = questions.findIndex(q => q.id === questionId);
+    // Use filteredQuestions — this is what the render loop indexes against.
+    // Using `questions` here sets an out-of-bounds index when a course filter
+    // (e.g. BSN) is active → filteredQuestions.map returns null → blank screen.
+    const nextIndex = filteredQuestions.findIndex(q => q.id === questionId);
     if (nextIndex !== -1) setCurrentQuestionIndex(nextIndex);
-
     const updatedAnswers = { ...answers, [questionId]: selected };
     saveAnswersOffline(unit, updatedAnswers);
 
@@ -832,7 +834,7 @@ export default function QuizPage() {
         [questionId]: true,
       }));
     }
-  }, [answers, questions, unit, notes, lastCheckpoint, isMuted, quizId,
+  }, [answers, questions, filteredQuestions, unit, notes, lastCheckpoint, isMuted, quizId,
     showUnansweredOnly, hydrated, userId, recordMistake]);
 
   const handleReportQuestion = async (question: Question) => {
@@ -1293,10 +1295,10 @@ Please provide a detailed discussion and guidance.`;
                               px-2.5 py-2 flex items-center gap-2">
                 <div className="min-w-0 flex-1">
                   <p className="text-[10.5px] font-semibold text-amber-900 dark:text-amber-200 leading-snug">
-                    If answers do not respond to taps, please refresh this quiz.
+                    Hey! If answers do not respond to taps, please refresh this quiz.
                   </p>
                   <p className="text-[9.5px] text-amber-700/80 dark:text-amber-300/70 leading-snug mt-0.5">
-                    Your progress is saved — refreshing will not erase your answers.
+                    Your progress is saved refreshing will not erase your answers.
                   </p>
                 </div>
                 <button
@@ -1519,15 +1521,15 @@ ${selectedAnswer ? "cursor-default opacity-95" : "cursor-pointer"}`}
 
                           <button
                             onClick={() => {
-                              // For premium users, just navigate to next question
-                              // For free users, show upgrade when trying to access beyond 20th
                               if (!isPremium && currentQuestionIndex === 19) {
                                 navigate("/subscription");
-                              } else {
-                                setCurrentQuestionIndex(prev =>
-                                  prev < filteredQuestions.length - 1 ? prev + 1 : prev
-                                );
+                                return;
                               }
+                              setCurrentQuestionIndex(prev => {
+                                const max = Math.max(0, filteredQuestions.length - 1);
+                                if (prev > max) return 0;              // recover from stale OOB index
+                                return prev < max ? prev + 1 : prev;
+                              });
                             }}
                             disabled={currentQuestionIndex === filteredQuestions.length - 1 && isPremium}
                             className={cn(
@@ -1775,21 +1777,26 @@ ${selectedAnswer ? "cursor-default opacity-95" : "cursor-pointer"}`}
                 const closingId = openExplanationFor;
                 setOpenExplanationFor(null);
 
-                // 🔔 If this wrong answer hasn't been reflected on yet, show the sheet
                 const needsReflection =
                   closingId &&
                   pendingReflectionIds[closingId] &&
                   !selectedReason[closingId];
 
                 if (needsReflection) {
-                  // small delay so the explanation overlay finishes animating out
                   setTimeout(() => setReflectionSheetFor(closingId), 250);
-                } else {
-                  // ✅ No reflection needed — advance to the next question
-                  setCurrentQuestionIndex(prev =>
-                    prev < filteredQuestions.length - 1 ? prev + 1 : prev
-                  );
+                  return;
                 }
+
+                // Clamp into filteredQuestions bounds and reset the outer <main> scroll
+                setCurrentQuestionIndex(prev => {
+                  const max = Math.max(0, filteredQuestions.length - 1);
+                  return prev < max ? prev + 1 : max;
+                });
+                requestAnimationFrame(() => {
+                  requestAnimationFrame(() => {
+                    document.querySelector("main")?.scrollTo({ top: 0, behavior: "auto" });
+                  });
+                });
               }}
               isCorrect={
                 questions.find(q => q.id === openExplanationFor)?.correct_answer ===
@@ -1811,10 +1818,15 @@ ${selectedAnswer ? "cursor-default opacity-95" : "cursor-pointer"}`}
               open={!!reflectionSheetFor}
               onClose={() => {
                 setReflectionSheetFor(null);
-                // ✅ After reflection is dismissed (picked or skipped), advance
-                setCurrentQuestionIndex(prev =>
-                  prev < filteredQuestions.length - 1 ? prev + 1 : prev
-                );
+                setCurrentQuestionIndex(prev => {
+                  const max = Math.max(0, filteredQuestions.length - 1);
+                  return prev < max ? prev + 1 : max;
+                });
+                requestAnimationFrame(() => {
+                  requestAnimationFrame(() => {
+                    document.querySelector("main")?.scrollTo({ top: 0, behavior: "auto" });
+                  });
+                });
               }}
               questionText={
                 questions.find(q => q.id === reflectionSheetFor)?.question_text
@@ -1884,24 +1896,48 @@ ${selectedAnswer ? "cursor-default opacity-95" : "cursor-pointer"}`}
       </main>
       <LeaveQuizModal
         open={pendingBack}
-        onClose={() => setPendingBack(false)}
+        // ⛔ Block modal-dismiss while leaving — the modal must stay mounted
+        // until the destination route renders. It will unmount naturally
+        // when QuizPage unmounts after navigation commits.
+        onClose={() => {
+          if (leavingQuiz) return;
+          setPendingBack(false);
+        }}
         answeredCount={Object.keys(answers).length - lastCheckpoint}
         leaving={leavingQuiz}
-        quizId={quizId}              // ← NEW — real UUID from loadQuiz
+        quizId={quizId}
         unitCode={unit ?? undefined}
-        onStay={() => setPendingBack(false)}
+        onStay={() => {
+          if (leavingQuiz) return;
+          setPendingBack(false);
+        }}
         onConfirmLeave={() => {
           if (leavingQuiz) return;
-          setLeavingQuiz(true);
+          setLeavingQuiz(true);                    // ← spinner + disabled buttons
           if (navigator.vibrate) navigator.vibrate([30, 20, 80, 20, 30]);
           if (!isMuted) playSound("tap");
+
+          // DO NOT close the modal here. Instead:
+          // 1. Let the "leaving" overlay render for one frame so the user sees it.
+          // 2. Kick off navigation. The modal stays open (open={pendingBack})
+          //    with the spinner on top.
+          // 3. When React unmounts QuizPage (on route change), the modal
+          //    unmounts with it — no flash of the old quiz page.
+          //
+          // We defer navigate by one frame so the spinner paints first.
           requestAnimationFrame(() => {
-            requestAnimationFrame(() => {
+            // Keep a tiny delay so the spinner is visible even on fast routes.
+            // Do NOT call setPendingBack(false) — let unmount handle it.
+            setTimeout(() => {
+              navigate(-1);
+              // Safety net: if for some reason navigation doesn't unmount us
+              // (e.g. navigate(-1) no-ops because there's no history), release
+              // the modal after a hard timeout so the user isn't trapped.
               setTimeout(() => {
+                setLeavingQuiz(false);
                 setPendingBack(false);
-                navigate(-1);
-              }, 250);
-            });
+              }, 4000);
+            }, 200);
           });
         }}
       />

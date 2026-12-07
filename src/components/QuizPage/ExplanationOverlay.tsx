@@ -27,7 +27,6 @@ export function ExplanationOverlay({
 }: ExplanationOverlayProps) {
     const [hasScrolledToBottom, setHasScrolledToBottom] = useState(false);
     const contentRef = useRef<HTMLDivElement>(null);
-    const leftPanelRef = useRef<HTMLDivElement>(null);
 
     const CORRECT_VERDICTS = [
         "Correct Answer",
@@ -51,41 +50,34 @@ export function ExplanationOverlay({
         return pool[seed % pool.length];
     }, [isCorrect, correctAnswer, explanation]);
 
+    // Reset scroll + reveal state whenever the overlay (re)opens or content changes.
     useEffect(() => {
         if (open) {
             setHasScrolledToBottom(false);
             if (contentRef.current) contentRef.current.scrollTop = 0;
-            if (leftPanelRef.current) leftPanelRef.current.scrollTop = 0;
         }
     }, [open, explanation, additional, imageUrl, videoUrl]);
 
+    // Lock scroll while open — save & restore actual original values.
     useEffect(() => {
-        if (open) {
-            document.body.style.overflow = "hidden";
-        } else {
-            document.body.style.overflow = "unset";
-        }
+        if (!open) return;
+        const originalBody = document.body.style.overflow;
+        const originalHtml = document.documentElement.style.overflow;
+        document.body.style.overflow = "hidden";
+        document.documentElement.style.overflow = "hidden";
         return () => {
-            document.body.style.overflow = "unset";
+            document.body.style.overflow = originalBody;
+            document.documentElement.style.overflow = originalHtml;
         };
     }, [open]);
 
-    /* Track scroll-to-bottom on whichever element is actually scrolling:
-       - Mobile: contentRef (outer wrapper)
-       - Desktop: leftPanelRef (explanation column) */
+    // Single scroll container for all breakpoints — track scroll-to-bottom.
     useEffect(() => {
         if (!open) return;
-
-        const isDesktop = () =>
-            typeof window !== "undefined" &&
-            window.matchMedia("(min-width: 1024px)").matches;
-
-        const getScroller = () =>
-            isDesktop() ? leftPanelRef.current : contentRef.current;
+        const el = contentRef.current;
+        if (!el) return;
 
         const handleScroll = () => {
-            const el = getScroller();
-            if (!el) return;
             const { scrollTop, scrollHeight, clientHeight } = el;
             const isScrollable = scrollHeight > clientHeight;
             const isAtBottom = scrollTop + clientHeight >= scrollHeight - 10;
@@ -96,19 +88,13 @@ export function ExplanationOverlay({
             }
         };
 
-        const contentEl = contentRef.current;
-        const leftEl = leftPanelRef.current;
-
-        contentEl?.addEventListener("scroll", handleScroll, { passive: true });
-        leftEl?.addEventListener("scroll", handleScroll, { passive: true });
+        el.addEventListener("scroll", handleScroll, { passive: true });
         window.addEventListener("resize", handleScroll);
 
-        const initialCheck = () => handleScroll();
-        const timeoutId = setTimeout(initialCheck, 120);
+        const timeoutId = setTimeout(handleScroll, 120);
 
         return () => {
-            contentEl?.removeEventListener("scroll", handleScroll);
-            leftEl?.removeEventListener("scroll", handleScroll);
+            el.removeEventListener("scroll", handleScroll);
             window.removeEventListener("resize", handleScroll);
             clearTimeout(timeoutId);
         };
@@ -170,11 +156,8 @@ export function ExplanationOverlay({
         );
     };
 
-    /* The footer hint should reflect whether the active scroller can scroll. */
     const isContentScrollable = () => {
-        if (typeof window === "undefined") return false;
-        const isDesktop = window.matchMedia("(min-width: 1024px)").matches;
-        const el = isDesktop ? leftPanelRef.current : contentRef.current;
+        const el = contentRef.current;
         if (!el) return false;
         return el.scrollHeight > el.clientHeight;
     };
@@ -187,8 +170,7 @@ export function ExplanationOverlay({
             {/* Header */}
             <div
                 className="px-5 sm:px-6 py-4 flex items-center justify-between shrink-0
-                           bg-white dark:bg-[#0d1117]
-                        border-0"
+                           bg-white dark:bg-[#0d1117] border-0"
             >
                 <div className="flex items-start gap-3 min-w-0">
                     <div className="min-w-0">
@@ -236,95 +218,86 @@ export function ExplanationOverlay({
                 </button>
             </div>
 
-            {/* Main content */}
+            {/* Single centered scroll container (mobile + desktop) */}
             <div
                 ref={contentRef}
-                className="flex-1 min-h-0 overflow-y-auto hide-scrollbar lg:overflow-hidden"
+                className="flex-1 min-h-0 overflow-y-auto hide-scrollbar"
             >
-                <div className="flex flex-col lg:grid lg:grid-cols-[1fr_480px] xl:grid-cols-[1fr_540px] lg:h-full lg:min-h-0">
-                    {/* Left → Explanation (desktop scroller) */}
-                    <div
-                        ref={leftPanelRef}
-                        className="p-5 sm:p-6 space-y-6 min-w-0 lg:overflow-y-auto hide-scrollbar
-                                   bg-slate-50 dark:bg-[#161b22]
-                                   lg:m-3 lg:rounded-2xl
-                                   lg:border lg:border-slate-200/60 dark:lg:border-white/[0.06]"
-                    >
-                        {(imageUrl || videoUrl) && (
-                            <div className="space-y-3">
-                                {imageUrl && (
-                                    <div className="relative rounded-xl overflow-hidden aspect-video
-                                                    bg-slate-100 dark:bg-[#0d1117]">
-                                        <img
-                                            src={imageUrl}
-                                            alt="Explanation"
-                                            className="object-cover w-full h-full"
-                                        />
+                <div className="mx-auto w-full max-w-2xl xl:max-w-3xl px-4 sm:px-6 py-5 sm:py-6 space-y-6">
+                    {/* Media (optional) */}
+                    {(imageUrl || videoUrl) && (
+                        <div className="space-y-3">
+                            {imageUrl && (
+                                <div className="relative rounded-xl overflow-hidden aspect-video
+                                                bg-slate-100 dark:bg-[#0d1117]">
+                                    <img
+                                        src={imageUrl}
+                                        alt="Explanation"
+                                        className="object-cover w-full h-full"
+                                    />
+                                </div>
+                            )}
+
+                            {videoUrl && (
+                                <div className="relative rounded-xl overflow-hidden aspect-video
+                                                bg-slate-100 dark:bg-[#0d1117]
+                                                flex items-center justify-center">
+                                    <div className="flex flex-col items-center gap-2 text-slate-400">
+                                        <PlayCircle className="w-10 h-10" />
+                                        <span className="text-xs font-bold uppercase tracking-wider">
+                                            Video tutorial
+                                        </span>
                                     </div>
-                                )}
-
-                                {videoUrl && (
-                                    <div className="relative rounded-xl overflow-hidden aspect-video
-                                                    bg-slate-100 dark:bg-[#0d1117]
-                                                    flex items-center justify-center">
-                                        <div className="flex flex-col items-center gap-2 text-slate-400">
-                                            <PlayCircle className="w-10 h-10" />
-                                            <span className="text-xs font-bold uppercase tracking-wider">
-                                                Video tutorial
-                                            </span>
-                                        </div>
-                                    </div>
-                                )}
-                            </div>
-                        )}
-
-                        {explanation && (
-                            <section className="space-y-3">
-                                <div className="flex items-center gap-2 text-blue-600 dark:text-blue-400">
-                                    <BookOpen className="w-4 h-4" />
-                                    <h3 className="font-bold text-[11px] uppercase tracking-wider">
-                                        Concept breakdown
-                                    </h3>
                                 </div>
-                                {renderAsBulletPoints(explanation)}
-                            </section>
-                        )}
-
-                        {additional && (
-                            <section className="relative -mx-5 sm:-mx-6 py-4 space-y-3
-                                                bg-purple-50/60 dark:bg-purple-400/[0.08]">
-                                <div className="px-5 sm:px-6 flex items-center gap-2
-                                                text-purple-700 dark:text-purple-300">
-                                    <Lightbulb className="w-4 h-4" />
-                                    <h3 className="font-bold text-[11px] uppercase tracking-wider">
-                                        Expert insights
-                                    </h3>
-                                </div>
-                                <div className="px-5 sm:px-6">
-                                    {renderAdditionalAsBulletPoints(additional)}
-                                </div>
-                            </section>
-                        )}
-
-                        <div className="h-4" />
-                    </div>
-
-                    {/* Right → Flashcard */}
-                    <div
-                        className="w-full lg:mt-3 flex flex-col
-                                   bg-white dark:bg-[#0d1117]
-                                   lg:h-full lg:min-h-0 lg:overflow-hidden"
-                    >
-                        <div className="flex-1 lg:min-h-0 lg:overflow-y-auto hide-scrollbar overscroll-contain">
-                            <Flashcard />
+                            )}
                         </div>
+                    )}
+
+                    {/* Concept breakdown */}
+                    {explanation && (
+                        <section className="space-y-3 rounded-2xl p-5 sm:p-6
+                                            bg-slate-50 dark:bg-[#161b22]
+                                            border border-slate-200/60 dark:border-white/[0.06]">
+                            <div className="flex items-center gap-2 text-blue-600 dark:text-blue-400">
+                                <BookOpen className="w-4 h-4" />
+                                <h3 className="font-bold text-[11px] uppercase tracking-wider">
+                                    Concept breakdown
+                                </h3>
+                            </div>
+                            {renderAsBulletPoints(explanation)}
+                        </section>
+                    )}
+
+                    {/* Expert insights */}
+                    {additional && (
+                        <section className="rounded-2xl p-5 sm:p-6 space-y-3
+                                            bg-purple-50/60 dark:bg-purple-400/[0.08]
+                                            border border-purple-200/40 dark:border-purple-400/10">
+                            <div className="flex items-center gap-2
+                                            text-purple-700 dark:text-purple-300">
+                                <Lightbulb className="w-4 h-4" />
+                                <h3 className="font-bold text-[11px] uppercase tracking-wider">
+                                    Expert insights
+                                </h3>
+                            </div>
+                            {renderAdditionalAsBulletPoints(additional)}
+                        </section>
+                    )}
+
+                    {/* Flashcard */}
+                    <div className="w-full rounded-2xl overflow-hidden
+                                    bg-white dark:bg-[#0d1117]
+                                    border border-slate-200/60 dark:border-white/[0.06]">
+                        <Flashcard />
                     </div>
+
+                    <div className="h-2" />
                 </div>
             </div>
 
             {/* Footer */}
             <div
-                className={`px-4 py-3 transition-colors duration-300
+                className={`shrink-0 px-4 py-3 transition-colors duration-300
                             border-t border-slate-200/70 dark:border-white/[0.06]
                             ${hasScrolledToBottom
                         ? "bg-emerald-50 dark:bg-emerald-400/[0.08]"

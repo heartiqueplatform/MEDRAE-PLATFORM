@@ -1,7 +1,9 @@
 // src/components/MaintenanceNotice.tsx
 "use client";
-import { useEffect, useRef, useState, useMemo } from "react";
+
+import { useCallback, useEffect, useRef, useState, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
+import { useUser } from "@supabase/auth-helpers-react";
 import {
     useCelebrationNotification,
     type CelebrationNotice,
@@ -9,6 +11,29 @@ import {
 
 const SOUND_SRC = "/sounds/Toast.mp3";
 const SOUND_VOLUME = 0.55;
+const CACHE_PREFIX = "notifs_page_";
+
+/** Clear the notifications page cache for a user so it refetches fresh. */
+function invalidateNotifsCache(userId: string | null | undefined) {
+    if (!userId || typeof window === "undefined") return;
+    try {
+        localStorage.removeItem(`${CACHE_PREFIX}${userId}`);
+    } catch {
+        /* ignore */
+    }
+}
+
+/** Notify any listening pages/hooks that notifications changed. */
+function broadcastNotifsChanged(userId: string | null | undefined) {
+    if (typeof window === "undefined") return;
+    try {
+        window.dispatchEvent(
+            new CustomEvent("notifs:changed", { detail: { userId } })
+        );
+    } catch {
+        /* ignore */
+    }
+}
 
 const TYPE_COPY: Record<
     string,
@@ -72,14 +97,7 @@ function fireConfetti(canvas: HTMLCanvasElement) {
     canvas.style.height = `${H}px`;
     ctx.scale(dpr, dpr);
 
-    // Softer palette — no harsh neon
-    const COLORS = [
-        "#FFD700",  // gold
-        "#FFA500",  // amber
-        "#4D96FF",  // blue
-        "#00C9A7",  // teal
-        "#FFFFFF",  // white
-    ];
+    const COLORS = ["#FFD700", "#FFA500", "#4D96FF", "#00C9A7", "#FFFFFF"];
 
     type Piece = {
         x: number; y: number; vx: number; vy: number;
@@ -89,7 +107,7 @@ function fireConfetti(canvas: HTMLCanvasElement) {
     };
 
     const pieces: Piece[] = [];
-    const count = 60;   // reduced from 180 → calmer, less "ragging"
+    const count = 60;
 
     for (let i = 0; i < count; i++) {
         const fromLeft = i % 2 === 0;
@@ -108,9 +126,14 @@ function fireConfetti(canvas: HTMLCanvasElement) {
             rot: Math.random() * Math.PI * 2,
             vrot: (Math.random() - 0.5) * 0.3,
             color: COLORS[Math.floor(Math.random() * COLORS.length)],
-            shape: Math.random() < 0.8 ? "rect" : Math.random() < 0.5 ? "circle" : "ribbon",
+            shape:
+                Math.random() < 0.8
+                    ? "rect"
+                    : Math.random() < 0.5
+                        ? "circle"
+                        : "ribbon",
             life: 0,
-            maxLife: 100 + Math.random() * 60,   // shorter life — finishes fast
+            maxLife: 100 + Math.random() * 60,
         });
     }
 
@@ -169,7 +192,10 @@ function fireConfetti(canvas: HTMLCanvasElement) {
 // ============================================================
 export default function MaintenanceNotice() {
     const navigate = useNavigate();
+    const user = useUser();
+    const userId = user?.id ?? null;
     const { notice, markRead } = useCelebrationNotification();
+
     const REFERRAL_TYPES = new Set([
         "referral_referrer",
         "referral_referee",
@@ -181,6 +207,7 @@ export default function MaintenanceNotice() {
     const [burstKey, setBurstKey] = useState(0);
     const [canvasEl, setCanvasEl] = useState<HTMLCanvasElement | null>(null);
     const [forceOpen, setForceOpen] = useState(false);
+    const [dismissing, setDismissing] = useState(false);
     const audioRef = useRef<HTMLAudioElement | null>(null);
 
     // ?notice=1 → demo notice for testing
@@ -246,10 +273,9 @@ export default function MaintenanceNotice() {
         };
     }, [open, activeNotice?.id]);
 
-    // 🔔 Haptic on open — celebration feels "landed"
+    // 🔔 Haptic on open
     useEffect(() => {
         if (!open) return;
-        // Double pulse pattern: feels like a victory beat
         vibrate([40, 30, 60]);
     }, [open, activeNotice?.id]);
 
@@ -260,24 +286,18 @@ export default function MaintenanceNotice() {
         return () => clearTimeout(t);
     }, [open]);
 
-    // Lock body scroll
+    // Lock body scroll — save & restore real original values
     useEffect(() => {
         if (!open) return;
-        const original = document.body.style.overflow;
+        const originalBody = document.body.style.overflow;
+        const originalHtml = document.documentElement.style.overflow;
         document.body.style.overflow = "hidden";
+        document.documentElement.style.overflow = "hidden";
         return () => {
-            document.body.style.overflow = original;
+            document.body.style.overflow = originalBody;
+            document.documentElement.style.overflow = originalHtml;
         };
     }, [open]);
-
-    // Escape to dismiss
-    useEffect(() => {
-        if (!open) return;
-        const onKey = (e: KeyboardEvent) => e.key === "Escape" && dismiss();
-        window.addEventListener("keydown", onKey);
-        return () => window.removeEventListener("keydown", onKey);
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [open, activeNotice]);
 
     // Run confetti on burstKey change
     useEffect(() => {
@@ -286,7 +306,15 @@ export default function MaintenanceNotice() {
         return stop;
     }, [burstKey, open, canvasEl]);
 
-    const dismiss = () => {
+    // ============================================================
+    // ⭐ CENTRALIZED DISMISS — awaits markRead, then closes,
+    //    invalidates page cache, and broadcasts to listeners.
+    // ============================================================
+    const dismiss = useCallback(async () => {
+        if (dismissing) return;
+        setDismissing(true);
+
+        // Stop audio immediately
         const a = audioRef.current;
         if (a) {
             try {
@@ -295,16 +323,36 @@ export default function MaintenanceNotice() {
             } catch { /* ignore */ }
         }
 
+        // Persist read BEFORE closing so badge + page are in sync
         if (activeNotice && !activeNotice.id.startsWith("demo-")) {
-            markRead(activeNotice.id);
+            try {
+                await markRead(activeNotice.id);
+            } catch {
+                // eslint-disable-next-line no-console
+                console.warn("[MaintenanceNotice] markRead failed");
+            }
+            invalidateNotifsCache(userId);
+            broadcastNotifsChanged(userId);
         }
-        setForceOpen(false);
-    };
 
-    const goTo = () => {
-        dismiss();
+        setForceOpen(false);
+        setDismissing(false);
+    }, [dismissing, activeNotice, markRead, userId]);
+
+    // Escape to dismiss
+    useEffect(() => {
+        if (!open) return;
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key === "Escape") void dismiss();
+        };
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+    }, [open, dismiss]);
+
+    const goTo = useCallback(async () => {
+        await dismiss();
         if (ctaHref) navigate(ctaHref);
-    };
+    }, [dismiss, ctaHref, navigate]);
 
     const isClient = useMemo(() => typeof window !== "undefined", []);
     if (!open || !isClient || !activeNotice) return null;
@@ -343,9 +391,10 @@ export default function MaintenanceNotice() {
                 />
 
                 <button
-                    onClick={dismiss}
+                    onClick={() => void dismiss()}
+                    disabled={dismissing}
                     aria-label="Dismiss announcement"
-                    className="absolute top-3 right-3 w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 dark:text-slate-500 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/5 transition-colors"
+                    className="absolute top-3 right-3 w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 dark:text-slate-500 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/5 transition-colors disabled:opacity-50"
                 >
                     <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
                         <path d="M6 6l12 12M18 6L6 18" />
@@ -389,8 +438,9 @@ export default function MaintenanceNotice() {
 
                 <div className="mt-6 flex flex-col sm:flex-row gap-2.5">
                     <button
-                        onClick={goTo}
-                        className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#FF1F1F] hover:bg-[#e01a1a] text-white text-[14px] font-medium transition-colors"
+                        onClick={() => void goTo()}
+                        disabled={dismissing}
+                        className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#FF1F1F] hover:bg-[#e01a1a] text-white text-[14px] font-medium transition-colors disabled:opacity-60"
                     >
                         {copy.ctaLabel}
                         <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -398,10 +448,11 @@ export default function MaintenanceNotice() {
                         </svg>
                     </button>
                     <button
-                        onClick={dismiss}
-                        className="flex-1 sm:flex-initial px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-white/5 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 text-[14px] font-medium transition-colors"
+                        onClick={() => void dismiss()}
+                        disabled={dismissing}
+                        className="flex-1 sm:flex-initial px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-white/5 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 text-[14px] font-medium transition-colors disabled:opacity-60"
                     >
-                        Got it
+                        {dismissing ? "Saving…" : "Got it"}
                     </button>
                 </div>
             </div>
