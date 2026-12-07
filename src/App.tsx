@@ -41,7 +41,6 @@ import { MusicPlayer } from "@/components/MusicPlayer";
 import { NowPlayingBar } from "@/components/NowPlayingBar";
 import FloatingStreakCandle from "./components/FloatingStreakCandle";
 import { ProfileIncompleteChecker } from "./components/ProfileIncompleteChecker";
-import { FloatingRefreshLoader } from "./components/FloatingRefreshLoader";
 import { GlobalDuelManager } from "./components/duel/GlobalDuelManager";
 import { AdminNotificationPanel } from "@/components/AdminNotificationPanel";
 import MaintenanceNotice from "./components/MaintenanceNotice";
@@ -241,10 +240,8 @@ import {
   CpdCertificateViewPage,
   CpdVerifyPage,
   CpdBookmarksPage,
-  ContributorApplyPage,
-  MedraeCoinsPolicyPage,
-  CpdRedeemPage,
 } from "@/staff-cpd/pages";
+
 import {
   AdminLayout,
   AdminHomePage,
@@ -253,10 +250,16 @@ import {
   QuestionsPage,
   CompletionsPage,
   PeriodsPage,
-  ContributorReviewsPage,
-  RedemptionsPage,
-  CoinConfigPage,
 } from "@/staff-cpd/admin/index";
+
+// These three are NOT in the barrel — imported as separate default/named
+// modules from their own files, exactly like your original App.tsx had them.
+import ContributorReviewsPage from "./staff-cpd/admin/ContributorReviewsPage";
+import ContributorApplyPage from "./staff-cpd/pages/ContributorApplyPage";
+import MedraeCoinsPolicyPage from "./staff-cpd/pages/MedraeCoinsPolicyPage";
+import CpdRedeemPage from "./staff-cpd/pages/CpdRedeemPage";
+import RedemptionsPage from "./staff-cpd/admin/RedemptionsPage";
+import CoinConfigPage from "./staff-cpd/admin/CoinConfigPage";
 
 // ─────────────────────────────────────────────────────────────
 // LAZY — bot (heavy, not needed on first paint)
