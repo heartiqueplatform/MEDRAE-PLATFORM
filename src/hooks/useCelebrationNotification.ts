@@ -15,11 +15,19 @@ export type CelebrationNotice = {
 };
 
 // ═══════════════════════════════════════════════════════════════
-// Local "seen" ledger — the kill switch that stops re-shows
-// even if the server write fails or is slow.
+// Local "seen" ledger — per-device, permanent.
+// Blocks re-shows even if the server write fails or is slow.
 // ═══════════════════════════════════════════════════════════════
 const SEEN_KEY = "medrae_seen_notices_v1";
 const SEEN_MAX = 200;
+
+// ═══════════════════════════════════════════════════════════════
+// Session lock — "we already celebrated once this tab session".
+// Set when the user dismisses a notice. Survives reloads within
+// the same tab, clears when the tab closes. While set, the hook
+// returns null for every fetch so nothing else can pop.
+// ═══════════════════════════════════════════════════════════════
+const SESSION_SHOWN_KEY = "medrae_celebration_shown_this_session";
 
 function readSeen(): Set<string> {
     if (typeof window === "undefined") return new Set();
@@ -54,10 +62,45 @@ export function markNoticeSeenLocal(id: string) {
     writeSeen(seen);
 }
 
+/** Mark a batch of notice IDs as seen locally. */
+export function markNoticesSeenLocal(ids: string[]) {
+    if (!ids?.length) return;
+    const seen = readSeen();
+    let changed = false;
+    for (const id of ids) {
+        if (!id || id.startsWith("demo-")) continue;
+        if (!seen.has(id)) {
+            seen.add(id);
+            changed = true;
+        }
+    }
+    if (changed) writeSeen(seen);
+}
+
 /** Has this notice ID already been seen? */
 export function isNoticeSeenLocal(id: string): boolean {
     if (!id) return false;
     return readSeen().has(id);
+}
+
+/** Has the user already been celebrated this session? */
+export function hasCelebratedThisSession(): boolean {
+    if (typeof window === "undefined") return false;
+    try {
+        return sessionStorage.getItem(SESSION_SHOWN_KEY) === "1";
+    } catch {
+        return false;
+    }
+}
+
+/** Lock the session so no more celebration notices surface. */
+export function markCelebratedThisSession() {
+    if (typeof window === "undefined") return;
+    try {
+        sessionStorage.setItem(SESSION_SHOWN_KEY, "1");
+    } catch {
+        /* ignore */
+    }
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -70,6 +113,12 @@ export function useCelebrationNotification() {
         let cancelled = false;
 
         const load = async () => {
+            // ⭐ Session lock — once we've celebrated, do not fetch.
+            if (hasCelebratedThisSession()) {
+                if (!cancelled) setNotice(null);
+                return;
+            }
+
             const {
                 data: { user },
             } = await supabase.auth.getUser();
@@ -87,19 +136,46 @@ export function useCelebrationNotification() {
                     '("referral_referrer","referral_referee","referral_nudge")'
                 )
                 .order("created_at", { ascending: false })
-                .limit(5); // fetch a few so a locally-seen one can be skipped
+                .limit(20);
 
             if (error) return;
             if (cancelled) return;
 
             const rows = (data ?? []) as CelebrationNotice[];
 
-            // ⭐ Filter out anything already marked seen locally.
-            //    This is what stops the "spam" — even if the server
-            //    still returns the row as unread, we skip it.
+            // Skip anything we've already seen locally.
             const fresh = rows.filter((r) => !isNoticeSeenLocal(r.id));
 
-            setNotice(fresh.length > 0 ? fresh[0] : null);
+            if (fresh.length === 0) {
+                setNotice(null);
+                return;
+            }
+
+            // ⭐ Surface exactly ONE notice.
+            const [first, ...rest] = fresh;
+
+            // Silently swallow the rest so they never surface:
+            //   – mark local (blocks re-show even if server lags)
+            //   – mark server-side read (drops the badge to 1)
+            if (rest.length > 0) {
+                const restIds = rest.map((r) => r.id);
+                markNoticesSeenLocal(restIds);
+                void supabase
+                    .from("notifications")
+                    .update({ is_read: true })
+                    .in("id", restIds)
+                    .then(({ error: bulkErr }) => {
+                        if (bulkErr) {
+                            // eslint-disable-next-line no-console
+                            console.warn(
+                                "[useCelebrationNotification] bulk mark-read failed:",
+                                bulkErr
+                            );
+                        }
+                    });
+            }
+
+            setNotice(first);
         };
 
         load();
@@ -116,26 +192,35 @@ export function useCelebrationNotification() {
     }, [location.pathname]);
 
     /**
-     * Mark a notice as read. Writes to local ledger FIRST so the
-     * notice can never resurface, then persists to the server
-     * best-effort. Safe to call multiple times.
+     * Dismiss the shown notice:
+     *   1. Lock the session so nothing else surfaces this session.
+     *   2. Local ledger (kill switch if the server write fails).
+     *   3. Bulk mark-read ALL unread celebration notices on the
+     *      server so the bell badge → 0 and nothing resurfaces
+     *      on the next fresh app open.
      */
     const markRead = useCallback(async (id: string) => {
         if (!id) return;
 
-        // ⭐ Local kill switch — instant, permanent, no network needed.
+        // 1 + 2 — instant, no network needed.
+        markCelebratedThisSession();
         markNoticeSeenLocal(id);
         setNotice((current) => (current?.id === id ? null : current));
 
-        // Best-effort server write. Correct method is .eq, NOT .where.
+        // 3 — best-effort server write.
         try {
+            const {
+                data: { user },
+            } = await supabase.auth.getUser();
+            if (!user) return;
+
             await supabase
                 .from("notifications")
                 .update({ is_read: true })
-                .eq("id", id);
+                .eq("user_id", user.id)
+                .eq("celebrate", true)
+                .eq("is_read", false);
         } catch {
-            // Server failed — that's fine, the local ledger already
-            // guarantees the notice won't show again on this device.
             // eslint-disable-next-line no-console
             console.warn("[useCelebrationNotification] server mark-read failed");
         }

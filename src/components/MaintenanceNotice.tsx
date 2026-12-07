@@ -8,6 +8,7 @@ import { useUser } from "@supabase/auth-helpers-react";
 import {
     useCelebrationNotification,
     markNoticeSeenLocal,
+    markCelebratedThisSession,
     type CelebrationNotice,
 } from "@/hooks/useCelebrationNotification";
 
@@ -302,7 +303,8 @@ export default function MaintenanceNotice() {
         return stop;
     }, [burstKey, open, canvasEl]);
 
-    // Dismiss — awaits markRead, invalidates cache, broadcasts
+    // Dismiss — marks the shown notice read, bulk-reads the rest,
+    // locks the session, invalidates cache, broadcasts to listeners.
     const dismiss = useCallback(async () => {
         if (dismissing) return;
         setDismissing(true);
@@ -316,11 +318,16 @@ export default function MaintenanceNotice() {
         }
 
         if (activeNotice && !activeNotice.id.startsWith("demo-")) {
-            // ⭐ 1. Local kill switch FIRST — the notice can never come back
-            //       on this device, even if the server write fails.
+            // ⭐ 1a. Local kill switch — this notice can't come back.
             markNoticeSeenLocal(activeNotice.id);
 
-            // ⭐ 2. Best-effort server write (updates badge + other devices).
+            // ⭐ 1b. Session lock — no more celebration notices this session.
+            markCelebratedThisSession();
+
+            // ⭐ 2. Best-effort server write. The hook's markRead:
+            //     – bulk-marks every unread celebration row as read
+            //     – drops the bell badge to 0
+            //     – sets the session flag again (belt & suspenders)
             try {
                 await markRead(activeNotice.id);
             } catch {
