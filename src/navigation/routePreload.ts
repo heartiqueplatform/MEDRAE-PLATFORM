@@ -20,6 +20,7 @@ export const PAGE_LOADERS: Record<string, () => Promise<any>> = {
     "/calendar": () => import("@/pages/Calendar"),
     "/resources": () => import("@/pages/Resources"),
     "/medtube": () => import("@/pages/MedTube"),
+    "/listen": () => import("@/pages/ListenPage"),  // ⭐ added
 };
 
 const inflight = new Set<string>();
@@ -29,7 +30,10 @@ export function preloadRoute(path: string) {
     if (!loader) return;
     if (inflight.has(path)) return;
     inflight.add(path);
-    loader().catch(() => inflight.delete(path));
+    // ⭐ release the lock on BOTH success and failure
+    loader()
+        .then(() => inflight.delete(path))
+        .catch(() => inflight.delete(path));
 }
 
 export function preloadAllRoutes(delayMs = 300) {
