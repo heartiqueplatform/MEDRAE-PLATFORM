@@ -1,9 +1,10 @@
-import React, { useState } from "react";
-import { FileText, Download, X } from "lucide-react";
+import React, { useState, useRef, useEffect } from "react";
+import { FileText, Download, X, Sparkles } from "lucide-react";
 import { playSound } from "@/lib/soundManager";
 import { CenteredModal } from "@/components/ui/CenteredModal";
 import type { Curriculum, PaperData } from "@/hooks/useUnits";
 import { exportUnitsPdf } from "@/lib/exportUnitsPdf";
+import { useNavigate } from "react-router-dom";
 
 type Props = {
     curriculum: Curriculum;
@@ -18,8 +19,23 @@ const OPTIONS: { value: Curriculum; label: string }[] = [
 ];
 
 export function CurriculumSelector({ curriculum, onChange, papers }: Props) {
+    const navigate = useNavigate();
     const [exportOpen, setExportOpen] = useState(false);
     const [exporting, setExporting] = useState<Curriculum | null>(null);
+    const stripRef = useRef<HTMLDivElement | null>(null);
+
+    useEffect(() => {
+        const el = stripRef.current;
+        if (!el) return;
+        const active = el.querySelector<HTMLElement>(`[data-curriculum="${curriculum}"]`);
+        if (active) {
+            active.scrollIntoView({
+                behavior: "smooth",
+                inline: "center",
+                block: "nearest",
+            });
+        }
+    }, [curriculum]);
 
     const handleExport = async (choice: Curriculum) => {
         playSound("tap");
@@ -35,16 +51,30 @@ export function CurriculumSelector({ curriculum, onChange, papers }: Props) {
 
     return (
         <>
-            <div className="flex gap-2 px-4 md:px-0 pt-2 items-stretch">
+            <div
+                className="flex gap-2 items-stretch
+                           overflow-x-auto scrollbar-hide overscroll-x-contain
+                           px-4 md:px-0 pt-2 pb-1
+                           snap-x snap-mandatory"
+                ref={stripRef}
+                style={{ WebkitOverflowScrolling: "touch" }}
+            >
                 {OPTIONS.map(({ value, label }) => {
                     const isActive = curriculum === value;
                     return (
                         <button
                             key={value}
-                            onClick={() => onChange(value)}
+                            data-curriculum={value}
+                            onClick={() => {
+                                playSound("tap");
+                                if (navigator.vibrate) navigator.vibrate(15);
+                                onChange(value);
+                            }}
                             aria-pressed={isActive}
-                            className={`flex-1 sm:flex-none sm:min-w-[80px] px-4 py-2.5 rounded-xl text-[12px] md:text-sm font-bold transition-all touch-manipulation
-                ${isActive
+                            className={`shrink-0 snap-start
+                                px-4 py-2.5 rounded-xl text-[12px] md:text-sm font-bold
+                                transition-all touch-manipulation
+                                ${isActive
                                     ? "bg-blue-600 text-white shadow-sm shadow-blue-500/30"
                                     : "bg-slate-100 dark:bg-white/[0.06] text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-white/[0.1]"
                                 }`}
@@ -54,16 +84,37 @@ export function CurriculumSelector({ curriculum, onChange, papers }: Props) {
                     );
                 })}
 
+                {/* ── NSC chip ── */}
+                <button
+                    onClick={() => {
+                        playSound("tap");
+                        if (navigator.vibrate) navigator.vibrate(20);
+                        navigate("/nsc");
+                    }}
+                    className="shrink-0 snap-start
+                        flex items-center gap-1.5 px-4 py-2.5 rounded-xl
+                        text-[12px] md:text-sm font-bold transition-all touch-manipulation
+                        bg-gradient-to-br from-indigo-600 to-blue-700 text-white
+                        shadow-sm shadow-indigo-600/30
+                        hover:from-indigo-500 hover:to-blue-600
+                        active:scale-[0.97]"
+                    aria-label="Open Medrae NSC revision companion"
+                >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>NSC</span>
+                </button>
+
                 <button
                     onClick={() => {
                         playSound("tap");
                         if (navigator.vibrate) navigator.vibrate(20);
                         setExportOpen(true);
                     }}
-                    className="ml-auto flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl
-                     text-[12px] md:text-sm font-bold transition-all touch-manipulation
-                     bg-slate-100 dark:bg-white/[0.06] text-slate-600 dark:text-slate-300
-                     hover:bg-slate-200 dark:hover:bg-white/[0.1] active:scale-[0.97]"
+                    className="shrink-0 snap-start
+                        ml-auto flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl
+                        text-[12px] md:text-sm font-bold transition-all touch-manipulation
+                        bg-slate-100 dark:bg-white/[0.06] text-slate-600 dark:text-slate-300
+                        hover:bg-slate-200 dark:hover:bg-white/[0.1] active:scale-[0.97]"
                     aria-label="Download unit list as PDF"
                     title="Download unit list as PDF"
                 >
@@ -93,8 +144,8 @@ export function CurriculumSelector({ curriculum, onChange, papers }: Props) {
                                     onClick={() => handleExport(value)}
                                     disabled={!!exporting}
                                     className={`flex flex-col items-center justify-center gap-1.5 h-20 rounded-xl font-bold transition-all
-                  active:scale-[0.97] disabled:opacity-60 touch-manipulation
-                  ${isBuilding
+                                        active:scale-[0.97] disabled:opacity-60 touch-manipulation
+                                        ${isBuilding
                                             ? "bg-blue-600 text-white"
                                             : "bg-slate-100 dark:bg-white/[0.06] text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-white/[0.1]"
                                         }`}

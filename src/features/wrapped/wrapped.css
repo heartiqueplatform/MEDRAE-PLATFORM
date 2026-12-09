@@ -1,0 +1,3040 @@
+/* ============================================================
+   MEDRAE ENDLESS WRAPPED — FINAL STYLES (Galaxy Edition)
+   TikTok snap slides. Smart card ratio. No freeze.
+   ============================================================ */
+
+/* ============================================================
+   0. GLOBAL SCROLLBAR KILLER
+   ============================================================ */
+html,
+body {
+    overflow-x: hidden;
+    overflow-y: auto;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+}
+
+html::-webkit-scrollbar,
+body::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+}
+
+#root {
+    overflow-x: hidden;
+    width: 100%;
+    max-width: 100%;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+}
+
+#root::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+}
+
+html {
+    scroll-behavior: smooth;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    html {
+        scroll-behavior: auto;
+    }
+}
+
+/* ============================================================
+   1. ROOT + GALAXY BACKGROUND
+   ============================================================ */
+.wrapped-root {
+    position: relative;
+    min-height: 100vh;
+    min-height: 100dvh;
+    width: 100%;
+    max-width: 100vw;
+    overflow-x: clip;
+    isolation: isolate;
+    color: #f5f7ff;
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    background-color: #05060a;
+    background-image:
+        radial-gradient(ellipse 60% 50% at 0% 0%,
+            rgba(123, 108, 255, 0.28) 0%,
+            transparent 55%),
+        radial-gradient(ellipse 55% 45% at 100% 0%,
+            rgba(80, 200, 255, 0.22) 0%,
+            transparent 55%),
+        radial-gradient(ellipse 50% 45% at 0% 100%,
+            rgba(255, 100, 200, 0.20) 0%,
+            transparent 55%),
+        radial-gradient(ellipse 55% 45% at 100% 100%,
+            rgba(255, 170, 80, 0.18) 0%,
+            transparent 55%);
+    background-attachment: fixed;
+    background-repeat: no-repeat;
+    background-size: 100% 100%;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+}
+
+.wrapped-root::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+}
+
+.wrapped-galaxy-bg {
+    position: fixed;
+    inset: 0;
+    pointer-events: none !important;
+    z-index: 0;
+    background-image:
+        radial-gradient(circle at 15% 20%,
+            rgba(123, 108, 255, 0.22) 0%, transparent 40%),
+        radial-gradient(circle at 85% 15%,
+            rgba(80, 200, 255, 0.18) 0%, transparent 40%),
+        radial-gradient(circle at 10% 85%,
+            rgba(255, 100, 200, 0.16) 0%, transparent 40%),
+        radial-gradient(circle at 90% 90%,
+            rgba(255, 170, 80, 0.14) 0%, transparent 40%);
+    animation: wrapped-galaxy-drift 24s ease-in-out infinite alternate;
+    will-change: transform;
+}
+
+@keyframes wrapped-galaxy-drift {
+    0% {
+        transform: translate(0, 0) scale(1);
+    }
+
+    50% {
+        transform: translate(-1.5%, 1%) scale(1.03);
+    }
+
+    100% {
+        transform: translate(1.5%, -1%) scale(1.03);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .wrapped-galaxy-bg {
+        animation: none;
+    }
+}
+
+/* ============================================================
+   2. LOADING / ERROR / EMPTY
+   ============================================================ */
+.wrapped-centered {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2rem;
+}
+
+.wrapped-loader {
+    text-align: center;
+    color: #a7b0c5;
+}
+
+.wrapped-loader-ring {
+    width: 48px;
+    height: 48px;
+    margin: 0 auto 1rem;
+    border: 3px solid rgba(255, 255, 255, 0.1);
+    border-top-color: #7b6cff;
+    border-radius: 50%;
+    animation: wrapped-spin 0.9s linear infinite;
+}
+
+@keyframes wrapped-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+.wrapped-error,
+.wrapped-empty {
+    text-align: center;
+    max-width: 420px;
+}
+
+.wrapped-error h2,
+.wrapped-empty h2 {
+    font-size: 1.5rem;
+    margin-bottom: 0.5rem;
+}
+
+.wrapped-error p,
+.wrapped-empty p {
+    color: #a7b0c5;
+    margin-bottom: 1.5rem;
+}
+
+/* ============================================================
+   3. PERIOD BAR — fixed, floating over slides
+   ============================================================ */
+.wrapped-period-bar-wrap {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 50;
+    width: 100%;
+    display: flex;
+    justify-content: center;
+    background: transparent;
+    border: none;
+    padding-top: 0.75rem;
+    pointer-events: none;
+}
+
+.wrapped-period-bar-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    width: 100%;
+    max-width: 960px;
+    margin: 0 auto;
+    padding: 0.6rem 1rem;
+    box-sizing: border-box;
+    pointer-events: auto;
+}
+
+.wrapped-period-bar {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    gap: 0.5rem;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+    -webkit-overflow-scrolling: touch;
+    padding: 0;
+    max-width: none;
+    justify-content: center;
+    box-sizing: border-box;
+    pointer-events: auto;
+    mask-image: linear-gradient(to right,
+            transparent 0,
+            #000 12px,
+            #000 calc(100% - 12px),
+            transparent 100%);
+    -webkit-mask-image: linear-gradient(to right,
+            transparent 0,
+            #000 12px,
+            #000 calc(100% - 12px),
+            transparent 100%);
+}
+
+.wrapped-period-bar::-webkit-scrollbar {
+    display: none;
+}
+
+.wrapped-period-btn {
+    flex: 0 0 auto;
+    padding: 0.5rem 1rem;
+    border-radius: 999px;
+    background: #3d2c88;
+    border: none;
+    color: #d8d2f0;
+    font-size: 0.85rem;
+    font-weight: 500;
+    font-family: inherit;
+    cursor: pointer;
+    transition: background 0.2s ease, color 0.2s ease;
+    white-space: nowrap;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+}
+
+.wrapped-period-btn:hover {
+    background: #4d3aa8;
+    color: #ffffff;
+}
+
+.wrapped-period-btn.active {
+    background: linear-gradient(135deg, #7b6cff, #5c4ee0);
+    color: #fff;
+    box-shadow: 0 2px 12px -4px rgba(123, 108, 255, 0.55);
+}
+
+/* Back button — solid, opaque */
+.wrapped-back-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    flex: 0 0 auto;
+    padding: 0.45rem 0.85rem;
+    border-radius: 999px;
+    background: #2c325f;
+    border: none;
+    color: #b6acff;
+    font-size: 0.82rem;
+    font-weight: 600;
+    font-family: inherit;
+    cursor: pointer;
+    transition: background 0.18s ease, color 0.18s ease, transform 0.15s ease;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+    white-space: nowrap;
+    pointer-events: auto;
+}
+
+.wrapped-back-btn:hover {
+    background: #4d3aa8;
+    color: #ffffff;
+    transform: translateX(-2px);
+}
+
+.wrapped-back-btn:active {
+    transform: scale(0.96);
+}
+
+.wrapped-back-btn:focus-visible {
+    outline: 2px solid #7b6cff;
+    outline-offset: 2px;
+}
+
+.wrapped-back-spacer {
+    display: inline-block;
+    flex: 0 0 auto;
+    width: 0;
+}
+
+@media (max-width: 640px) {
+    .wrapped-period-bar-row {
+        padding: 0.5rem 0.75rem;
+        gap: 0.35rem;
+    }
+
+    .wrapped-back-label {
+        display: none;
+    }
+
+    .wrapped-back-btn {
+        padding: 0.45rem 0.6rem;
+    }
+
+    .wrapped-period-bar {
+        justify-content: flex-start;
+    }
+}
+
+/* Very narrow — shrink the back button, never hide it */
+@media (max-width: 380px) {
+    .wrapped-back-btn {
+        display: inline-flex;
+        /* ✅ KEEP IT VISIBLE */
+        padding: 0.4rem 0.5rem;
+        gap: 0;
+    }
+
+    .wrapped-period-bar-row {
+        padding: 0.45rem 0.5rem;
+        gap: 0.25rem;
+    }
+
+    .wrapped-period-bar {
+        gap: 0.35rem;
+    }
+
+    .wrapped-period-btn {
+        padding: 0.4rem 0.75rem;
+        font-size: 0.78rem;
+    }
+}
+
+/* ============================================================
+   4. CONTENT COLUMN — centered
+   ============================================================ */
+.wrapped-content-column {
+    position: relative;
+    z-index: 2;
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    margin-left: auto;
+    margin-right: auto;
+    padding-left: 1rem;
+    padding-right: 1rem;
+    box-sizing: border-box;
+    pointer-events: auto;
+}
+
+@media (min-width: 768px) {
+    .wrapped-content-column {
+        max-width: 760px;
+        padding-left: 2rem;
+        padding-right: 2rem;
+    }
+}
+
+@media (min-width: 1280px) {
+    .wrapped-content-column {
+        max-width: 860px;
+    }
+}
+
+/* ============================================================
+   5. SNAP SCROLL CONTAINER — TikTok / Spotify Wrapped
+   ============================================================ */
+.wrapped-scroll {
+    position: relative;
+    height: 100vh;
+    height: 100dvh;
+    overflow-y: scroll;
+    overflow-x: hidden;
+    scroll-snap-type: y mandatory;
+    scroll-behavior: smooth;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+    overscroll-behavior-y: contain;
+    -webkit-overflow-scrolling: touch;
+    pointer-events: auto;
+}
+
+.wrapped-scroll::-webkit-scrollbar {
+    display: none;
+}
+
+/* Progress dots (right side, desktop only) */
+.wrapped-progress {
+    position: fixed;
+    right: 12px;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 40;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 8px;
+    background: rgba(5, 6, 10, 0.6);
+    border-radius: 999px;
+    backdrop-filter: blur(8px);
+}
+
+.wrapped-progress-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.25);
+    border: none;
+    cursor: pointer;
+    padding: 0;
+    transition: all 0.25s ease;
+}
+
+.wrapped-progress-dot.active {
+    background: #7b6cff;
+    box-shadow: 0 0 0 4px rgba(123, 108, 255, 0.25);
+    height: 18px;
+    border-radius: 3px;
+}
+
+@media (max-width: 640px) {
+    .wrapped-progress {
+        display: none;
+    }
+}
+
+/* ============================================================
+   6. SECTION (flat — intro hidden)
+   ============================================================ */
+.wrapped-section {
+    padding: 0;
+    position: relative;
+    pointer-events: auto;
+}
+
+.wrapped-section-intro {
+    display: none;
+}
+
+.wrapped-section-tag {
+    display: inline-block;
+    padding: 0.35rem 0.9rem;
+    border-radius: 999px;
+    background: rgba(123, 108, 255, 0.15);
+    color: #b6acff;
+    font-size: 0.75rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    font-weight: 600;
+}
+
+/* ============================================================
+   7. FULLSCREEN SNAP SLIDE
+   ============================================================ */
+.wrapped-slide {
+    position: relative;
+    width: 100%;
+    height: 100vh;
+    height: 100dvh;
+    min-height: 100vh;
+    min-height: 100dvh;
+    max-height: 100vh;
+    max-height: 100dvh;
+    scroll-snap-align: start;
+    scroll-snap-stop: always;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 4.5rem 1rem 1.5rem;
+    box-sizing: border-box;
+    overflow: hidden;
+    opacity: 0;
+    transition: opacity 0.45s ease;
+    content-visibility: auto;
+    contain-intrinsic-size: auto 100dvh;
+    will-change: opacity;
+    pointer-events: auto;
+}
+
+.wrapped-slide.is-visible,
+.wrapped-slide.is-visible * {
+    opacity: 1;
+    pointer-events: auto;
+}
+
+.wrapped-slide-inner {
+    max-width: 640px;
+    width: 100%;
+    margin-left: auto;
+    margin-right: auto;
+    padding-left: 0.5rem;
+    padding-right: 0.5rem;
+    box-sizing: border-box;
+    text-align: center;
+    /* ✅ NEW — force it to fit the slide */
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    height: 100%;
+    max-height: 100%;
+    overflow: hidden;
+    min-height: 0;
+}
+
+.wrapped-slide.has-carousel .wrapped-slide-inner {
+    max-width: 100%;
+    padding-left: 0;
+    padding-right: 0;
+    justify-content: flex-start;
+    /* carousels start from top */
+    gap: 0.4rem;
+}
+
+/* ============================================================
+   8. TYPOGRAPHY
+   ============================================================ */
+.wrapped-dialogue {
+    font-size: clamp(1rem, 2.5vw, 1.25rem);
+    color: #a7b0c5;
+    line-height: 1.5;
+    margin-bottom: 1.5rem;
+    font-weight: 400;
+}
+
+/* The wrapper around each StorySlide — lock it to snap-sized */
+.wrapped-scroll>div {
+    height: 100vh;
+    height: 100dvh;
+    min-height: 100vh;
+    min-height: 100dvh;
+    max-height: 100vh;
+    max-height: 100dvh;
+    scroll-snap-align: start;
+    scroll-snap-stop: always;
+    overflow: hidden;
+    flex-shrink: 0;
+    display: block;
+}
+
+.wrapped-big-stat {
+    font-size: clamp(3rem, 12vw, 6.5rem);
+    font-weight: 800;
+    line-height: 1.05;
+    letter-spacing: -0.03em;
+    margin: 0 0 1rem;
+    background: linear-gradient(135deg, #ffffff 0%, #b6acff 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+}
+
+.wrapped-big-suffix {
+    font-size: 0.55em;
+    font-weight: 600;
+    opacity: 0.85;
+}
+
+.wrapped-supporting {
+    font-size: clamp(0.95rem, 2vw, 1.15rem);
+    color: #a7b0c5;
+    line-height: 1.55;
+    margin: 0 0 1rem;
+}
+
+.wrapped-fallback {
+    font-size: 0.9rem;
+    color: #7b6cff;
+    padding: 0.75rem 1rem;
+    background: rgba(123, 108, 255, 0.1);
+    border-radius: 12px;
+    border: 1px solid rgba(123, 108, 255, 0.25);
+    margin-top: 1rem;
+}
+
+.wrapped-community-note {
+    font-size: 0.9rem;
+    color: #b6acff;
+    font-style: italic;
+    margin: 0.5rem auto 1.25rem;
+    max-width: 380px;
+    line-height: 1.5;
+}
+
+.wrapped-big-stat-community {
+    background: linear-gradient(135deg, #b6acff 0%, #f0c0ff 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    font-size: clamp(2.5rem, 8vw, 4.5rem) !important;
+}
+
+/* ============================================================
+   9. IMAGE
+   ============================================================ */
+.wrapped-image-wrap {
+    max-width: 240px;
+    margin: 0 auto 1.5rem;
+    border-radius: 50%;
+    overflow: hidden;
+    aspect-ratio: 1;
+    opacity: 0;
+    transform: scale(0.9);
+    transition: opacity 0.6s ease, transform 0.6s ease;
+    background: linear-gradient(135deg, #1a1a2e, #2a2350);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.wrapped-image-wrap.is-visible {
+    opacity: 1;
+    transform: scale(1);
+}
+
+.wrapped-image-wrap img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    opacity: 0;
+    transition: opacity 0.4s ease;
+}
+
+.wrapped-image-wrap.is-loaded img {
+    opacity: 1;
+}
+
+/* ============================================================
+   10. SECTION ACCENTS
+   ============================================================ */
+.wrapped-slide.accent-opening {
+    background: radial-gradient(ellipse at 50% 20%, rgba(123, 108, 255, 0.10) 0%, transparent 65%);
+}
+
+.wrapped-slide.accent-streaks {
+    background: radial-gradient(ellipse at 50% 20%, rgba(255, 140, 66, 0.08) 0%, transparent 65%);
+}
+
+.wrapped-slide.accent-quiz {
+    background: radial-gradient(ellipse at 50% 20%, rgba(80, 200, 255, 0.08) 0%, transparent 65%);
+}
+
+.wrapped-slide.accent-competition {
+    background: radial-gradient(ellipse at 50% 20%, rgba(255, 80, 140, 0.08) 0%, transparent 65%);
+}
+
+.wrapped-slide.accent-clinical {
+    background: radial-gradient(ellipse at 50% 20%, rgba(120, 255, 180, 0.08) 0%, transparent 65%);
+}
+
+.wrapped-slide.accent-media {
+    background: radial-gradient(ellipse at 50% 20%, rgba(180, 120, 255, 0.08) 0%, transparent 65%);
+}
+
+.wrapped-slide.accent-growth {
+    background: radial-gradient(ellipse at 50% 20%, rgba(255, 220, 80, 0.08) 0%, transparent 65%);
+}
+
+.wrapped-slide.accent-institution {
+    background: radial-gradient(ellipse at 50% 20%, rgba(80, 140, 255, 0.08) 0%, transparent 65%);
+}
+
+.wrapped-slide.accent-finale {
+    background: radial-gradient(ellipse at 50% 20%, rgba(255, 255, 255, 0.06) 0%, transparent 70%);
+}
+
+.wrapped-slide.showing-community {
+    background: radial-gradient(ellipse at 50% 20%, rgba(182, 172, 255, 0.10) 0%, transparent 65%);
+}
+
+/* ============================================================
+   11. PER-SECTION COLOR THEMING
+   ============================================================ */
+[data-section="streaks"] .wrapped-section-tag {
+    background: rgba(255, 140, 66, 0.15);
+    color: #ffb266;
+}
+
+[data-section="streaks"] .wrapped-big-stat {
+    background: linear-gradient(135deg, #ffffff 0%, #ffb266 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+}
+
+[data-section="quiz"] .wrapped-section-tag {
+    background: rgba(80, 200, 255, 0.15);
+    color: #7dd3ff;
+}
+
+[data-section="quiz"] .wrapped-big-stat {
+    background: linear-gradient(135deg, #ffffff 0%, #7dd3ff 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+}
+
+[data-section="competition"] .wrapped-section-tag {
+    background: rgba(255, 80, 140, 0.15);
+    color: #ff7ba8;
+}
+
+[data-section="competition"] .wrapped-big-stat {
+    background: linear-gradient(135deg, #ffffff 0%, #ff7ba8 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+}
+
+[data-section="clinical"] .wrapped-section-tag {
+    background: rgba(120, 255, 180, 0.15);
+    color: #6ee7a8;
+}
+
+[data-section="clinical"] .wrapped-big-stat {
+    background: linear-gradient(135deg, #ffffff 0%, #6ee7a8 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+}
+
+[data-section="media"] .wrapped-section-tag {
+    background: rgba(180, 120, 255, 0.15);
+    color: #c8a8ff;
+}
+
+[data-section="media"] .wrapped-big-stat {
+    background: linear-gradient(135deg, #ffffff 0%, #c8a8ff 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+}
+
+[data-section="growth"] .wrapped-section-tag {
+    background: rgba(255, 220, 80, 0.15);
+    color: #ffe066;
+}
+
+[data-section="growth"] .wrapped-big-stat {
+    background: linear-gradient(135deg, #ffffff 0%, #ffe066 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+}
+
+[data-section="institution"] .wrapped-section-tag {
+    background: rgba(80, 140, 255, 0.15);
+    color: #7ba8ff;
+}
+
+[data-section="institution"] .wrapped-big-stat {
+    background: linear-gradient(135deg, #ffffff 0%, #7ba8ff 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+}
+
+[data-section="finale"] .wrapped-section-tag {
+    background: rgba(255, 255, 255, 0.12);
+    color: #ffffff;
+}
+
+[data-section="finale"] .wrapped-big-stat {
+    background: linear-gradient(135deg, #ffffff 0%, #d0d5e5 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+}
+
+/* ============================================================
+   12. BUTTONS
+   ============================================================ */
+.wrapped-btn {
+    display: inline-block;
+    padding: 0.75rem 1.5rem;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    background: rgba(255, 255, 255, 0.05);
+    color: #f5f7ff;
+    font-size: 0.95rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.wrapped-btn:hover {
+    background: rgba(255, 255, 255, 0.12);
+    border-color: rgba(255, 255, 255, 0.35);
+}
+
+.wrapped-btn-primary {
+    background: linear-gradient(135deg, #7b6cff, #5c4ee0);
+    border-color: transparent;
+}
+
+.wrapped-btn-primary:hover {
+    background: linear-gradient(135deg, #8a7dff, #6a5cf0);
+}
+
+.wrapped-footer-actions {
+    text-align: center;
+    padding: 2rem 1rem;
+}
+
+/* ============================================================
+   13. EXPLORE CTA
+   ============================================================ */
+.wrapped-explore-cta-wrap {
+    display: flex;
+    justify-content: center;
+    margin-top: 1.5rem;
+    position: relative;
+    z-index: 3;
+}
+
+.wrapped-explore-cta-wrap .wrapped-btn-primary {
+    font-size: 0.9rem;
+    padding: 0.65rem 1.4rem;
+    display: inline-flex;
+    align-items: center;
+}
+
+/* ============================================================
+   14. CTA BUTTONS
+   ============================================================ */
+.wrapped-cta-wrap {
+    display: flex;
+    justify-content: center;
+    margin-top: 1.5rem;
+    position: relative;
+    z-index: 5;
+}
+
+.wrapped-cta-wrap-secondary {
+    margin-top: 0.75rem;
+}
+
+.wrapped-cta-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.75rem 1.5rem;
+    border-radius: 999px;
+    border: none;
+    background: linear-gradient(135deg, #7b6cff, #5c4ee0);
+    color: #ffffff;
+    font-size: 0.9rem;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    cursor: pointer;
+    transition: transform 0.15s ease, box-shadow 0.2s ease, background 0.2s ease;
+    box-shadow: 0 4px 14px -2px rgba(123, 108, 255, 0.45);
+    font-family: inherit;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+    position: relative;
+    z-index: 6;
+}
+
+.wrapped-cta-btn:hover {
+    background: linear-gradient(135deg, #8a7dff, #6a5cf0);
+    box-shadow: 0 6px 20px -2px rgba(123, 108, 255, 0.6);
+    transform: translateY(-1px);
+}
+
+.wrapped-cta-btn:active {
+    transform: translateY(0) scale(0.98);
+    box-shadow: 0 2px 8px -2px rgba(123, 108, 255, 0.5);
+}
+
+.wrapped-cta-btn:focus-visible {
+    outline: 2px solid #b6acff;
+    outline-offset: 3px;
+}
+
+.wrapped-cta-btn:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+.wrapped-cta-arrow {
+    display: inline-block;
+    transition: transform 0.2s ease;
+}
+
+.wrapped-cta-btn:hover .wrapped-cta-arrow {
+    transform: translateX(3px);
+}
+
+.wrapped-cta-btn-ghost {
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(123, 108, 255, 0.35);
+    color: #b6acff;
+    box-shadow: none;
+}
+
+.wrapped-cta-btn-ghost:hover {
+    background: rgba(123, 108, 255, 0.15);
+    border-color: rgba(123, 108, 255, 0.6);
+    color: #ffffff;
+    box-shadow: 0 4px 14px -4px rgba(123, 108, 255, 0.4);
+}
+
+@media (max-width: 640px) {
+    .wrapped-cta-btn {
+        width: 100%;
+        max-width: 320px;
+        justify-content: center;
+    }
+}
+
+/* ============================================================
+   15. CAROUSEL — one definition, smart ratio
+   ============================================================ */
+.wrapped-carousel-wrap {
+    width: 100%;
+    max-width: 100%;
+    overflow: hidden;
+    margin: 0.5rem 0 0;
+    box-sizing: border-box;
+    max-height: 58vh;
+    max-height: 58dvh;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    flex-shrink: 1;
+    min-height: 0;
+}
+
+.wrapped-carousel-rail {
+    display: flex;
+    gap: 0.75rem;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scroll-snap-type: x proximity;
+    overscroll-behavior-x: contain;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+    padding: 0.25rem 1rem 0.5rem;
+    margin: 0;
+    width: 100%;
+    box-sizing: border-box;
+    transform: translateZ(0);
+    will-change: scroll-position;
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: 100%;
+    align-items: stretch;
+}
+
+.wrapped-carousel-rail::-webkit-scrollbar {
+    display: none;
+}
+
+.wrapped-carousel-slide {
+    flex: 0 0 auto;
+    width: 220px;
+    height: 100%;
+    max-height: 100%;
+    scroll-snap-align: center;
+    content-visibility: auto;
+    contain-intrinsic-size: 220px 320px;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: pan-x;
+    user-select: none;
+    -webkit-user-select: none;
+    display: flex;
+    align-items: stretch;
+    justify-content: stretch;
+    overflow: hidden;
+    min-height: 0;
+    pointer-events: auto;
+    cursor: pointer;
+}
+
+.wrapped-carousel-slide:focus-visible {
+    outline: 2px solid #7b6cff;
+    outline-offset: 3px;
+}
+
+.wrapped-carousel-skeleton {
+    width: 100%;
+    aspect-ratio: 4 / 5;
+    border-radius: 18px;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.04);
+}
+
+.wrapped-carousel-dots {
+    display: flex;
+    justify-content: center;
+    gap: 6px;
+    margin-top: 0.75rem;
+}
+
+.wrapped-carousel-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.2);
+    transition: all 0.3s ease;
+}
+
+.wrapped-carousel-dot.active {
+    background: #7b6cff;
+    width: 20px;
+    border-radius: 3px;
+}
+
+/* ============================================================
+   16. CARDS — base
+   ============================================================ */
+.wrapped-card {
+    display: block;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 18px;
+    overflow: hidden;
+    text-decoration: none;
+    color: inherit;
+    transition: transform 0.2s ease, border-color 0.2s ease;
+    height: 100%;
+    backdrop-filter: blur(6px);
+    pointer-events: auto;
+    cursor: pointer;
+}
+
+.wrapped-card:hover {
+    transform: translateY(-2px);
+    border-color: rgba(255, 255, 255, 0.18);
+}
+
+/* Video */
+.wrapped-card-video .wrapped-card-thumb {
+    position: relative;
+    aspect-ratio: 16 / 9;
+    background: #111;
+    overflow: hidden;
+}
+
+.wrapped-card-video .wrapped-card-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.wrapped-card-play {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 2rem;
+    color: #fff;
+    text-shadow: 0 2px 12px rgba(0, 0, 0, 0.6);
+    background: linear-gradient(to bottom, transparent 50%, rgba(0, 0, 0, 0.55));
+    opacity: 0.85;
+    transition: opacity 0.2s;
+}
+
+.wrapped-card-video:hover .wrapped-card-play {
+    opacity: 1;
+}
+
+.wrapped-card-duration {
+    position: absolute;
+    bottom: 8px;
+    right: 8px;
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: rgba(0, 0, 0, 0.7);
+    font-size: 0.7rem;
+    font-weight: 600;
+    color: #fff;
+}
+
+/* Podcast */
+.wrapped-card-podcast .wrapped-card-artwork {
+    aspect-ratio: 1;
+    background: linear-gradient(135deg, #1a1a2e, #2a2350);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+}
+
+.wrapped-card-podcast .wrapped-card-artwork img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    contain: strict;
+}
+
+/* Image */
+.wrapped-card-image .wrapped-card-image-thumb {
+    aspect-ratio: 1;
+    background: #111;
+    overflow: hidden;
+}
+
+.wrapped-card-image .wrapped-card-image-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+/* Flashcard */
+.wrapped-card-flashcard {
+    aspect-ratio: 3 / 4;
+    background: linear-gradient(135deg, #7b6cff, #5c4ee0);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: none;
+    position: relative;
+}
+
+.wrapped-card-flashcard-inner {
+    text-align: center;
+    padding: 1rem;
+    color: #fff;
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+
+.wrapped-card-flashcard-num {
+    position: absolute;
+    top: 12px;
+    left: 12px;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.25);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.7rem;
+    font-weight: 700;
+}
+
+.wrapped-card-flashcard-icon {
+    width: 2.5rem;
+    height: 2.5rem;
+    color: #ffffff;
+    opacity: 0.95;
+}
+
+.wrapped-card-flashcard-label {
+    font-size: 0.8rem;
+    opacity: 0.9;
+    font-weight: 600;
+}
+
+/* Case */
+.wrapped-card-case .wrapped-card-body {
+    padding: 1rem 1.1rem;
+}
+
+/* Body */
+.wrapped-card-body {
+    padding: 0.85rem 1rem 1rem;
+}
+
+.wrapped-card-title {
+    font-size: 0.92rem;
+    font-weight: 600;
+    line-height: 1.3;
+    margin: 0 0 0.4rem;
+    color: #f5f7ff;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+.wrapped-card-subtitle {
+    font-size: 0.78rem;
+    color: #a7b0c5;
+    display: block;
+}
+
+.wrapped-card-scenario {
+    font-size: 0.8rem;
+    color: #a7b0c5;
+    line-height: 1.4;
+    margin: 0.4rem 0 0;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+.wrapped-card-stat {
+    display: inline-block;
+    margin-top: 0.5rem;
+    font-size: 0.78rem;
+    color: #b6acff;
+    font-weight: 600;
+}
+
+/* Tags */
+.wrapped-card-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 0.5rem;
+}
+
+.wrapped-card-tag {
+    font-size: 0.65rem;
+    padding: 2px 6px;
+    border-radius: 6px;
+    background: rgba(123, 108, 255, 0.15);
+    color: #b6acff;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+/* Difficulty */
+.wrapped-card-difficulty {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 6px;
+    font-size: 0.65rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    margin-bottom: 0.4rem;
+}
+
+.wrapped-card-difficulty.difficulty-easy,
+.wrapped-card-difficulty.difficulty-beginner {
+    background: rgba(80, 200, 120, 0.2);
+    color: #6ee7a8;
+}
+
+.wrapped-card-difficulty.difficulty-medium {
+    background: rgba(255, 180, 80, 0.2);
+    color: #fbbf6e;
+}
+
+.wrapped-card-difficulty.difficulty-hard,
+.wrapped-card-difficulty.difficulty-advanced {
+    background: rgba(255, 80, 120, 0.2);
+    color: #f8719c;
+}
+
+.wrapped-card-thumb-placeholder {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #4a5568;
+}
+
+/* School */
+.wrapped-card-school {
+    aspect-ratio: auto;
+    min-height: 140px;
+    background: linear-gradient(135deg, rgba(80, 140, 255, 0.15), rgba(123, 108, 255, 0.1));
+    border: 1px solid rgba(123, 108, 255, 0.25);
+}
+
+.wrapped-card-school .wrapped-card-body {
+    padding: 1.25rem 1rem;
+    text-align: center;
+}
+
+.wrapped-card-school .wrapped-card-title {
+    font-size: 1rem;
+    margin-bottom: 0.5rem;
+}
+
+/* ============================================================
+   17. QUIZ CARD
+   ============================================================ */
+.wrapped-card-quiz {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-height: 240px;
+    border: 1px solid;
+    border-radius: 18px;
+    overflow: hidden;
+    transition: transform 0.2s ease, box-shadow 0.25s ease, border-color 0.2s ease;
+    cursor: pointer;
+    backdrop-filter: blur(6px);
+}
+
+.wrapped-card-quiz:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 8px 28px -8px rgba(0, 0, 0, 0.5);
+}
+
+.wrapped-card-quiz-thumb {
+    position: relative;
+    aspect-ratio: 16 / 9;
+    background: #111;
+    overflow: hidden;
+    flex-shrink: 0;
+}
+
+.wrapped-card-quiz-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    transition: transform 0.3s ease;
+}
+
+.wrapped-card-quiz:hover .wrapped-card-quiz-thumb img {
+    transform: scale(1.04);
+}
+
+.wrapped-card-quiz-thumb-fallback {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.wrapped-card-quiz-course-badge {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    padding: 3px 8px;
+    border-radius: 6px;
+    font-size: 0.65rem;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    white-space: nowrap;
+    max-width: calc(100% - 80px);
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.wrapped-card-quiz-qcount-badge {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    padding: 3px 8px;
+    border-radius: 6px;
+    background: rgba(0, 0, 0, 0.65);
+    color: #ffffff;
+    font-size: 0.65rem;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    white-space: nowrap;
+}
+
+.wrapped-card-quiz .wrapped-card-body {
+    padding: 0.85rem 1rem 1rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    flex: 1;
+}
+
+.wrapped-card-quiz .wrapped-card-title {
+    font-size: 0.92rem;
+    font-weight: 700;
+    line-height: 1.3;
+    color: #ffffff;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    margin: 0;
+}
+
+.wrapped-card-quiz-footer {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-top: auto;
+    padding-top: 0.4rem;
+    flex-wrap: wrap;
+}
+
+.wrapped-card-quiz-topic {
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    opacity: 0.9;
+}
+
+.wrapped-card-quiz-unit {
+    font-size: 0.65rem;
+    font-weight: 500;
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: rgba(255, 255, 255, 0.08);
+    color: #a7b0c5;
+}
+
+/* ============================================================
+   18. LM PAPER CARD
+   ============================================================ */
+.wrapped-card-lm {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-height: 260px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(123, 108, 255, 0.25);
+    border-radius: 18px;
+    overflow: hidden;
+    transition: transform 0.2s ease, box-shadow 0.25s ease, border-color 0.2s ease;
+    cursor: pointer;
+    backdrop-filter: blur(6px);
+}
+
+.wrapped-card-lm:hover {
+    transform: translateY(-3px);
+    border-color: rgba(123, 108, 255, 0.5);
+    box-shadow: 0 8px 28px -8px rgba(123, 108, 255, 0.45);
+}
+
+.wrapped-card-lm-cover {
+    position: relative;
+    aspect-ratio: 16 / 10;
+    background: #111;
+    overflow: hidden;
+    flex-shrink: 0;
+}
+
+.wrapped-card-lm-cover img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    transition: transform 0.3s ease;
+}
+
+.wrapped-card-lm:hover .wrapped-card-lm-cover img {
+    transform: scale(1.05);
+}
+
+.wrapped-card-lm-cover-fallback {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: linear-gradient(135deg, rgba(123, 108, 255, 0.2), rgba(10, 10, 20, 0.7));
+    color: #b6acff;
+}
+
+.wrapped-card-lm-board-badge {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    padding: 3px 8px;
+    border-radius: 6px;
+    background: rgba(123, 108, 255, 0.85);
+    color: #ffffff;
+    font-size: 0.62rem;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    white-space: nowrap;
+    max-width: calc(100% - 80px);
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.wrapped-card-lm-urgency-badge {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    padding: 3px 8px;
+    border-radius: 6px;
+    background: linear-gradient(135deg, #ff7ba8, #ff4d8f);
+    color: #ffffff;
+    font-size: 0.62rem;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    box-shadow: 0 2px 10px -2px rgba(255, 80, 140, 0.5);
+    white-space: nowrap;
+}
+
+.wrapped-card-lm-qcount-badge {
+    position: absolute;
+    bottom: 10px;
+    right: 10px;
+    padding: 3px 8px;
+    border-radius: 6px;
+    background: rgba(0, 0, 0, 0.75);
+    color: #ffffff;
+    font-size: 0.65rem;
+    font-weight: 700;
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    white-space: nowrap;
+}
+
+.wrapped-card-lm .wrapped-card-body {
+    padding: 0.85rem 1rem 1rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    flex: 1;
+}
+
+.wrapped-card-lm .wrapped-card-title {
+    font-size: 0.92rem;
+    font-weight: 700;
+    line-height: 1.3;
+    color: #ffffff;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    margin: 0;
+}
+
+.wrapped-card-lm-tagline {
+    font-size: 0.76rem;
+    color: #b6acff;
+    font-style: italic;
+    line-height: 1.3;
+    margin: 0;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+.wrapped-card-lm-stats {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    margin-top: auto;
+    padding-top: 0.5rem;
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+    flex-wrap: wrap;
+}
+
+.wrapped-card-lm-rating {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: #ffe066;
+}
+
+.wrapped-card-lm-rating-count {
+    color: #7b8199;
+    font-weight: 500;
+    font-size: 0.68rem;
+    margin-left: 2px;
+}
+
+.wrapped-card-lm-best {
+    font-size: 0.72rem;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 6px;
+    background: rgba(80, 200, 120, 0.18);
+    color: #6ee7a8;
+    margin-left: auto;
+}
+
+/* ============================================================
+   19. SHARE CARD
+   ============================================================ */
+.wrapped-share-card-wrap {
+    max-width: 560px;
+    margin-left: auto;
+    margin-right: auto;
+    padding: 3rem 1rem 4rem;
+    box-sizing: border-box;
+}
+
+.wrapped-share-tone-bar {
+    display: flex;
+    gap: 0.5rem;
+    justify-content: center;
+    flex-wrap: wrap;
+    margin-bottom: 1.5rem;
+}
+
+.wrapped-share-tone-btn {
+    padding: 0.5rem 0.9rem;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    color: #a7b0c5;
+    font-size: 0.8rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s;
+}
+
+.wrapped-share-tone-btn.active {
+    background: linear-gradient(135deg, #7b6cff, #5c4ee0);
+    color: #fff;
+    border-color: transparent;
+}
+
+.wrapped-share-card {
+    border-radius: 24px;
+    padding: 2rem 1.75rem;
+    position: relative;
+    overflow: hidden;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.wrapped-share-card.tone-proud {
+    background: linear-gradient(160deg, #2a1a55 0%, #1a1a2e 50%, #0e0e18 100%);
+}
+
+.wrapped-share-card.tone-humble {
+    background: linear-gradient(160deg, #1a3a4a 0%, #0e1e2e 60%, #0e0e18 100%);
+}
+
+.wrapped-share-card.tone-playful {
+    background: linear-gradient(160deg, #4a1a3a 0%, #2e1a2e 60%, #0e0e18 100%);
+}
+
+.wrapped-share-card.tone-challenge {
+    background: linear-gradient(160deg, #5a2a1a 0%, #2e1a0e 60%, #0e0e18 100%);
+}
+
+.wrapped-share-card-brand {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.15em;
+    color: #b6acff;
+    margin-bottom: 1.5rem;
+}
+
+.wrapped-share-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #7b6cff;
+    box-shadow: 0 0 8px #7b6cff;
+}
+
+.wrapped-share-headline {
+    font-size: clamp(1.5rem, 5vw, 2rem);
+    font-weight: 800;
+    line-height: 1.15;
+    letter-spacing: -0.02em;
+    margin: 0 0 1rem;
+    color: #fff;
+}
+
+.wrapped-share-body {
+    font-size: 0.95rem;
+    color: #d0d5e5;
+    line-height: 1.6;
+    margin: 0 0 1.5rem;
+}
+
+.wrapped-share-stats {
+    display: flex;
+    gap: 1rem;
+    flex-wrap: wrap;
+    margin-bottom: 1.5rem;
+    padding: 1rem 0;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.wrapped-share-stat {
+    flex: 1 1 0;
+    min-width: 80px;
+    text-align: center;
+}
+
+.wrapped-share-stat-value {
+    display: block;
+    font-size: 1.5rem;
+    font-weight: 800;
+    color: #b6acff;
+    line-height: 1.1;
+}
+
+.wrapped-share-stat-label {
+    font-size: 0.65rem;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: #7b8199;
+    margin-top: 0.25rem;
+    display: block;
+}
+
+.wrapped-share-hashtags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    margin-bottom: 1.5rem;
+}
+
+.wrapped-share-hashtag {
+    font-size: 0.75rem;
+    color: #b6acff;
+    font-weight: 600;
+}
+
+.wrapped-share-watermark {
+    font-size: 0.7rem;
+    font-weight: 700;
+    color: #4a5568;
+    letter-spacing: 0.1em;
+    text-align: right;
+}
+
+.wrapped-share-actions {
+    display: flex;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    justify-content: center;
+    margin-top: 1.5rem;
+}
+
+.wrapped-share-actions .wrapped-btn:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+.wrapped-share-actions .wrapped-btn-primary:disabled {
+    background: linear-gradient(135deg, #6a5cf0, #4a3fd0);
+}
+
+.wrapped-share-hint {
+    text-align: center;
+    font-size: 0.8rem;
+    color: #7b8199;
+    margin-top: 1rem;
+    font-style: italic;
+}
+
+/* ============================================================
+   20. MEDRAE SCORE — donut card, fits every screen
+   ============================================================ */
+
+/* Outer wrapper — bounded flex, download button protected */
+.wrapped-score-wrap {
+    width: 100%;
+    max-width: 320px;
+    margin: 0 auto;
+    padding: 0 0.4rem;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    /* ✅ shrink to fit, never push button off */
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: 100%;
+    overflow: hidden;
+    gap: 0.35rem;
+}
+
+/* ---- The card ---- */
+.wrapped-score-card {
+    width: 100%;
+    max-width: 100%;
+    border-radius: 16px;
+    padding: 0.65rem 0.7rem 0.5rem;
+    position: relative;
+    overflow: hidden;
+    background: linear-gradient(160deg, #1a1a2e 0%, #0e0e18 100%);
+    border: 1px solid rgba(123, 108, 255, 0.28);
+    box-shadow:
+        0 4px 20px -8px rgba(123, 108, 255, 0.35),
+        inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    box-sizing: border-box;
+    /* ✅ card shrinks if needed */
+    flex: 0 1 auto;
+    min-height: 0;
+}
+
+.wrapped-score-card::before {
+    content: '';
+    position: absolute;
+    inset: -40%;
+    background:
+        radial-gradient(circle at 30% 20%,
+            rgba(123, 108, 255, 0.1) 0%, transparent 45%),
+        radial-gradient(circle at 80% 90%,
+            rgba(255, 77, 77, 0.06) 0%, transparent 45%);
+    pointer-events: none;
+    z-index: 0;
+}
+
+.wrapped-score-card>* {
+    position: relative;
+    z-index: 1;
+}
+
+/* ---- Identity row ---- */
+.wrapped-score-identity {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.3rem;
+    margin-bottom: 0.25rem;
+    padding: 0;
+}
+
+.wrapped-score-identity-name {
+    font-size: 0.58rem;
+    font-weight: 700;
+    color: #b6acff;
+    letter-spacing: 0.01em;
+    max-width: 120px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    line-height: 1;
+}
+
+.wrapped-score-identity-avatar {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    object-fit: cover;
+    border: 1.5px solid rgba(123, 108, 255, 0.4);
+    flex-shrink: 0;
+}
+
+/* ---- Brand lockup ---- */
+.wrapped-score-brand-centered {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.2rem;
+    margin-bottom: 0.35rem;
+    padding-bottom: 0.3rem;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.wrapped-score-brand-icon {
+    width: 22px;
+    height: 22px;
+    border-radius: 5px;
+    overflow: hidden;
+    flex-shrink: 0;
+    box-shadow: 0 2px 8px -2px rgba(255, 31, 31, 0.45);
+}
+
+.wrapped-score-logo {
+    width: 100%;
+    height: 100%;
+    display: block;
+}
+
+.wrapped-score-wordmark {
+    display: flex;
+    align-items: baseline;
+    gap: 0.25rem;
+    line-height: 1;
+}
+
+.wrapped-score-word-medrae {
+    font-size: 0.68rem;
+    font-weight: 900;
+    letter-spacing: 0.1em;
+    color: #FF1F1F;
+}
+
+.wrapped-score-word-nursing {
+    font-size: 0.68rem;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    color: #ffffff;
+}
+
+.wrapped-score-inner-title {
+    font-size: 0.72rem;
+    font-weight: 800;
+    letter-spacing: -0.01em;
+    color: #FF4D4D;
+    text-align: center;
+    margin: 0;
+    line-height: 1.1;
+    text-shadow: 0 1px 10px rgba(255, 77, 77, 0.25);
+}
+
+/* ---- Donut ---- */
+.wrapped-score-donut-wrap {
+    position: relative;
+    width: 130px;
+    height: 130px;
+    margin: 0.15rem auto 0.3rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.wrapped-score-donut {
+    display: block;
+    width: 130px;
+    height: 130px;
+}
+
+.wrapped-score-donut-center {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    text-align: center;
+    gap: 0.05rem;
+}
+
+.wrapped-score-donut-num {
+    font-size: 1.7rem;
+    font-weight: 900;
+    line-height: 1;
+    letter-spacing: -0.03em;
+    background: linear-gradient(135deg, #ffffff 0%, #b6acff 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+}
+
+.wrapped-score-donut-of {
+    font-size: 0.52rem;
+    font-weight: 600;
+    color: #7b8199;
+    line-height: 1;
+}
+
+.wrapped-score-donut-tier {
+    margin-top: 0.1rem;
+    font-size: 0.48rem;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    padding: 1px 5px;
+    border-radius: 3px;
+    background: rgba(123, 108, 255, 0.22);
+    color: #b6acff;
+    line-height: 1.1;
+}
+
+.wrapped-score-donut-empty {
+    font-size: 0.62rem;
+    font-weight: 700;
+    color: #b6acff;
+    text-align: center;
+    padding: 0 0.4rem;
+    line-height: 1.2;
+}
+
+/* ---- Confidence ---- */
+.wrapped-score-confidence-row {
+    text-align: center;
+    font-size: 0.5rem;
+    font-weight: 600;
+    color: #7b8199;
+    text-transform: capitalize;
+    margin: -0.1rem 0 0.3rem;
+    letter-spacing: 0.04em;
+    line-height: 1;
+}
+
+/* ---- Legend — 2 cols default, 3 cols on narrow ---- */
+.wrapped-score-legend {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.2rem 0.5rem;
+    padding: 0.35rem 0 0.15rem;
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.wrapped-score-legend-item {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    font-size: 0.58rem;
+    min-width: 0;
+    line-height: 1.15;
+}
+
+.wrapped-score-legend-item.is-inactive {
+    opacity: 0.45;
+}
+
+.wrapped-score-legend-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+
+.wrapped-score-legend-label {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: #d0d5e5;
+    font-weight: 500;
+}
+
+.wrapped-score-legend-score {
+    font-size: 0.58rem;
+    font-weight: 800;
+    color: #b6acff;
+    min-width: 14px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+/* ---- Watermark ---- */
+.wrapped-score-watermark {
+    margin-top: 0.3rem;
+    padding-top: 0.25rem;
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+    text-align: center;
+    font-size: 0.42rem;
+    font-weight: 600;
+    color: #4a5568;
+    letter-spacing: 0.08em;
+    line-height: 1;
+}
+
+/* ============================================================
+   Download — guaranteed visible
+   ============================================================ */
+.wrapped-score-actions {
+    flex: 0 0 auto;
+    display: flex;
+    justify-content: center;
+    margin-top: 0.1rem;
+    margin-bottom: 0;
+    padding-bottom: 0;
+    width: 100%;
+    position: relative;
+    z-index: 5;
+}
+
+.wrapped-score-actions .wrapped-cta-btn {
+    font-size: 0.72rem;
+    padding: 0.45rem 1rem;
+    gap: 0.35rem;
+}
+
+.wrapped-score-actions .wrapped-cta-btn:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+/* ============================================================
+   Progressive shrink — donut gets smaller, card stays
+   ============================================================ */
+
+/* Medium-short screens */
+@media (max-height: 760px) {
+
+    .wrapped-score-donut-wrap,
+    .wrapped-score-donut {
+        width: 118px;
+        height: 118px;
+    }
+
+    .wrapped-score-donut-num {
+        font-size: 1.55rem;
+    }
+
+    .wrapped-score-card {
+        padding: 0.6rem 0.65rem 0.45rem;
+    }
+}
+
+/* Short screens (iPhone SE, older Androids) */
+@media (max-height: 680px) {
+    .wrapped-score-wrap {
+        max-width: 300px;
+        gap: 0.3rem;
+    }
+
+    .wrapped-score-donut-wrap,
+    .wrapped-score-donut {
+        width: 104px;
+        height: 104px;
+    }
+
+    .wrapped-score-donut-num {
+        font-size: 1.4rem;
+    }
+
+    .wrapped-score-donut-of {
+        font-size: 0.46rem;
+    }
+
+    .wrapped-score-donut-tier {
+        font-size: 0.42rem;
+        padding: 1px 4px;
+    }
+
+    .wrapped-score-brand-centered {
+        margin-bottom: 0.28rem;
+        padding-bottom: 0.25rem;
+        gap: 0.15rem;
+    }
+
+    .wrapped-score-inner-title {
+        font-size: 0.66rem;
+    }
+
+    .wrapped-score-legend {
+        grid-template-columns: 1fr 1fr 1fr;
+        gap: 0.18rem 0.35rem;
+    }
+
+    .wrapped-score-legend-item {
+        font-size: 0.54rem;
+    }
+
+    .wrapped-score-legend-score {
+        font-size: 0.54rem;
+        min-width: 12px;
+    }
+
+    .wrapped-score-watermark {
+        display: none;
+    }
+}
+
+/* Very short (landscape phones) */
+@media (max-height: 600px) {
+
+    .wrapped-score-donut-wrap,
+    .wrapped-score-donut {
+        width: 88px;
+        height: 88px;
+    }
+
+    .wrapped-score-donut-num {
+        font-size: 1.2rem;
+    }
+
+    .wrapped-score-confidence-row {
+        display: none;
+    }
+
+    .wrapped-score-brand-centered {
+        flex-direction: row;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 0.3rem;
+    }
+
+    .wrapped-score-inner-title {
+        width: 100%;
+        font-size: 0.62rem;
+    }
+}
+
+/* Narrow phones (small width) */
+@media (max-width: 380px) {
+    .wrapped-score-wrap {
+        max-width: 290px;
+        padding: 0 0.3rem;
+    }
+}
+
+/* ============================================================
+   21. FEATURED STUDENT CARD — chevrons left/right, card in middle
+   ============================================================ */
+
+.wrapped-featured-wrap {
+    max-width: 380px;
+    margin: 1rem auto 0;
+    padding: 0 0.5rem;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.5rem;
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.wrapped-featured-intro {
+    font-size: 0.78rem;
+    font-style: italic;
+    color: #b6acff;
+    text-align: center;
+    margin: 0;
+    line-height: 1.4;
+    opacity: 0.85;
+}
+
+/* ---- THE ROW: [button] [deck] [button] ---- */
+.wrapped-featured-deck-row {
+    display: grid;
+    grid-template-columns: 36px 1fr 36px;
+    align-items: center;
+    justify-items: center;
+    gap: 0.5rem;
+    width: 100%;
+}
+
+/* Fixed-width side columns for the buttons */
+.wrapped-featured-nav-col {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 100%;
+}
+
+/* Deck fills the middle column */
+.wrapped-featured-deck {
+    position: relative;
+    width: 100%;
+    height: 320px;
+    perspective: 1200px;
+}
+
+/* ---- Stacked cards ---- */
+.wrapped-featured-stack-card {
+    position: absolute;
+    inset: 0;
+    border-radius: 22px;
+    background: linear-gradient(165deg,
+            rgba(34, 28, 58, 0.98) 0%,
+            rgba(14, 14, 24, 0.98) 55%,
+            rgba(8, 8, 14, 0.98) 100%);
+    border: 1px solid rgba(123, 108, 255, 0.28);
+    box-shadow:
+        0 12px 40px -16px rgba(0, 0, 0, 0.7),
+        0 4px 12px -2px rgba(123, 108, 255, 0.25),
+        inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    overflow: hidden;
+    will-change: transform;
+    backface-visibility: hidden;
+}
+
+.wrapped-featured-top {
+    z-index: 20;
+    user-select: none;
+    -webkit-user-select: none;
+    outline: none;
+}
+
+.wrapped-featured-top::before {
+    content: '';
+    position: absolute;
+    inset: -30%;
+    background:
+        radial-gradient(circle at 50% 0%, rgba(123, 108, 255, 0.22) 0%, transparent 50%),
+        radial-gradient(circle at 50% 100%, rgba(255, 77, 77, 0.06) 0%, transparent 55%);
+    pointer-events: none;
+    z-index: 0;
+}
+
+.wrapped-featured-top::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-image: radial-gradient(circle at 1px 1px, rgba(255, 255, 255, 0.02) 1px, transparent 0);
+    background-size: 6px 6px;
+    opacity: 0.5;
+    pointer-events: none;
+    z-index: 0;
+}
+
+.wrapped-featured-top>* {
+    position: relative;
+    z-index: 1;
+}
+
+.wrapped-featured-top:focus-visible {
+    box-shadow:
+        0 12px 40px -16px rgba(0, 0, 0, 0.7),
+        0 0 0 2px #7b6cff,
+        0 0 0 6px rgba(123, 108, 255, 0.2);
+}
+
+.wrapped-featured-bg {
+    pointer-events: none;
+    z-index: 5;
+}
+
+.wrapped-featured-bg-inner {
+    width: 100%;
+    height: 100%;
+    border-radius: 22px;
+    background: linear-gradient(160deg,
+            rgba(123, 108, 255, 0.05) 0%,
+            rgba(10, 10, 20, 0.1) 100%);
+}
+
+/* ---- Card content ---- */
+.wrapped-featured-card-inner {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    height: 100%;
+    padding: 1.5rem 1.1rem 1rem;
+    gap: 0.6rem;
+    box-sizing: border-box;
+}
+
+.wrapped-featured-avatar-wrap {
+    position: relative;
+    flex-shrink: 0;
+    width: 88px;
+    height: 88px;
+    margin-bottom: 0.2rem;
+}
+
+.wrapped-featured-avatar-wrap::after {
+    content: '';
+    position: absolute;
+    inset: -6px;
+    border-radius: 50%;
+    background: conic-gradient(from 0deg,
+            rgba(123, 108, 255, 0.8),
+            rgba(80, 200, 255, 0.55),
+            rgba(255, 100, 200, 0.55),
+            rgba(123, 108, 255, 0.8));
+    z-index: -1;
+    opacity: 0.75;
+    filter: blur(6px);
+}
+
+.wrapped-featured-avatar {
+    width: 88px;
+    height: 88px;
+    border-radius: 50%;
+    object-fit: cover;
+    border: 3px solid rgba(20, 20, 32, 0.95);
+    background: #1a1a2e;
+    pointer-events: none;
+    display: block;
+    box-shadow: 0 8px 24px -6px rgba(0, 0, 0, 0.5);
+}
+
+.wrapped-featured-avatar-placeholder {
+    width: 88px;
+    height: 88px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: linear-gradient(135deg, #7b6cff 0%, #5c4ee0 100%);
+    color: #ffffff;
+    font-size: 2rem;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    border: 3px solid rgba(20, 20, 32, 0.95);
+    text-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+    pointer-events: none;
+    box-shadow: 0 8px 24px -6px rgba(0, 0, 0, 0.5);
+}
+
+.wrapped-featured-identity {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.25rem;
+    min-width: 0;
+    width: 100%;
+}
+
+.wrapped-featured-name {
+    font-size: 1.05rem;
+    font-weight: 800;
+    color: #ffffff;
+    letter-spacing: -0.015em;
+    line-height: 1.2;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.wrapped-featured-course {
+    font-size: 0.76rem;
+    font-weight: 600;
+    color: #c8a8ff;
+    line-height: 1.3;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+}
+
+.wrapped-featured-institution {
+    font-size: 0.68rem;
+    font-weight: 500;
+    color: #8b93a8;
+    line-height: 1.3;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.wrapped-featured-footer {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    margin-top: auto;
+    padding-top: 0.7rem;
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+    width: 100%;
+    font-size: 0.6rem;
+    font-weight: 500;
+    color: #6b7285;
+    letter-spacing: 0.02em;
+}
+
+.wrapped-featured-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 7px;
+    border-radius: 5px;
+    background: linear-gradient(135deg, rgba(255, 31, 31, 0.18), rgba(255, 77, 77, 0.1));
+    color: #ff6b6b;
+    font-size: 0.56rem;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    border: 1px solid rgba(255, 77, 77, 0.25);
+}
+
+/* ---- Chevron buttons ---- */
+.wrapped-featured-nav-btn {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    border: 1px solid rgba(123, 108, 255, 0.35);
+    background: rgba(18, 19, 26, 0.9);
+    color: #b6acff;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    transition: background 0.15s ease, border-color 0.15s ease,
+        color 0.15s ease, transform 0.15s ease;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+    font-family: inherit;
+}
+
+.wrapped-featured-nav-btn:hover:not(:disabled) {
+    background: rgba(123, 108, 255, 0.22);
+    border-color: rgba(123, 108, 255, 0.6);
+    color: #ffffff;
+    transform: scale(1.06);
+}
+
+.wrapped-featured-nav-btn:active:not(:disabled) {
+    transform: scale(0.94);
+}
+
+.wrapped-featured-nav-btn:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+}
+
+.wrapped-featured-nav-btn:focus-visible {
+    outline: 2px solid #7b6cff;
+    outline-offset: 2px;
+}
+
+/* ---- Counter below deck ---- */
+.wrapped-featured-counter-row {
+    display: flex;
+    justify-content: center;
+    width: 100%;
+    margin-top: 0.4rem;
+}
+
+.wrapped-featured-counter {
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: #b6acff;
+    letter-spacing: 0.05em;
+    font-variant-numeric: tabular-nums;
+}
+
+.wrapped-featured-counter-sep {
+    color: #4a5568;
+    margin: 0 3px;
+    font-weight: 500;
+}
+
+/* ---- Loading shimmer ---- */
+.wrapped-featured-loading {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 320px;
+    pointer-events: none;
+}
+
+.wrapped-featured-shimmer {
+    height: 88px;
+    width: 88px;
+    border-radius: 50%;
+    background: linear-gradient(90deg,
+            rgba(255, 255, 255, 0.04) 0%,
+            rgba(255, 255, 255, 0.1) 50%,
+            rgba(255, 255, 255, 0.04) 100%);
+    background-size: 200% 100%;
+    animation: wrapped-featured-shimmer 1.5s ease-in-out infinite;
+}
+
+@keyframes wrapped-featured-shimmer {
+    0% {
+        background-position: 200% 0;
+    }
+
+    100% {
+        background-position: -200% 0;
+    }
+}
+
+/* ---- Mobile — slightly narrower columns ---- */
+@media (max-width: 640px) {
+    .wrapped-featured-wrap {
+        max-width: 340px;
+        padding: 0 0.25rem;
+    }
+
+    .wrapped-featured-deck-row {
+        grid-template-columns: 32px 1fr 32px;
+        gap: 0.3rem;
+    }
+
+    .wrapped-featured-nav-col {
+        width: 32px;
+    }
+
+    .wrapped-featured-deck {
+        height: 290px;
+    }
+
+    .wrapped-featured-nav-btn {
+        width: 32px;
+        height: 32px;
+    }
+}
+
+/* ---- Very narrow ---- */
+@media (max-width: 360px) {
+    .wrapped-featured-deck-row {
+        grid-template-columns: 28px 1fr 28px;
+        gap: 0.2rem;
+    }
+
+    .wrapped-featured-nav-col {
+        width: 28px;
+    }
+
+    .wrapped-featured-nav-btn {
+        width: 28px;
+        height: 28px;
+    }
+
+    .wrapped-featured-deck {
+        height: 270px;
+    }
+}
+
+/* ============================================================
+   22. MOBILE PERF — drop backdrop-filter everywhere
+   ============================================================ */
+@media (max-width: 768px) {
+
+    .wrapped-card,
+    .wrapped-card-quiz,
+    .wrapped-card-lm {
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+    }
+
+    .wrapped-card {
+        background: rgba(20, 18, 31, 0.92) !important;
+    }
+
+    .wrapped-card-quiz,
+    .wrapped-card-lm {
+        background: #14121f !important;
+    }
+
+    .wrapped-card-podcast .wrapped-card-artwork img {
+        max-width: 240px;
+        max-height: 240px;
+        contain: strict;
+    }
+}
+
+/* ============================================================
+   23. SMART CARD RATIO — cards fit slide slot exactly
+   ============================================================ */
+.wrapped-carousel-slide>* {
+    width: 100%;
+    height: 100%;
+    max-height: 100%;
+    min-height: 0;
+    overflow: hidden;
+    box-sizing: border-box;
+}
+
+.wrapped-carousel-slide .wrapped-card {
+    height: 100%;
+    max-height: 100%;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.wrapped-carousel-slide .wrapped-card-video .wrapped-card-thumb,
+.wrapped-carousel-slide .wrapped-card-podcast .wrapped-card-artwork,
+.wrapped-carousel-slide .wrapped-card-image .wrapped-card-image-thumb,
+.wrapped-carousel-slide .wrapped-card-lm-cover,
+.wrapped-carousel-slide .wrapped-card-quiz-thumb {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: 55%;
+    aspect-ratio: auto;
+    overflow: hidden;
+    background: #111;
+    position: relative;
+}
+
+.wrapped-carousel-slide .wrapped-card-video .wrapped-card-thumb img,
+.wrapped-carousel-slide .wrapped-card-podcast .wrapped-card-artwork img,
+.wrapped-carousel-slide .wrapped-card-image .wrapped-card-image-thumb img,
+.wrapped-carousel-slide .wrapped-card-lm-cover img,
+.wrapped-carousel-slide .wrapped-card-quiz-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+    contain: strict;
+}
+
+.wrapped-carousel-slide .wrapped-card-body {
+    flex: 0 1 auto;
+    min-height: 0;
+    max-height: 50%;
+    overflow: hidden;
+    padding: 0.65rem 0.8rem 0.75rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+}
+
+.wrapped-carousel-slide .wrapped-card-title {
+    font-size: 0.82rem;
+    font-weight: 700;
+    line-height: 1.25;
+    margin: 0;
+    color: #f5f7ff;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    flex-shrink: 0;
+}
+
+.wrapped-carousel-slide .wrapped-card-subtitle {
+    font-size: 0.72rem;
+    color: #a7b0c5;
+    display: block;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    flex-shrink: 0;
+}
+
+.wrapped-carousel-slide .wrapped-card-scenario {
+    font-size: 0.72rem;
+    color: #a7b0c5;
+    line-height: 1.35;
+    margin: 0;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+.wrapped-carousel-slide .wrapped-card-quiz-footer,
+.wrapped-carousel-slide .wrapped-card-lm-stats {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    margin-top: auto;
+    padding-top: 0.4rem;
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+    flex-wrap: nowrap;
+    overflow: hidden;
+    flex-shrink: 0;
+}
+
+.wrapped-carousel-slide .wrapped-card-quiz-topic,
+.wrapped-carousel-slide .wrapped-card-quiz-unit,
+.wrapped-carousel-slide .wrapped-card-lm-rating,
+.wrapped-carousel-slide .wrapped-card-lm-best {
+    font-size: 0.65rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    flex-shrink: 1;
+    min-width: 0;
+}
+
+.wrapped-carousel-slide .wrapped-card-tags {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 3px;
+    margin-top: 0.3rem;
+    overflow: hidden;
+    flex-shrink: 0;
+}
+
+.wrapped-carousel-slide .wrapped-card-tag {
+    font-size: 0.6rem;
+    padding: 1px 5px;
+    flex-shrink: 0;
+    white-space: nowrap;
+}
+
+.wrapped-carousel-slide .wrapped-card-case .wrapped-card-body {
+    max-height: 100%;
+    padding: 0.65rem 0.8rem;
+}
+
+.wrapped-carousel-slide .wrapped-card-case .wrapped-card-scenario {
+    -webkit-line-clamp: 2;
+    font-size: 0.7rem;
+}
+
+.wrapped-carousel-slide .wrapped-card-flashcard {
+    aspect-ratio: auto;
+    height: 100%;
+    max-height: 100%;
+}
+
+.wrapped-carousel-slide .wrapped-card-school {
+    min-height: 0;
+    height: 100%;
+}
+
+.wrapped-carousel-slide .wrapped-card-school .wrapped-card-body {
+    padding: 0.75rem 0.8rem;
+    max-height: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    align-items: center;
+    justify-content: center;
+}
+
+.wrapped-carousel-slide .wrapped-card-school .wrapped-card-title {
+    font-size: 0.85rem;
+    text-align: center;
+}
+
+.wrapped-carousel-slide .wrapped-card-school .wrapped-card-scenario {
+    font-size: 0.7rem;
+    text-align: center;
+}
+
+.wrapped-carousel-slide .wrapped-card-play {
+    inset: 0;
+    font-size: 1.5rem;
+}
+
+.wrapped-carousel-slide .wrapped-card-duration {
+    bottom: 6px;
+    right: 6px;
+    font-size: 0.6rem;
+}
+
+.wrapped-carousel-slide .wrapped-card-quiz-course-badge,
+.wrapped-carousel-slide .wrapped-card-lm-board-badge {
+    font-size: 0.55rem;
+    padding: 2px 6px;
+    top: 6px;
+    left: 6px;
+    max-width: calc(100% - 60px);
+}
+
+.wrapped-carousel-slide .wrapped-card-quiz-qcount-badge,
+.wrapped-carousel-slide .wrapped-card-lm-qcount-badge {
+    font-size: 0.55rem;
+    padding: 2px 6px;
+    top: 6px;
+    right: 6px;
+}
+
+.wrapped-carousel-slide .wrapped-card-lm-urgency-badge {
+    font-size: 0.55rem;
+    padding: 2px 6px;
+    top: 6px;
+    right: 6px;
+}
+
+.wrapped-carousel-slide .wrapped-card-difficulty {
+    font-size: 0.55rem;
+    padding: 1px 6px;
+    margin-bottom: 0.25rem;
+    flex-shrink: 0;
+    align-self: flex-start;
+}
+
+/* ============================================================
+   24. MOBILE — tighter slots
+   ============================================================ */
+@media (max-width: 640px) {
+    .wrapped-carousel-wrap {
+        max-height: 44vh;
+        max-height: 44dvh;
+        flex-shrink: 1;
+    }
+
+    .wrapped-carousel-slide {
+        width: 180px;
+        contain-intrinsic-size: 180px 260px;
+    }
+
+    .wrapped-carousel-slide .wrapped-card-body {
+        padding: 0.55rem 0.7rem 0.65rem;
+    }
+
+    .wrapped-carousel-slide .wrapped-card-title {
+        font-size: 0.76rem;
+    }
+
+    .wrapped-carousel-slide .wrapped-card-scenario {
+        font-size: 0.68rem;
+        -webkit-line-clamp: 2;
+    }
+
+    .wrapped-carousel-slide .wrapped-card-subtitle {
+        font-size: 0.68rem;
+    }
+}
+
+/* ============================================================
+   25. SHORT SCREENS — landscape phones
+   ============================================================ */
+@media (max-height: 640px) {
+    .wrapped-carousel-wrap {
+        max-height: 46vh;
+        max-height: 46dvh;
+    }
+
+    .wrapped-carousel-slide .wrapped-card-body {
+        max-height: 55%;
+    }
+
+    .wrapped-carousel-slide .wrapped-card-video .wrapped-card-thumb,
+    .wrapped-carousel-slide .wrapped-card-podcast .wrapped-card-artwork,
+    .wrapped-carousel-slide .wrapped-card-image .wrapped-card-image-thumb,
+    .wrapped-carousel-slide .wrapped-card-lm-cover,
+    .wrapped-carousel-slide .wrapped-card-quiz-thumb {
+        max-height: 60%;
+    }
+}
+
+/* ============================================================
+   26. REDUCED MOTION
+   ============================================================ */
+@media (prefers-reduced-motion: reduce) {
+
+    .wrapped-slide,
+    .wrapped-image-wrap,
+    .wrapped-image-wrap img,
+    .wrapped-card,
+    .wrapped-featured-stack-card {
+        transition: none !important;
+    }
+
+    .wrapped-loader-ring,
+    .wrapped-featured-shimmer {
+        animation: none;
+    }
+
+    .wrapped-loader-ring {
+        border-top-color: #7b6cff;
+    }
+}
+
+/* ============================================================
+   FLOATING NEXT HINT — transparent, no border, no background
+   ============================================================ */
+.wrapped-swipe-hint {
+    position: fixed;
+    bottom: 1.25rem;
+    left: 1.25rem;
+    z-index: 45;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.35rem 0.5rem;
+    border-radius: 0;
+    background: transparent;
+    border: none;
+    color: #b6acff;
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    cursor: pointer;
+    font-family: inherit;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+    user-select: none;
+    -webkit-user-select: none;
+    opacity: 0.75;
+    transition: opacity 0.18s ease, color 0.18s ease, transform 0.15s ease;
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+}
+
+.wrapped-swipe-hint:hover {
+    opacity: 1;
+    color: #ffffff;
+    transform: translateY(-1px);
+}
+
+.wrapped-swipe-hint:active {
+    transform: translateY(0) scale(0.96);
+}
+
+.wrapped-swipe-hint:focus-visible {
+    outline: 2px solid rgba(123, 108, 255, 0.6);
+    outline-offset: 4px;
+    border-radius: 4px;
+}
+
+/* Hide on desktop — mouse users don't need it */
+@media (min-width: 768px) and (hover: hover) {
+    .wrapped-swipe-hint {
+        display: none;
+    }
+}
+
+/* ============================================================
+   MUTE TOGGLE — bottom right, transparent
+   ============================================================ */
+.wrapped-mute-btn {
+    position: fixed;
+    bottom: 1.25rem;
+    right: 1.25rem;
+    z-index: 46;
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    background: transparent;
+    border: none;
+    color: #b6acff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+    opacity: 0.75;
+    transition: opacity 0.18s ease, color 0.18s ease, transform 0.15s ease;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+    font-family: inherit;
+}
+
+.wrapped-mute-btn:hover {
+    opacity: 1;
+    color: #ffffff;
+    transform: scale(1.08);
+}
+
+.wrapped-mute-btn:active {
+    transform: scale(0.94);
+}
+
+.wrapped-mute-btn:focus-visible {
+    outline: 2px solid rgba(123, 108, 255, 0.6);
+    outline-offset: 4px;
+    border-radius: 50%;
+}
+
+@media (max-width: 380px) {
+    .wrapped-mute-btn {
+        width: 34px;
+        height: 34px;
+        bottom: 1rem;
+        right: 1rem;
+    }
+}

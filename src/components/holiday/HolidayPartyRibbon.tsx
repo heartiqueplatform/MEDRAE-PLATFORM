@@ -1,7 +1,7 @@
 // src/components/holiday/HolidayPartyRibbon.tsx
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import MerryChristmasSplash from "@/components/holiday/MerryChristmasSplash";
 
 /**
@@ -253,7 +253,10 @@ async function fireConfetti() {
         };
         confetti({ ...base, origin: { x: 0.2, y: 0 } });
         setTimeout(() => confetti({ ...base, origin: { x: 0.8, y: 0 } }), 200);
-        setTimeout(() => confetti({ ...base, origin: { x: 0.5, y: 0 }, particleCount: 120 }), 400);
+        setTimeout(
+            () => confetti({ ...base, origin: { x: 0.5, y: 0 }, particleCount: 120 }),
+            400
+        );
     } catch (e) {
         console.warn("[HolidayRibbon] confetti failed:", e);
     }
@@ -268,6 +271,8 @@ interface HolidayPartyRibbonProps {
     mount?: boolean;
 }
 
+type Phase = "idle" | "showing" | "hiding" | "hidden";
+
 export function HolidayPartyRibbon({
     userName,
     mount = true,
@@ -275,7 +280,8 @@ export function HolidayPartyRibbon({
     const inSeason = useMemo(() => isHolidaySeason(), []);
     const day = useMemo(() => getDayConfig(new Date(), userName), [userName]);
 
-    const [visible, setVisible] = useState(() => {
+    // Should we even consider showing? Check sessionStorage once.
+    const shouldShowInitially = useMemo(() => {
         if (typeof window === "undefined") return false;
         if (!inSeason) return false;
         try {
@@ -283,71 +289,100 @@ export function HolidayPartyRibbon({
         } catch {
             return true;
         }
-    });
+    }, [inSeason]);
 
-    const [hiding, setHiding] = useState(false);
-    const [dismissing, setDismissing] = useState(false);
-    const [unmounted, setUnmounted] = useState(false);
+    const [phase, setPhase] = useState<Phase>(
+        shouldShowInitially ? "showing" : "idle"
+    );
+
     const hideTimer = useRef<number | null>(null);
+    const hideAnimTimer = useRef<number | null>(null);
+    // Idempotent guard — survives re-renders / stale closures.
+    const hiddenRef = useRef(false);
 
-    // Shared dismiss — used by both the auto-hide timer and the ✕
-    const triggerHide = () => {
-        if (dismissing) return;
-        setDismissing(true);
-        setHiding(true);
-        window.setTimeout(() => {
-            if (mount) setUnmounted(true);
-            else setVisible(false);
-        }, HIDE_ANIM_MS);
-    };
-
-    // Auto-hide — duration depends on major vs. minor day
+    // Mark as "already shown this session" as soon as we decide to show.
     useEffect(() => {
-        if (!visible || !inSeason) return;
+        if (phase !== "showing") return;
         try {
             sessionStorage.setItem(SPLASH_SHOWN_KEY, "1");
-        } catch { /* ignore */ }
+        } catch {
+            /* ignore */
+        }
+    }, [phase]);
 
-        const duration = day.major ? MAJOR_AUTO_HIDE_MS : MINOR_AUTO_HIDE_MS;
-        hideTimer.current = window.setTimeout(triggerHide, duration);
+    // Stable, idempotent hide function.
+    const triggerHide = useCallback(() => {
+        if (hiddenRef.current) return;
+        hiddenRef.current = true;
 
-        return () => {
-            if (hideTimer.current) window.clearTimeout(hideTimer.current);
-        };
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [visible, inSeason, mount, day.major]);
+        if (hideTimer.current) {
+            window.clearTimeout(hideTimer.current);
+            hideTimer.current = null;
+        }
 
-    // Confetti — only on days that opt in (Dec 25, Jan 1)
-    useEffect(() => {
-        if (!visible || unmounted || !inSeason || !day.confetti) return;
-        try {
-            const today = new Date().toISOString().split("T")[0];
-            if (localStorage.getItem(CONFETTI_KEY) === today) return;
-            localStorage.setItem(CONFETTI_KEY, today);
-        } catch { /* ignore */ }
-        const t = setTimeout(fireConfetti, 900);
-        return () => clearTimeout(t);
-    }, [visible, unmounted, inSeason, day.confetti]);
+        setPhase("hiding");
 
-    // Manual ✕ — cancel auto-hide, then run the same hide path
-    const handleDismiss = () => {
+        hideAnimTimer.current = window.setTimeout(() => {
+            setPhase(mount ? "hidden" : "idle");
+        }, HIDE_ANIM_MS);
+    }, [mount]);
+
+    // Manual ✕ — same path as auto-hide, but cancels the timer first.
+    const handleDismiss = useCallback(() => {
         if (hideTimer.current) {
             window.clearTimeout(hideTimer.current);
             hideTimer.current = null;
         }
         triggerHide();
-    };
+    }, [triggerHide]);
+
+    // Auto-hide — duration depends on major vs. minor day.
+    useEffect(() => {
+        if (phase !== "showing") return;
+        if (!inSeason) return;
+        if (!shouldShowInitially) return; // remounted after being shown — don't re-arm
+        if (hiddenRef.current) return;
+
+        const duration = day.major ? MAJOR_AUTO_HIDE_MS : MINOR_AUTO_HIDE_MS;
+        hideTimer.current = window.setTimeout(triggerHide, duration);
+
+        return () => {
+            if (hideTimer.current) {
+                window.clearTimeout(hideTimer.current);
+                hideTimer.current = null;
+            }
+        };
+    }, [phase, inSeason, shouldShowInitially, day.major, triggerHide]);
+
+    // Clear the hide-animation timer on unmount.
+    useEffect(() => {
+        return () => {
+            if (hideAnimTimer.current) window.clearTimeout(hideAnimTimer.current);
+        };
+    }, []);
+
+    // Confetti — only on days that opt in (Dec 25, Jan 1).
+    useEffect(() => {
+        if (phase !== "showing") return;
+        if (!inSeason || !day.confetti) return;
+        try {
+            const today = new Date().toISOString().split("T")[0];
+            if (localStorage.getItem(CONFETTI_KEY) === today) return;
+            localStorage.setItem(CONFETTI_KEY, today);
+        } catch {
+            /* ignore */
+        }
+        const t = window.setTimeout(fireConfetti, 900);
+        return () => window.clearTimeout(t);
+    }, [phase, inSeason, day.confetti]);
 
     // ── Render gates ──
     if (!inSeason) return null;
-    if (!visible && !mount) return null;
-    if (!visible && mount && unmounted) {
-        return (
-            <div aria-hidden="true" style={{ display: "none" }}>
-                {day.major ? <MerryChristmasSplash /> : null}
-            </div>
-        );
-    }
+    // Fully hidden (either unmounted request, or remounted after shown).
+    if (phase === "idle") return null;
+
+    const hiding = phase === "hiding";
+    const hidden = phase === "hidden";
 
     // ── MODE 1: MAJOR DAY — full-screen Lottie splash ──
     if (day.major) {
@@ -357,9 +392,9 @@ export function HolidayPartyRibbon({
                 aria-modal="true"
                 aria-label={`Holiday greeting: ${day.message}`}
                 className={`fixed inset-0 z-[9998] flex items-center justify-center
-                            px-4 pointer-events-none select-none
-                            holiday-splash ${hiding ? "holiday-splash-out" : ""}`}
-                style={unmounted ? { display: "none" } : undefined}
+                    px-4 pointer-events-none select-none
+                    holiday-splash ${hiding ? "holiday-splash-out" : ""}`}
+                style={hidden ? { display: "none" } : undefined}
             >
                 {/* Backdrop */}
                 <div
@@ -376,17 +411,17 @@ export function HolidayPartyRibbon({
                 {/* ✕ Close */}
                 <button
                     onClick={handleDismiss}
-                    disabled={dismissing}
+                    disabled={hiding}
                     aria-label="Close holiday greeting"
                     title="Close"
                     className="pointer-events-auto absolute top-4 right-4 z-20
-                               h-11 w-11 rounded-full
-                               flex items-center justify-center
-                               bg-black/55 hover:bg-black/75 active:bg-black
-                               text-white/90 hover:text-white
-                               shadow-lg backdrop-blur-sm
-                               active:scale-95 transition-all
-                               disabled:opacity-50 disabled:pointer-events-none"
+                     h-11 w-11 rounded-full
+                     flex items-center justify-center
+                     bg-black/55 hover:bg-black/75 active:bg-black
+                     text-white/90 hover:text-white
+                     shadow-lg backdrop-blur-sm
+                     active:scale-95 transition-all
+                     disabled:opacity-50 disabled:pointer-events-none"
                     style={{
                         WebkitTapHighlightColor: "transparent",
                         touchAction: "manipulation",
@@ -414,11 +449,11 @@ export function HolidayPartyRibbon({
                     <div className="holiday-msg-in text-center">
                         <div
                             className={`holiday-msg-pill inline-flex items-center gap-2
-                                        px-5 py-2 rounded-full
-                                        text-white text-[14px] sm:text-[15px]
-                                        font-semibold tracking-wide
-                                        shadow-[0_10px_30px_-10px_rgba(0,0,0,0.6)]
-                                        ${day.bg}`}
+                          px-5 py-2 rounded-full
+                          text-white text-[14px] sm:text-[15px]
+                          font-semibold tracking-wide
+                          shadow-[0_10px_30px_-10px_rgba(0,0,0,0.6)]
+                          ${day.bg}`}
                             style={{ backgroundSize: "300% 100%" }}
                         >
                             <span className="text-[16px]">{day.emoji}</span>
@@ -428,38 +463,38 @@ export function HolidayPartyRibbon({
                 </div>
 
                 <style>{`
-                    .holiday-splash { animation: holiday-splash-in 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
-                    .holiday-splash-out { animation: holiday-splash-out 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
-                    @keyframes holiday-splash-in { from { opacity: 0; } to { opacity: 1; } }
-                    @keyframes holiday-splash-out { from { opacity: 1; } to { opacity: 0; } }
+          .holiday-splash { animation: holiday-splash-in 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+          .holiday-splash-out { animation: holiday-splash-out 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+          @keyframes holiday-splash-in { from { opacity: 0; } to { opacity: 1; } }
+          @keyframes holiday-splash-out { from { opacity: 1; } to { opacity: 0; } }
 
-                    .holiday-lottie-in { animation: holiday-lottie-in 700ms cubic-bezier(0.22, 1, 0.36, 1) both; }
-                    @keyframes holiday-lottie-in {
-                        0%   { opacity: 0; transform: translateY(12px) scale(0.92); filter: blur(6px); }
-                        60%  { opacity: 1; transform: translateY(0)   scale(1.01); filter: blur(0); }
-                        100% { opacity: 1; transform: translateY(0)   scale(1);     filter: blur(0); }
-                    }
+          .holiday-lottie-in { animation: holiday-lottie-in 700ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+          @keyframes holiday-lottie-in {
+            0%   { opacity: 0; transform: translateY(12px) scale(0.92); filter: blur(6px); }
+            60%  { opacity: 1; transform: translateY(0)   scale(1.01); filter: blur(0); }
+            100% { opacity: 1; transform: translateY(0)   scale(1);     filter: blur(0); }
+          }
 
-                    .holiday-msg-in { animation: holiday-msg-in 700ms 180ms cubic-bezier(0.22, 1, 0.36, 1) both; }
-                    @keyframes holiday-msg-in {
-                        0%   { opacity: 0; transform: translateY(10px); }
-                        100% { opacity: 1; transform: translateY(0); }
-                    }
+          .holiday-msg-in { animation: holiday-msg-in 700ms 180ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+          @keyframes holiday-msg-in {
+            0%   { opacity: 0; transform: translateY(10px); }
+            100% { opacity: 1; transform: translateY(0); }
+          }
 
-                    .holiday-msg-pill { animation: holiday-flow 8s ease-in-out infinite; }
-                    @keyframes holiday-flow {
-                        0%   { background-position:   0% 50%; }
-                        50%  { background-position: 100% 50%; }
-                        100% { background-position:   0% 50%; }
-                    }
+          .holiday-msg-pill { animation: holiday-flow 8s ease-in-out infinite; }
+          @keyframes holiday-flow {
+            0%   { background-position:   0% 50%; }
+            50%  { background-position: 100% 50%; }
+            100% { background-position:   0% 50%; }
+          }
 
-                    @media (prefers-reduced-motion: reduce) {
-                        .holiday-splash, .holiday-splash-out,
-                        .holiday-lottie-in, .holiday-msg-in, .holiday-msg-pill {
-                            animation: none !important;
-                        }
-                    }
-                `}</style>
+          @media (prefers-reduced-motion: reduce) {
+            .holiday-splash, .holiday-splash-out,
+            .holiday-lottie-in, .holiday-msg-in, .holiday-msg-pill {
+              animation: none !important;
+            }
+          }
+        `}</style>
             </div>
         );
     }
@@ -468,14 +503,14 @@ export function HolidayPartyRibbon({
     return (
         <div
             className={`fixed top-0 left-0 right-0 z-[9998]
-                        flex justify-center px-4 pointer-events-none
-                        holiday-pill-wrap ${hiding ? "holiday-pill-out" : ""}`}
-            style={unmounted ? { display: "none" } : undefined}
+                  flex justify-center px-4 pointer-events-none
+                  holiday-pill-wrap ${hiding ? "holiday-pill-out" : ""}`}
+            style={hidden ? { display: "none" } : undefined}
         >
             <div
                 className={`pointer-events-auto mt-2 rounded-full px-3.5 py-1.5
-                            flex items-center gap-2 shadow-lg
-                            holiday-pill ${day.bg}`}
+                    flex items-center gap-2 shadow-lg
+                    holiday-pill ${day.bg}`}
                 style={{ backgroundSize: "300% 100%" }}
                 role="status"
                 aria-label={`Holiday greeting: ${day.message}`}
@@ -486,11 +521,11 @@ export function HolidayPartyRibbon({
                 </span>
                 <button
                     onClick={handleDismiss}
-                    disabled={dismissing}
+                    disabled={hiding}
                     aria-label="Dismiss holiday greeting"
                     className="ml-0.5 rounded-full bg-white/20 hover:bg-white/30
-                               px-1.5 py-0.5 text-[10px] leading-none text-white
-                               transition-colors disabled:opacity-50"
+                     px-1.5 py-0.5 text-[10px] leading-none text-white
+                     transition-colors disabled:opacity-50"
                     style={{
                         WebkitTapHighlightColor: "transparent",
                         touchAction: "manipulation",
@@ -501,34 +536,34 @@ export function HolidayPartyRibbon({
             </div>
 
             <style>{`
-                .holiday-pill-wrap {
-                    animation: holiday-pill-in 320ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
-                }
-                .holiday-pill-out {
-                    animation: holiday-pill-out 320ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
-                }
-                @keyframes holiday-pill-in {
-                    from { opacity: 0; transform: translateY(-12px); }
-                    to   { opacity: 1; transform: translateY(0); }
-                }
-                @keyframes holiday-pill-out {
-                    from { opacity: 1; transform: translateY(0); }
-                    to   { opacity: 0; transform: translateY(-12px); }
-                }
-                .holiday-pill {
-                    animation: holiday-flow 8s ease-in-out infinite;
-                }
-                @keyframes holiday-flow {
-                    0%   { background-position:   0% 50%; }
-                    50%  { background-position: 100% 50%; }
-                    100% { background-position:   0% 50%; }
-                }
-                @media (prefers-reduced-motion: reduce) {
-                    .holiday-pill-wrap, .holiday-pill-out, .holiday-pill {
-                        animation: none !important;
-                    }
-                }
-            `}</style>
+        .holiday-pill-wrap {
+          animation: holiday-pill-in 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+        }
+        .holiday-pill-out {
+          animation: holiday-pill-out 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+        }
+        @keyframes holiday-pill-in {
+          from { opacity: 0; transform: translateY(-12px); }
+          to   { opacity: 1; transform: translateY(0); }
+        }
+        @keyframes holiday-pill-out {
+          from { opacity: 1; transform: translateY(0); }
+          to   { opacity: 0; transform: translateY(-12px); }
+        }
+        .holiday-pill {
+          animation: holiday-flow 8s ease-in-out infinite;
+        }
+        @keyframes holiday-flow {
+          0%   { background-position:   0% 50%; }
+          50%  { background-position: 100% 50%; }
+          100% { background-position:   0% 50%; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .holiday-pill-wrap, .holiday-pill-out, .holiday-pill {
+            animation: none !important;
+          }
+        }
+      `}</style>
         </div>
     );
 }

@@ -101,6 +101,13 @@ import Index from "./pages/Index";
 import Feed from "./pages/Feed";
 import QuizPage from "./pages/QuizPage";
 import { MedraeQuizzes } from "@/pages/MedraeQuizzes";
+import NscDashboardPage from "@/modules/nsc/pages/NscDashboardPage";
+import NscOnboardingPage from "@/modules/nsc/pages/NscOnboardingPage";
+import NscChecklistPage from "@/modules/nsc/pages/NscChecklistPage";
+import NscPerformancePage from "@/modules/nsc/pages/NscPerformancePage";
+import NscWrappedPage from "@/modules/nsc/pages/NscWrappedPage";
+import WrappedPage from "./features/wrapped/WrappedPage";   // ← ADD THIS
+import NscAchievementsPage from "@/modules/nsc/pages/NscAchievementsPage";
 import { MedTube } from "./pages/MedTube";
 import { AIAssistant } from "./pages/AIAssistant";
 import { Calendar } from "./pages/Calendar";
@@ -407,6 +414,8 @@ const FOOTER_HIDDEN_PREFIXES = [
   "/share",
   "/neldes",
   "/workbench",
+  "/wrapped",
+  "/challenge",
 ];
 
 // Full-screen pages where the floating mini music player should not render
@@ -879,6 +888,13 @@ const AppContent = () => {
                         <Route path="/medtube" element={<PrivateRoute><MedTube /></PrivateRoute>} />
                         <Route path="/quiz" element={<PrivateRoute><QuizPage /></PrivateRoute>} />
                         <Route path="/Medrae-quizzes" element={<PrivateRoute><MedraeQuizzes /></PrivateRoute>} />
+                        <Route path="/nsc/achievements" element={<PrivateRoute><NscAchievementsPage /></PrivateRoute>} />
+                        <Route path="/nsc" element={<PrivateRoute><NscDashboardPage /></PrivateRoute>} />
+                        <Route path="/nsc/onboarding" element={<PrivateRoute><NscOnboardingPage /></PrivateRoute>} />
+                        <Route path="/nsc/checklist" element={<PrivateRoute><NscChecklistPage /></PrivateRoute>} />
+                        <Route path="/nsc/performance" element={<PrivateRoute><NscPerformancePage /></PrivateRoute>} />
+                        <Route path="/nsc/wrapped" element={<PrivateRoute><NscWrappedPage /></PrivateRoute>} />
+                        <Route path="/wrapped" element={<PrivateRoute><WrappedPage /></PrivateRoute>} />
                         <Route path="/simulation/candidate" element={<PrivateRoute><CandidateInfo /></PrivateRoute>} />
                         <Route path="/quiz-simulation/candidate" element={<PrivateRoute><CandidateInfo /></PrivateRoute>} />
                         <Route path="/quiz-simulation/instructions" element={<PrivateRoute><InstructionPage /></PrivateRoute>} />

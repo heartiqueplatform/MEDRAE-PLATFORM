@@ -56,8 +56,9 @@ const EMPTY_STATE: QuizUserState = Object.freeze({
 });
 
 const sessionId =
-    typeof crypto !== "undefined" ? crypto.randomUUID() : String(Date.now());
-
+    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `sess-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 // ── canonical equality checks ──
 function eqStats(a: QuizStats, b: QuizStats): boolean {
     return (

@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { registerSW } from 'virtual:pwa-register';
 import App from "./App.tsx";
 import "./index.css";
+import "./polyfills";   // ← must be first
 import AuthGate from "@/auth/AuthGate";
 import { BrowserRouter } from "react-router-dom";
 import { AuthProvider } from "@/context/AuthProvider";
@@ -20,7 +21,7 @@ import { HelmetProvider } from "react-helmet-async";
  *    If it never changes, cleanupOldCaches() never fires and old bundles
  *    pile up forever → "takes days to update" symptom.
  */
-const APP_VERSION = "2.0.2"; // ← BUMPED — required so this deploy triggers cleanup
+const APP_VERSION = "2.0.22"; // ← BUMPED — required so this deploy triggers cleanup
 
 const CACHE_NAMES = {
     static: `medrae-static-${APP_VERSION}`,

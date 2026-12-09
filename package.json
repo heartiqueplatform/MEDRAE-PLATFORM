@@ -86,6 +86,7 @@
     "express": "^5.1.0",
     "face-api.js": "^0.22.2",
     "framer-motion": "^10.18.0",
+    "html-to-image": "^1.11.13",
     "idb": "^8.0.3",
     "input-otp": "^1.2.4",
     "jspdf": "^3.0.4",

@@ -13,7 +13,7 @@ import {
     saveCache,
     readSchoolSlug,
 } from "./cache";
-
+import { toast } from "sonner";
 const TIMER_TOTAL = 300;
 
 interface UseChallengeDataArgs {
@@ -86,6 +86,16 @@ export function useChallengeData({ user }: UseChallengeDataArgs) {
     const sendingRef = useRef(false);
     const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
     const { isFollowing } = useFollowingList();
+
+    // ✅ Custom duel-block modal state (replaces alert())
+    const [duelBlock, setDuelBlock] = useState<{
+        targetUserId: string;
+        existingChallengeId: string | null;
+        direction: "outgoing" | "incoming";
+        opponentName?: string;
+    } | null>(null);
+
+    const clearDuelBlock = useCallback(() => setDuelBlock(null), []);
 
     useEffect(() => {
         const cached = loadCache(PLAYERS_CACHE_KEY);
@@ -288,14 +298,38 @@ export function useChallengeData({ user }: UseChallengeDataArgs) {
         sendingRef.current = true;
         try {
             playSound("ui-tap");
-            const canSend = !challenges.some(
+
+            // ✅ Find the conflicting challenge (either direction).
+            const conflicting = challenges.find(
                 (c) =>
                     (c.from_user_id === user?.id && c.to_user_id === targetUserId && c.status !== "completed") ||
                     (c.from_user_id === targetUserId && c.to_user_id === user?.id && c.status !== "completed")
             );
-            if (!canSend) {
-                alert("Complete previous challenge with this player first.");
-                return;
+
+            if (conflicting) {
+                const direction =
+                    conflicting.from_user_id === user?.id ? "outgoing" : "incoming";
+
+                let opponentName: string | undefined;
+                if (direction === "outgoing") {
+                    opponentName =
+                        conflicting.to_user?.name ||
+                        conflicting.to_user?.username ||
+                        players.find((p: any) => p.user_id === targetUserId)?.name;
+                } else {
+                    opponentName =
+                        conflicting.from_user?.name ||
+                        conflicting.from_user?.username ||
+                        players.find((p: any) => p.user_id === targetUserId)?.name;
+                }
+
+                setDuelBlock({
+                    targetUserId,
+                    existingChallengeId: conflicting.id ?? null,
+                    direction,
+                    opponentName,
+                });
+                return;   // ✅ no alert — modal handles it
             }
 
             let questionsData: any[] | null = null;
@@ -335,7 +369,7 @@ export function useChallengeData({ user }: UseChallengeDataArgs) {
         } finally {
             setTimeout(() => { sendingRef.current = false; }, 1500);
         }
-    }, [challenges, user?.id]);
+    }, [challenges, user?.id, players]);
 
     const acceptChallenge = useCallback(async (challenge: any) => {
         playSound("start");
@@ -429,7 +463,8 @@ export function useChallengeData({ user }: UseChallengeDataArgs) {
         if (type === "whatsapp") window.open(`https://wa.me/?text=${encodeURIComponent(message)}`, "_blank");
         if (type === "link") {
             navigator.clipboard.writeText("https://medrae.vercel.app");
-            alert("Invite link copied!");
+            // import { toast } from "sonner" at top of file
+            toast.success("Invite link copied!");
         }
     };
 
@@ -673,7 +708,10 @@ export function useChallengeData({ user }: UseChallengeDataArgs) {
         wins, losses, incoming, unseenIncomingCount, outgoing, pendingSentCount, completed,
         isFollowing,
         // actions
+        // actions
         sendChallenge, acceptChallenge, cancelChallenge, submitChallenge,
         handleAnswer, handleInvite, handleManualUpdate, togglePin,
+        // ✅ custom duel-block modal
+        duelBlock, clearDuelBlock,
     };
 }

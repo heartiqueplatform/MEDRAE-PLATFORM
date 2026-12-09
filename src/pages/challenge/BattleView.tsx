@@ -20,6 +20,8 @@ export function BattleView({
 }: BattleViewProps) {
     const total = activeChallenge.questions.length;
     const progress = (currentQIndex + 1) / total;
+    const answeredCount = answers.filter((a) => a).length;
+    const isLast = currentQIndex === total - 1;
 
     return (
         <motion.div
@@ -29,10 +31,8 @@ export function BattleView({
             className="fixed inset-0 z-[9999] flex flex-col
                        bg-slate-50 dark:bg-[#0d1117] overflow-hidden"
         >
-            {/* HEADER */}
-            <header className="shrink-0 bg-white dark:bg-[#161b22]
-                            border-0
-                               z-30 safe-top">
+            {/* HEADER — unchanged, stays sticky at top */}
+            <header className="shrink-0 bg-white dark:bg-[#161b22] z-30 safe-top">
                 <div className="px-4 py-3">
                     <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2 min-w-0">
@@ -87,9 +87,9 @@ export function BattleView({
                 </div>
             </header>
 
-            {/* BODY */}
+            {/* BODY — scrolls independently; action row is NOT in here anymore */}
             <main className="flex-1 min-h-0 overflow-y-auto no-scrollbar overscroll-contain">
-                <div className="w-full max-w-2xl mx-auto px-4 py-5 space-y-4">
+                <div className="w-full max-w-2xl mx-auto px-4 pt-5 pb-6">
                     <div className="flex items-center gap-1.5 flex-wrap">
                         <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5
                                          text-[10px] font-bold uppercase tracking-wider
@@ -110,7 +110,7 @@ export function BattleView({
                         initial={{ opacity: 0, x: 16 }}
                         animate={{ opacity: 1, x: 0 }}
                         transition={{ duration: 0.25 }}
-                        className="space-y-3"
+                        className="mt-4 space-y-3"
                     >
                         <h2 className="text-base md:text-lg font-bold leading-snug text-slate-900 dark:text-white">
                             {activeChallenge.questions[currentQIndex].question_text}
@@ -171,16 +171,17 @@ export function BattleView({
                             })}
                         </div>
 
+                        {/* Stats strip */}
                         <div className="mt-3 p-3 rounded-xl bg-slate-100 dark:bg-white/[0.04]">
                             <div className="flex items-center justify-between text-[10px]">
                                 <div className="flex items-center gap-3">
                                     <span className="inline-flex items-center gap-1 font-bold text-slate-600 dark:text-slate-400">
                                         <Check size={11} className="text-emerald-500" />
-                                        {answers.filter((a) => a).length} answered
+                                        {answeredCount} answered
                                     </span>
                                     <span className="inline-flex items-center gap-1 font-bold text-slate-600 dark:text-slate-400">
                                         <Clock size={11} className="text-amber-500" />
-                                        {total - answers.filter((a) => a).length} left
+                                        {total - answeredCount} left
                                     </span>
                                 </div>
                                 <span className="font-bold tabular-nums text-slate-400 dark:text-slate-500">
@@ -192,71 +193,70 @@ export function BattleView({
                 </div>
             </main>
 
-            {/* FOOTER */}
-            <footer className="shrink-0 px-4 py-3
-                               bg-white dark:bg-[#0d1117]
-                               border-t border-slate-200/70 dark:border-white/[0.06]
-                               safe-bottom">
-                <div className="max-w-2xl mx-auto">
-                    <div className="flex items-center gap-2">
+            {/* ✅ ACTION BAR — pinned to bottom, centered pill buttons, no jump on content growth */}
+            <div className="shrink-0 px-4 py-3 safe-bottom
+                            bg-gradient-to-t from-slate-50 via-slate-50/95 to-slate-50/0
+                            dark:from-[#0d1117] dark:via-[#0d1117]/95 dark:to-[#0d1117]/0">
+                <div className="max-w-2xl mx-auto flex items-center justify-center gap-2">
+                    <button
+                        onClick={() => {
+                            if (navigator.vibrate) navigator.vibrate(20);
+                            setCurrentQIndex((i) => Math.max(i - 1, 0));
+                            playSound("ui-tap");
+                        }}
+                        disabled={currentQIndex === 0}
+                        className="h-11 px-5 rounded-full
+                                   bg-white dark:bg-[#161b22]
+                                   border border-slate-200 dark:border-white/[0.08]
+                                   text-slate-700 dark:text-slate-200
+                                   text-sm font-bold
+                                   flex items-center justify-center gap-1.5
+                                   shadow-sm
+                                   active:scale-[0.97] transition-transform
+                                   disabled:opacity-40 disabled:active:scale-100"
+                        style={{ touchAction: "manipulation" }}
+                    >
+                        <ChevronLeft className="h-4 w-4" />
+                        Previous
+                    </button>
+
+                    {isLast ? (
+                        <button
+                            onClick={() => {
+                                if (navigator.vibrate) navigator.vibrate(50);
+                                playSound("ui-tap");
+                                onShowSubmit();
+                            }}
+                            className="h-11 px-6 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white
+                                       text-sm font-bold
+                                       flex items-center justify-center gap-1.5
+                                       shadow-lg shadow-emerald-600/20
+                                       active:scale-[0.97] transition-transform"
+                            style={{ touchAction: "manipulation" }}
+                        >
+                            <Send className="h-4 w-4" />
+                            Submit
+                        </button>
+                    ) : (
                         <button
                             onClick={() => {
                                 if (navigator.vibrate) navigator.vibrate(20);
-                                setCurrentQIndex((i) => Math.max(i - 1, 0));
+                                setCurrentQIndex((i) => Math.min(i + 1, total - 1));
                                 playSound("ui-tap");
                             }}
-                            disabled={currentQIndex === 0}
-                            className="flex-1 h-10 rounded-xl
-                                       bg-slate-100 dark:bg-white/[0.06]
-                                       text-slate-700 dark:text-slate-200
+                            className="h-11 px-6 rounded-full bg-blue-600 hover:bg-blue-700 text-white
                                        text-sm font-bold
                                        flex items-center justify-center gap-1.5
-                                       active:scale-[0.97] transition-transform
-                                       disabled:opacity-40 disabled:active:scale-100"
+                                       shadow-lg shadow-blue-600/20
+                                       active:scale-[0.97] transition-transform"
                             style={{ touchAction: "manipulation" }}
                         >
-                            <ChevronLeft className="h-4 w-4" />
-                            Previous
+                            Next
+                            <ChevronRight className="h-4 w-4" />
                         </button>
-                        {currentQIndex < total - 1 ? (
-                            <button
-                                onClick={() => {
-                                    if (navigator.vibrate) navigator.vibrate(20);
-                                    setCurrentQIndex((i) => Math.min(i + 1, total - 1));
-                                    playSound("ui-tap");
-                                }}
-                                className="flex-1 h-10 rounded-xl bg-blue-600 text-white
-                                           text-sm font-bold
-                                           flex items-center justify-center gap-1.5
-                                           active:scale-[0.97] transition-transform"
-                                style={{ touchAction: "manipulation" }}
-                            >
-                                Next
-                                <ChevronRight className="h-4 w-4" />
-                            </button>
-                        ) : (
-                            <button
-                                onClick={() => {
-                                    if (navigator.vibrate) navigator.vibrate(50);
-                                    playSound("ui-tap");
-                                    onShowSubmit();
-                                }}
-                                className="flex-1 h-10 rounded-xl bg-emerald-600 text-white
-                                           text-sm font-bold
-                                           flex items-center justify-center gap-1.5
-                                           active:scale-[0.97] transition-transform"
-                                style={{ touchAction: "manipulation" }}
-                            >
-                                <Send className="h-4 w-4" />
-                                Submit
-                            </button>
-                        )}
-                    </div>
-                    <p className="text-center text-[10px] font-medium text-slate-400 dark:text-slate-500 mt-1.5">
-                        Tap option to select
-                    </p>
+                    )}
                 </div>
-            </footer>
+            </div>
         </motion.div>
     );
 }

@@ -1,5 +1,5 @@
 // components/DailyStatus.tsx
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import {
     Card,
     CardContent,
@@ -31,8 +31,11 @@ import {
     MessageCircle,
     Eye,
     Infinity as InfinityIcon,
-    RefreshCw,
     Sparkles,
+    ImageOff,
+    Image as ImageIcon,
+    Filter,
+    Check,
 } from "lucide-react";
 import {
     Select,
@@ -43,9 +46,11 @@ import {
 } from "@/components/ui/select";
 import { CenteredModal } from "./ui/CenteredModal";
 import { bumpPulse, clearPulse } from "@/lib/dailystatus/pulseStore";
-/* ─────────────────────────────  helpers  ───────────────────────────── */
-{/* Fullscreen Image */ }
 import { createPortal } from "react-dom";
+import ShareLottie from "./lottie/ShareLottie";
+import CreatePostLottie from "./CreatePostLottie";
+
+/* ─────────────────────────────  helpers  ───────────────────────────── */
 
 const uploadToCloudinary = async (file) => {
     const cloudName = "dpj5vprwf";
@@ -93,6 +98,7 @@ const getCroppedImg = async (imageSrc, pixelCrop) => {
         }, "image/jpeg");
     });
 };
+
 const prettyDuration = (d) => {
     switch (d) {
         case "24h": return "24 hours";
@@ -103,6 +109,7 @@ const prettyDuration = (d) => {
         default: return d;
     }
 };
+
 const formatCount = (n) => {
     const num = Number(n) || 0;
     if (num >= 1000000) return (num / 1000000).toFixed(1).replace(/\.0$/, "") + "M";
@@ -120,13 +127,61 @@ const normalizePost = (p) => ({
     is_forever: Boolean(p.is_forever) || p.duration === "forever",
 });
 
+/* ─────────────────────  persistent "seen" store  ───────────────────── */
+
+const SEEN_KEY_PREFIX = "daily_seen_v1:";
+
+function loadSeenSet(userId) {
+    if (typeof window === "undefined" || !userId) return new Set();
+    try {
+        const raw = localStorage.getItem(SEEN_KEY_PREFIX + userId);
+        if (!raw) return new Set();
+        const arr = JSON.parse(raw);
+        return new Set(Array.isArray(arr) ? arr.map(Number) : []);
+    } catch {
+        return new Set();
+    }
+}
+
+function saveSeenSet(userId, set) {
+    if (typeof window === "undefined" || !userId) return;
+    try {
+        localStorage.setItem(
+            SEEN_KEY_PREFIX + userId,
+            JSON.stringify(Array.from(set))
+        );
+    } catch {
+        /* ignore quota errors */
+    }
+}
+
+/* ───────────────────────────  Feed filter types  ─────────────────────────── */
+
+type FeedFilter =
+    | "all"
+    | "mine"
+    | "unseen"
+    | "seen"
+    | "liked"
+    | "with_image"
+    | "with_comments";
+
+const FILTER_META: Record<FeedFilter, { label: string; short: string }> = {
+    all: { label: "Everyone else", short: "All" },
+    mine: { label: "My posts", short: "Mine" },
+    unseen: { label: "Unseen from others", short: "Unseen" },
+    seen: { label: "Seen from others", short: "Seen" },
+    liked: { label: "Liked by me", short: "Liked" },
+    with_image: { label: "With image", short: "Photos" },
+    with_comments: { label: "With comments", short: "Comments" },
+};
+
 /* ───────────────────────────  Skeleton  ─────────────────────────── */
 
 function PostSkeleton({ hasImage = true }) {
     return (
         <div className="relative bg-white dark:bg-muted/30 sm:bg-transparent sm:dark:bg-transparent border-b border-slate-100 dark:border-white/5 sm:border-0 last:border-0 overflow-hidden">
             <div className="flex flex-col">
-                {/* Header skeleton */}
                 <div className="flex items-center justify-between p-4 pb-2">
                     <div className="flex items-center gap-3">
                         <div className="h-10 w-10 rounded-full bg-slate-200 dark:bg-slate-700 animate-pulse" />
@@ -136,21 +191,15 @@ function PostSkeleton({ hasImage = true }) {
                         </div>
                     </div>
                 </div>
-
-                {/* Body skeleton */}
                 <div className="px-4 pb-3 space-y-2">
                     <div className="h-3 w-full rounded bg-slate-200 dark:bg-slate-700 animate-pulse" />
                     <div className="h-3 w-4/5 rounded bg-slate-200 dark:bg-slate-700 animate-pulse" />
                 </div>
-
-                {/* Image skeleton — matches real image card sizing */}
                 {hasImage && (
                     <div className="flex items-center justify-center py-2 sm:py-3">
                         <div className="w-full sm:max-w-[600px] h-64 sm:h-80 rounded-2xl sm:rounded-lg bg-slate-200 dark:bg-slate-700 animate-pulse" />
                     </div>
                 )}
-
-                {/* Action bar skeleton */}
                 <div className="px-4 py-2 flex items-center gap-2">
                     <div className="h-7 w-14 rounded-full bg-slate-200 dark:bg-slate-700 animate-pulse" />
                     <div className="h-7 w-14 rounded-full bg-slate-200 dark:bg-slate-700 animate-pulse" />
@@ -159,6 +208,56 @@ function PostSkeleton({ hasImage = true }) {
                     <div className="h-6 w-20 rounded-full bg-slate-200 dark:bg-slate-700 animate-pulse" />
                 </div>
             </div>
+        </div>
+    );
+}
+
+/* ───────────────────  PostImage with Lottie fallback  ─────────────────── */
+
+function PostImage({ src, alt = "status", onClick }) {
+    const [status, setStatus] = useState("loading"); // loading | loaded | error
+
+    useEffect(() => {
+        setStatus(src ? "loading" : "error");
+    }, [src]);
+
+    if (!src) return null;
+
+    return (
+        <div className="relative flex min-h-[240px] w-full items-center justify-center overflow-hidden rounded-2xl bg-muted/40 sm:min-h-[280px] sm:rounded-lg">
+            {status !== "error" && (
+                <img
+                    src={src}
+                    alt={alt}
+                    loading="lazy"
+                    decoding="async"
+                    onClick={status === "loaded" ? onClick : undefined}
+                    className={`h-auto w-full max-h-[70vh] object-contain rounded-2xl transition-opacity duration-500 sm:max-h-[60vh] sm:max-w-[600px] sm:rounded-lg ${status === "loaded"
+                        ? "opacity-100 cursor-zoom-in"
+                        : "opacity-0 pointer-events-none absolute"
+                        }`}
+                    onLoad={() => setStatus("loaded")}
+                    onError={() => setStatus("error")}
+                />
+            )}
+
+            {status === "loading" && (
+                <div className="absolute inset-0 flex items-center justify-center">
+                    <div className="w-full h-full max-w-[600px] max-h-[60vh] rounded-2xl sm:rounded-lg bg-slate-200/60 dark:bg-slate-700/40 animate-pulse" />
+                </div>
+            )}
+
+            {status === "error" && (
+                <div className="flex flex-col items-center justify-center px-6 py-8 text-center">
+                    <div className="w-32 h-32 sm:w-40 sm:h-40 shrink-0">
+                        <OfflineLottie />
+                    </div>
+                    <p className="mt-3 inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-slate-400">
+                        <ImageOff className="w-3 h-3" />
+                        Image unavailable
+                    </p>
+                </div>
+            )}
         </div>
     );
 }
@@ -216,7 +315,6 @@ function CommentsDrawer({ post, onClose, currentUser, currentProfile, onCountCha
         loadComments();
     }, [loadComments]);
 
-    // Realtime new comments on this post
     useEffect(() => {
         if (!post.id) return;
         const ch = supabase
@@ -316,13 +414,8 @@ function CommentsDrawer({ post, onClose, currentUser, currentProfile, onCountCha
     };
 
     return (
-        <CenteredModal
-            open={true}
-            onClose={onClose}
-            maxWidthClass="max-w-lg"
-        >
+        <CenteredModal open={true} onClose={onClose} maxWidthClass="max-w-lg">
             <div className="flex flex-col max-h-[75vh] rounded-2xl overflow-hidden bg-white dark:bg-[#161b22]">
-                {/* Header */}
                 <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100 dark:border-white/10 shrink-0">
                     <div className="flex items-center gap-2">
                         <MessageCircle className="w-4 h-4 text-blue-500" />
@@ -339,7 +432,6 @@ function CommentsDrawer({ post, onClose, currentUser, currentProfile, onCountCha
                     </button>
                 </div>
 
-                {/* List */}
                 <div
                     ref={listRef}
                     className="flex-1 overflow-y-auto px-4 py-3 space-y-3 min-h-[200px]"
@@ -405,7 +497,6 @@ function CommentsDrawer({ post, onClose, currentUser, currentProfile, onCountCha
                     )}
                 </div>
 
-                {/* Composer */}
                 <div className="border-t border-slate-100 dark:border-white/10 p-3 flex items-center gap-2 shrink-0">
                     <input
                         type="text"
@@ -431,6 +522,161 @@ function CommentsDrawer({ post, onClose, currentUser, currentProfile, onCountCha
                 </div>
             </div>
         </CenteredModal>
+    );
+}
+
+/* ───────────────────  Filter bar (pills + dropdown)  ─────────────────── */
+
+function FeedFilterBar({
+    filter,
+    setFilter,
+    counts,
+    hiddenOtherCount,
+    showSeen,
+    setShowSeen,
+}) {
+    const [menuOpen, setMenuOpen] = useState(false);
+    const menuRef = useRef<HTMLDivElement>(null);
+
+    useEffect(() => {
+        if (!menuOpen) return;
+        const onDown = (e: MouseEvent) => {
+            if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+                setMenuOpen(false);
+            }
+        };
+        document.addEventListener("mousedown", onDown);
+        return () => document.removeEventListener("mousedown", onDown);
+    }, [menuOpen]);
+
+    const primary: { key: FeedFilter; count?: number; tone?: string }[] = [
+        { key: "all" },
+        { key: "mine", count: counts.mine },
+        { key: "unseen" },
+    ];
+
+    const more: { key: FeedFilter; count?: number }[] = [
+        { key: "seen", count: counts.seen },
+        { key: "liked", count: counts.liked },
+        { key: "with_image", count: counts.with_image },
+        { key: "with_comments", count: counts.with_comments },
+    ];
+
+    const renderPill = (
+        key: FeedFilter,
+        count?: number,
+        tone: string = "default"
+    ) => {
+        const active = filter === key;
+        const base =
+            "inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] font-bold transition whitespace-nowrap";
+        const cls = active
+            ? tone === "mine"
+                ? "bg-blue-600 text-white shadow-sm"
+                : "bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-sm"
+            : "text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-white/5";
+        return (
+            <button
+                key={key}
+                onClick={() => setFilter(key)}
+                className={`${base} ${cls}`}
+                aria-pressed={active}
+                title={FILTER_META[key].label}
+            >
+                {FILTER_META[key].short}
+                {typeof count === "number" && count > 0 && (
+                    <span
+                        className={`text-[9px] rounded-full px-1 tabular-nums ${active
+                            ? "bg-white/20"
+                            : "bg-slate-200/70 dark:bg-white/10"
+                            }`}
+                    >
+                        {count}
+                    </span>
+                )}
+            </button>
+        );
+    };
+
+    return (
+        <div className="px-4 sm:px-0 sm:max-w-[680px] sm:mx-auto">
+            <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pb-1">
+                {primary.map((p) =>
+                    renderPill(p.key, p.count, p.key === "mine" ? "mine" : "default")
+                )}
+
+                {/* More filters dropdown */}
+                <div className="relative shrink-0" ref={menuRef}>
+                    <button
+                        onClick={() => setMenuOpen((v) => !v)}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] font-bold transition whitespace-nowrap ${["seen", "liked", "with_image", "with_comments"].includes(filter)
+                            ? "bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-sm"
+                            : "text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-white/5"
+                            }`}
+                        aria-haspopup="menu"
+                        aria-expanded={menuOpen}
+                    >
+                        <Filter className="w-3 h-3" />
+                        More
+                    </button>
+
+                    <AnimatePresence>
+                        {menuOpen && (
+                            <motion.div
+                                initial={{ opacity: 0, y: -4, scale: 0.97 }}
+                                animate={{ opacity: 1, y: 0, scale: 1 }}
+                                exit={{ opacity: 0, y: -4, scale: 0.97 }}
+                                transition={{ duration: 0.14 }}
+                                className="absolute left-0 top-full mt-1.5 z-50 w-56 rounded-xl bg-white dark:bg-[#1f2630] shadow-xl ring-1 ring-black/5 dark:ring-white/10 overflow-hidden"
+                                role="menu"
+                            >
+                                {more.map((m) => {
+                                    const active = filter === m.key;
+                                    return (
+                                        <button
+                                            key={m.key}
+                                            role="menuitemradio"
+                                            aria-checked={active}
+                                            onClick={() => {
+                                                setFilter(m.key);
+                                                setMenuOpen(false);
+                                            }}
+                                            className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-left text-xs font-semibold transition-colors ${active
+                                                ? "bg-blue-50 dark:bg-blue-500/10 text-blue-600 dark:text-blue-400"
+                                                : "text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/5"
+                                                }`}
+                                        >
+                                            <span>{FILTER_META[m.key].label}</span>
+                                            <span className="flex items-center gap-1.5">
+                                                {typeof m.count === "number" && m.count > 0 && (
+                                                    <span className="text-[10px] text-slate-400 tabular-nums">
+                                                        {m.count}
+                                                    </span>
+                                                )}
+                                                {active && <Check className="w-3 h-3" />}
+                                            </span>
+                                        </button>
+                                    );
+                                })}
+                            </motion.div>
+                        )}
+                    </AnimatePresence>
+                </div>
+
+                <div className="flex-1" />
+
+                {/* Quick "show seen" toggle (only meaningful in 'all'/'unseen') */}
+                {hiddenOtherCount > 0 && (
+                    <button
+                        onClick={() => setShowSeen((v) => !v)}
+                        className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] font-bold text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-white/5 transition whitespace-nowrap"
+                        title="Your own posts always stay visible. This only affects other people's seen posts."
+                    >
+                        {showSeen ? "Hide seen" : `+${hiddenOtherCount} seen`}
+                    </button>
+                )}
+            </div>
+        </div>
     );
 }
 
@@ -460,14 +706,34 @@ export default function DailyStatus() {
     const [newPostsBanner, setNewPostsBanner] = useState(0);
     const [editingDurationPostId, setEditingDurationPostId] = useState(null);
     const [savingDuration, setSavingDuration] = useState(false);
+    // ✅ Feed filter — controls which slice of `dailyPosts` is rendered.
+    const [filter, setFilter] = useState<FeedFilter>("all");
+    // ✅ Quick "include seen others" toggle, only used in the 'all' filter.
+    const [showSeen, setShowSeen] = useState(false);
+    // ✅ Persistent seen-set.
+    const [seenPostIds, setSeenPostIds] = useState(() => new Set());
+
     const isFetchingRef = useRef(false);
-    const viewedRef = useRef(new Set());       // ← session-level dedupe for views
+    const viewedRef = useRef(new Set());
+    const seenDwellRef = useRef(new Map());
     const pendingLikesRef = useRef(new Set());
     const observerRef = useRef(null);
     const latestCreatedAtRef = useRef(null);
     const realtimeRef = useRef(null);
     const hasLoadedOnceRef = useRef(false);
     const cardRef = useRef<HTMLDivElement>(null);
+
+    // ✅ Load persisted seen-set whenever the user changes.
+    useEffect(() => {
+        if (!user?.id) {
+            setSeenPostIds(new Set());
+            return;
+        }
+        setSeenPostIds(loadSeenSet(user.id));
+        viewedRef.current = new Set();
+        seenDwellRef.current.clear();
+    }, [user?.id]);
+
     // ── Fetch current user's profile ──
     useEffect(() => {
         if (user?.id) {
@@ -515,7 +781,7 @@ export default function DailyStatus() {
             setLoading(false);
             isFetchingRef.current = false;
         }
-    }, [user?.id]);
+    }, [user?.id, isOnline]);
 
     // ── Pull only genuinely new posts ──
     const pullNewPosts = useCallback(async () => {
@@ -534,7 +800,7 @@ export default function DailyStatus() {
                 const fresh = incoming.filter((p) => !existingIds.has(p.id));
                 if (fresh.length === 0) return prev;
                 setNewPostsBanner((n) => n + fresh.length);
-                bumpPulse(fresh.length);       // ✅ NEW — mirrors the in-card banner to the pill
+                bumpPulse(fresh.length);
                 return [...fresh, ...prev];
             });
             const newest = incoming.reduce(
@@ -558,12 +824,12 @@ export default function DailyStatus() {
     useEffect(() => {
         if (!user?.id) return;
         if (!isOnline) {
-            // Offline → skip the RPC entirely (no waiting, no error noise)
             setLoading(false);
             return;
         }
         loadRankedFeed();
     }, [user?.id, loadRankedFeed, isOnline]);
+
     // ── Refresh on focus / visibility ──
     useEffect(() => {
         const onFocus = () => {
@@ -601,7 +867,7 @@ export default function DailyStatus() {
                     if (!newRow) return;
                     if (newRow.user_id === user.id) return;
                     setNewPostsBanner((n) => n + 1);
-                    bumpPulse(1);               // ✅ NEW — lights up the pill badge
+                    bumpPulse(1);
                 }
             )
             .on(
@@ -615,7 +881,6 @@ export default function DailyStatus() {
                             p.id === Number(updated.id)
                                 ? {
                                     ...p,
-                                    // ✅ Use typeof guards so 0 values don't fall through to stale
                                     like_count:
                                         typeof updated.like_count === "number"
                                             ? updated.like_count
@@ -651,7 +916,8 @@ export default function DailyStatus() {
             realtimeRef.current = null;
         };
     }, [user?.id]);
-    // ── Clear the pill badge when the Community Pulse card becomes visible ──
+
+    // ── Clear pill badge when card becomes visible ──
     useEffect(() => {
         if (!cardRef.current) return;
         const obs = new IntersectionObserver(
@@ -668,7 +934,10 @@ export default function DailyStatus() {
         obs.observe(cardRef.current);
         return () => obs.disconnect();
     }, []);
-    // ── IntersectionObserver: record views once per session, NO optimistic bump ──
+
+    // ✅ Seen-tracker: view RPC + persistent seen-set after dwell.
+    const SEEN_DWELL_MS = 1200;
+
     useEffect(() => {
         if (!user?.id) return;
         if (observerRef.current) observerRef.current.disconnect();
@@ -676,36 +945,54 @@ export default function DailyStatus() {
         observerRef.current = new IntersectionObserver(
             (entries) => {
                 entries.forEach((entry) => {
-                    if (!entry.isIntersecting) return;
-                    const id = entry.target.getAttribute("data-post-id");
-                    if (!id) return;
-                    const numericId = Number(id);
+                    const idAttr = entry.target.getAttribute("data-post-id");
+                    if (!idAttr) return;
+                    const numericId = Number(idAttr);
                     if (!numericId) return;
-                    if (viewedRef.current.has(numericId)) return;
 
-                    // ✅ Mark as sent BEFORE RPC so re-entry can't double-fire
-                    viewedRef.current.add(numericId);
+                    if (!entry.isIntersecting) {
+                        const t = seenDwellRef.current.get(numericId);
+                        if (t) {
+                            clearTimeout(t);
+                            seenDwellRef.current.delete(numericId);
+                        }
+                        return;
+                    }
 
-                    // ✅ NO local +1 — DB is the single source of truth.
-                    // The trigger on daily_post_views will UPDATE daily_posts.view_count,
-                    // and the realtime UPDATE handler will deliver the new count.
-                    // If the insert was a duplicate (unique index), no trigger fires
-                    // and no realtime event arrives — UI stays correct.
-                    supabase
-                        .rpc("record_daily_post_view", { p_post_id: numericId })
-                        .then(({ error }) => {
-                            if (error) {
-                                // Rollback marker so a retry can happen on next scroll
-                                viewedRef.current.delete(numericId);
-                                console.warn("View record failed:", error.message);
-                            }
+                    if (!viewedRef.current.has(numericId)) {
+                        viewedRef.current.add(numericId);
+                        supabase
+                            .rpc("record_daily_post_view", { p_post_id: numericId })
+                            .then(({ error }) => {
+                                if (error) {
+                                    viewedRef.current.delete(numericId);
+                                    console.warn("View record failed:", error.message);
+                                }
+                            });
+                    }
+
+                    if (seenDwellRef.current.has(numericId)) return;
+                    const timer = setTimeout(() => {
+                        seenDwellRef.current.delete(numericId);
+                        setSeenPostIds((prev) => {
+                            if (prev.has(numericId)) return prev;
+                            const next = new Set(prev);
+                            next.add(numericId);
+                            saveSeenSet(user.id, next);
+                            return next;
                         });
+                    }, SEEN_DWELL_MS);
+                    seenDwellRef.current.set(numericId, timer);
                 });
             },
             { threshold: 0.5 }
         );
 
-        return () => observerRef.current?.disconnect();
+        return () => {
+            observerRef.current?.disconnect();
+            seenDwellRef.current.forEach((t) => clearTimeout(t));
+            seenDwellRef.current.clear();
+        };
     }, [user?.id]);
 
     const setPostRef = useCallback((el) => {
@@ -823,6 +1110,8 @@ export default function DailyStatus() {
             setDailyContent("");
             setDailyImage(null);
             setIsOpen(false);
+            // ✅ Auto-switch to "Mine" so the author sees their fresh post immediately
+            setFilter("mine");
             toast.success("Posted successfully!", {
                 description: "Your status has been shared.",
             });
@@ -894,6 +1183,7 @@ export default function DailyStatus() {
             )
         );
     }, []);
+
     // ── Update duration of my own post ──
     const handleDurationChange = useCallback(async (post, newDuration) => {
         if (!user?.id) return;
@@ -907,12 +1197,9 @@ export default function DailyStatus() {
         const prevPosts = dailyPosts;
         const isForever = newDuration === "forever";
 
-        // Optimistic update
         setDailyPosts((prev) =>
             prev.map((p) => {
                 if (p.id !== post.id) return p;
-
-                // Recompute expires_at locally (mirrors what the view does server-side)
                 let newExpiresAt = null;
                 if (!isForever) {
                     const base = new Date(p.created_at).getTime();
@@ -924,7 +1211,6 @@ export default function DailyStatus() {
                     }[newDuration] || 24 * 60 * 60 * 1000;
                     newExpiresAt = new Date(base + ms).toISOString();
                 }
-
                 return {
                     ...p,
                     duration: newDuration,
@@ -937,12 +1223,9 @@ export default function DailyStatus() {
         try {
             const { error } = await supabase
                 .from("daily_posts")
-                .update({
-                    duration: newDuration,
-                    is_forever: isForever,
-                })
+                .update({ duration: newDuration, is_forever: isForever })
                 .eq("id", post.id)
-                .eq("user_id", user.id);   // ← safety: only your own
+                .eq("user_id", user.id);
 
             if (error) throw error;
 
@@ -955,11 +1238,146 @@ export default function DailyStatus() {
         } catch (err) {
             console.error("Duration update failed:", err);
             toast.error("Couldn't update duration");
-            setDailyPosts(prevPosts);   // rollback
+            setDailyPosts(prevPosts);
         } finally {
             setSavingDuration(false);
         }
     }, [user?.id, dailyPosts]);
+
+    /* ───────────  Derived: filter counts + visible list  ─────────── */
+
+    const mine = useMemo(
+        () => dailyPosts.filter((p) => p.user_id === user?.id),
+        [dailyPosts, user?.id]
+    );
+    const others = useMemo(
+        () => dailyPosts.filter((p) => p.user_id !== user?.id),
+        [dailyPosts, user?.id]
+    );
+    const unseenOthers = useMemo(
+        () => others.filter((p) => !seenPostIds.has(p.id)),
+        [others, seenPostIds]
+    );
+    const seenOthers = useMemo(
+        () => others.filter((p) => seenPostIds.has(p.id)),
+        [others, seenPostIds]
+    );
+    const likedPosts = useMemo(
+        () => dailyPosts.filter((p) => p.liked_by_me),
+        [dailyPosts]
+    );
+    const withImage = useMemo(
+        () => dailyPosts.filter((p) => !!p.image_url),
+        [dailyPosts]
+    );
+    const withComments = useMemo(
+        () => dailyPosts.filter((p) => (p.comment_count || 0) > 0),
+        [dailyPosts]
+    );
+
+    const counts = useMemo(
+        () => ({
+            all: dailyPosts.length,
+            mine: mine.length,
+            unseen: unseenOthers.length,
+            seen: seenOthers.length,
+            liked: likedPosts.length,
+            with_image: withImage.length,
+            with_comments: withComments.length,
+        }),
+        [
+            dailyPosts.length,
+            mine.length,
+            unseenOthers.length,
+            seenOthers.length,
+            likedPosts.length,
+            withImage.length,
+            withComments.length,
+        ]
+    );
+
+    // ✅ Apply filter + the "showSeen" toggle (which only affects 'all').
+    const visiblePosts = useMemo(() => {
+        switch (filter) {
+            case "mine":
+                return mine;
+            case "unseen":
+                return unseenOthers;
+            case "seen":
+                return seenOthers;
+            case "liked":
+                return likedPosts;
+            case "with_image":
+                return withImage;
+            case "with_comments":
+                return withComments;
+            case "all":
+            default:
+                // ✅ "All" = OTHER people's posts only.
+                //    Your own posts live exclusively under the "Mine" filter.
+                if (showSeen) return others;
+                return unseenOthers;
+        }
+    }, [
+        filter,
+        showSeen,
+        mine,
+        others,
+        unseenOthers,
+        seenOthers,
+        likedPosts,
+        withImage,
+        withComments,
+    ]);
+    const hiddenOtherCount = seenOthers.length;
+
+    const emptyCopy = useMemo(() => {
+        switch (filter) {
+            case "mine":
+                return {
+                    title: "No posts from you yet",
+                    body: "Share an update above and it'll appear here.",
+                };
+            case "unseen":
+                return {
+                    title: "You're all caught up",
+                    body: "You've seen everything new from others. Your own posts stay here for you to manage.",
+                };
+            case "seen":
+                return {
+                    title: "Nothing seen yet",
+                    body: "Posts you've already read from others will show up here.",
+                };
+            case "liked":
+                return {
+                    title: "No liked posts",
+                    body: "Tap the heart on posts you want to keep handy.",
+                };
+            case "with_image":
+                return {
+                    title: "No image posts",
+                    body: "Posts with photos will collect here.",
+                };
+            case "with_comments":
+                return {
+                    title: "No conversations yet",
+                    body: "Posts with comments will show up here.",
+                };
+            case "all":
+            default:
+                if (hiddenOtherCount > 0) {
+                    return {
+                        title: "You're all caught up",
+                        body: "You've seen everything new from others. Tap “+ seen” to revisit them, or open “Mine” to see your own posts.",
+                    };
+                }
+                return {
+                    title: "The pulse is quiet",
+                    body: "No posts from others yet. Tap “Mine” to see your own posts, or share something new above.",
+                };
+        }
+    }, [filter, hiddenOtherCount]);
+
     /* ───────────────────────────  Render  ─────────────────────────── */
     return (
         <>
@@ -1128,20 +1546,30 @@ export default function DailyStatus() {
                             )}
                         </AnimatePresence>
 
+                        {/* ── Filter bar ── */}
+                        <FeedFilterBar
+                            filter={filter}
+                            setFilter={setFilter}
+                            counts={counts}
+                            hiddenOtherCount={hiddenOtherCount}
+                            showSeen={showSeen}
+                            setShowSeen={setShowSeen}
+                        />
+
                         {/* ── Feed ── */}
                         <div className="space-y-4">
                             {loading ? (
-                                // ✅ Sized skeletons matching real post cards, 4 total
                                 <div className="space-y-4">
                                     <PostSkeleton hasImage />
                                     <PostSkeleton hasImage />
                                     <PostSkeleton hasImage={false} />
                                     <PostSkeleton hasImage />
                                 </div>
-                            ) : dailyPosts.length > 0 ? (
-                                dailyPosts.map((post) => {
+                            ) : visiblePosts.length > 0 ? (
+                                visiblePosts.map((post) => {
                                     const isForever =
                                         post.is_forever || post.duration === "forever";
+                                    const isMine = user?.id === post.user_id;
                                     return (
                                         <motion.div
                                             key={post.id}
@@ -1214,8 +1642,13 @@ export default function DailyStatus() {
                                                         </div>
 
                                                         <div className="flex flex-col">
-                                                            <span className="text-sm dark:text-white leading-tight">
+                                                            <span className="text-sm dark:text-white leading-tight inline-flex items-center gap-1.5">
                                                                 {post.profiles?.name}
+                                                                {isMine && (
+                                                                    <span className="text-[8px] uppercase tracking-widest font-bold text-blue-500/80 bg-blue-500/10 px-1.5 py-0.5 rounded">
+                                                                        You
+                                                                    </span>
+                                                                )}
                                                             </span>
                                                             <span className="text-[10px] font-bold text-slate-400 uppercase tracking-tighter">
                                                                 {formatDistanceToNow(
@@ -1226,7 +1659,7 @@ export default function DailyStatus() {
                                                         </div>
                                                     </div>
 
-                                                    {user?.id === post.user_id && (
+                                                    {isMine && (
                                                         <button
                                                             onClick={() =>
                                                                 handleDeletePost(post.id, post.user_id)
@@ -1247,29 +1680,17 @@ export default function DailyStatus() {
                                                     </div>
                                                 )}
 
-                                                {/* Image */}
-                                                {/* Image */}
+                                                {/* Image — smart Lottie fallback */}
                                                 {post.image_url && (
                                                     <div className="relative flex items-center justify-center overflow-hidden py-2 sm:py-3">
-                                                        <div className="relative flex min-h-[240px] w-full items-center justify-center overflow-hidden rounded-2xl bg-muted/40 sm:min-h-[280px] sm:rounded-lg">
-                                                            <img
-                                                                src={post.image_url}
-                                                                alt="status"
-                                                                loading="lazy"
-                                                                decoding="async"
-                                                                onClick={() => setFullscreenImage(post.image_url)}
-                                                                className="h-auto w-full max-h-[70vh] object-contain cursor-zoom-in rounded-2xl opacity-0 transition-opacity duration-500 sm:max-h-[60vh] sm:max-w-[600px] sm:rounded-lg"
-                                                                onLoad={(e) => {
-                                                                    e.currentTarget.classList.remove("opacity-0");
-                                                                    e.currentTarget.classList.add("opacity-100");
-                                                                }}
-                                                                onError={(e) => {
-                                                                    e.currentTarget.classList.remove("opacity-0");
-                                                                }}
-                                                            />
-                                                        </div>
+                                                        <PostImage
+                                                            src={post.image_url}
+                                                            alt="status"
+                                                            onClick={() => setFullscreenImage(post.image_url)}
+                                                        />
                                                     </div>
                                                 )}
+
                                                 {/* Action bar */}
                                                 <div className="px-4 py-2 flex items-center gap-1">
                                                     <button
@@ -1313,8 +1734,7 @@ export default function DailyStatus() {
 
                                                     <div className="flex-1" />
 
-                                                    {user?.id === post.user_id ? (
-                                                        // Your own post — tappable to change duration
+                                                    {isMine ? (
                                                         <div className="relative">
                                                             <button
                                                                 onClick={() =>
@@ -1349,7 +1769,6 @@ export default function DailyStatus() {
                                                             <AnimatePresence>
                                                                 {editingDurationPostId === post.id && (
                                                                     <>
-                                                                        {/* click-catcher */}
                                                                         <div
                                                                             className="fixed inset-0 z-40"
                                                                             onClick={() => setEditingDurationPostId(null)}
@@ -1404,7 +1823,6 @@ export default function DailyStatus() {
                                                             </AnimatePresence>
                                                         </div>
                                                     ) : (
-                                                        // Someone else's post — read-only chip (unchanged)
                                                         <div className="flex items-center gap-1.5 px-2 py-1 bg-slate-100 dark:bg-white/5 rounded-full">
                                                             {isForever ? (
                                                                 <>
@@ -1432,7 +1850,6 @@ export default function DailyStatus() {
                                     );
                                 })
                             ) : !isOnline ? (
-                                // Offline — friendly Lottie + message
                                 <div className="w-full py-10">
                                     <div className="flex flex-col items-center text-center px-6 max-w-sm mx-auto">
                                         <div className="w-40 h-40 sm:w-52 sm:h-52 shrink-0">
@@ -1447,10 +1864,34 @@ export default function DailyStatus() {
                                     </div>
                                 </div>
                             ) : (
-                                <div className="text-center py-10">
-                                    <p className="text-sm font-medium text-slate-400">
-                                        The pulse is quiet. Start the conversation.
-                                    </p>
+                                <div className="w-full py-10">
+                                    <div className="flex flex-col items-center text-center px-6 max-w-sm mx-auto">
+                                        <div className="w-32 h-32 sm:w-40 sm:h-40 shrink-0 opacity-80">
+                                            <CreatePostLottie />
+                                        </div>
+                                        <p className="mt-4 font-semibold text-slate-700 dark:text-slate-300">
+                                            {emptyCopy.title}
+                                        </p>
+                                        <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+                                            {emptyCopy.body}
+                                        </p>
+                                        {filter === "all" && counts.mine > 0 && (
+                                            <button
+                                                onClick={() => setFilter("mine")}
+                                                className="mt-3 inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[11px] font-bold bg-blue-600 text-white hover:bg-blue-700 transition"
+                                            >
+                                                View my {counts.mine} post{counts.mine === 1 ? "" : "s"}
+                                            </button>
+                                        )}
+                                        {filter !== "all" && (
+                                            <button
+                                                onClick={() => setFilter("all")}
+                                                className="mt-4 inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[11px] font-bold bg-slate-900 dark:bg-white text-white dark:text-slate-900 hover:opacity-90 transition"
+                                            >
+                                                Clear filter
+                                            </button>
+                                        )}
+                                    </div>
                                 </div>
                             )}
                         </div>
@@ -1527,33 +1968,36 @@ export default function DailyStatus() {
                 )}
             </AnimatePresence>
 
-
-            {typeof document !== "undefined" && createPortal(
-                <AnimatePresence>
-                    {fullscreenImage && (
-                        <motion.div
-                            initial={{ opacity: 0 }}
-                            animate={{ opacity: 1 }}
-                            exit={{ opacity: 0 }}
-                            className="fixed inset-0 z-[2147483647] bg-black flex items-center justify-center"
-                            onClick={() => setFullscreenImage(null)}
-                        >
-                            <img
-                                src={fullscreenImage}
-                                className="max-w-full max-h-full object-contain"
-                                alt="fullscreen"
-                            />
-                            <button
-                                onClick={(e) => { e.stopPropagation(); setFullscreenImage(null); }}
-                                className="absolute top-6 right-6 z-[2147483647] text-white p-2 hover:bg-white/10 rounded-full"
+            {typeof document !== "undefined" &&
+                createPortal(
+                    <AnimatePresence>
+                        {fullscreenImage && (
+                            <motion.div
+                                initial={{ opacity: 0 }}
+                                animate={{ opacity: 1 }}
+                                exit={{ opacity: 0 }}
+                                className="fixed inset-0 z-[2147483647] bg-black flex items-center justify-center"
+                                onClick={() => setFullscreenImage(null)}
                             >
-                                <X className="w-8 h-8" />
-                            </button>
-                        </motion.div>
-                    )}
-                </AnimatePresence>,
-                document.body
-            )}
+                                <img
+                                    src={fullscreenImage}
+                                    className="max-w-full max-h-full object-contain"
+                                    alt="fullscreen"
+                                />
+                                <button
+                                    onClick={(e) => {
+                                        e.stopPropagation();
+                                        setFullscreenImage(null);
+                                    }}
+                                    className="absolute top-6 right-6 z-[2147483647] text-white p-2 hover:bg-white/10 rounded-full"
+                                >
+                                    <X className="w-8 h-8" />
+                                </button>
+                            </motion.div>
+                        )}
+                    </AnimatePresence>,
+                    document.body
+                )}
         </>
     );
 }

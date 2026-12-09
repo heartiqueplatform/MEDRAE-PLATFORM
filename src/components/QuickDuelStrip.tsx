@@ -25,7 +25,7 @@ import {
 import { motion, AnimatePresence } from "framer-motion";
 import { useNavigate } from "react-router-dom";
 import { UserProfileModal } from "./UserProfileModal";
-
+import { createPortal } from "react-dom";
 /* ------------------------------------------------------------------ */
 /*  Types                                                              */
 /* ------------------------------------------------------------------ */
@@ -180,7 +180,28 @@ function QuickDuelStripBase({ userId, initialHistory, initialPlayers }: Props) {
     const isMountedRef = useRef(true);
     const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
     const [challenge, setChallenge] = useState<ChallengeState>({ status: "idle" });
+    useEffect(() => {
+        const open = challenge.status !== "idle";
 
+        // 1. Lock scroll
+        document.body.style.overflow = open ? "hidden" : "";
+
+        // 2. Hide the fixed footer/bottom-nav while the overlay is up
+        //    Try whichever selector matches your footer:
+        const footer =
+            document.querySelector<HTMLElement>("[data-app-footer]") ||
+            document.querySelector<HTMLElement>(".app-bottom-nav") ||
+            document.querySelector<HTMLElement>("footer") ||
+            document.querySelector<HTMLElement>("#bottom-nav") ||
+            document.querySelector<HTMLElement>(".bottom-nav");
+
+        if (footer) footer.style.display = open ? "none" : "";
+
+        return () => {
+            document.body.style.overflow = "";
+            if (footer) footer.style.display = "";
+        };
+    }, [challenge.status]);
     // kept for the challenge flow + school row bucketing
     const [schoolSlug, setSchoolSlug] = useState<string | null>(() => readSchoolSlug());
 
@@ -780,11 +801,15 @@ function QuickDuelStripBase({ userId, initialHistory, initialPlayers }: Props) {
                 />
             </section>
 
-            <ChallengeOverlay
-                state={challenge}
-                onDismiss={dismissChallenge}
-                onRetry={retryChallenge}
-            />
+            {typeof document !== "undefined" &&
+                createPortal(
+                    <ChallengeOverlay
+                        state={challenge}
+                        onDismiss={dismissChallenge}
+                        onRetry={retryChallenge}
+                    />,
+                    document.body
+                )}
         </>
     );
 }
@@ -812,7 +837,7 @@ function ChallengeOverlay({
                     animate={{ opacity: 1 }}
                     exit={{ opacity: 0 }}
                     transition={{ duration: 0.15 }}
-                    className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/60 dark:bg-[var(--muted)]/60 backdrop-blur-md"
+                    className="fixed inset-0 z-[2147483647] flex items-center justify-center bg-black/70 backdrop-blur-md"
                     onClick={onDismiss}
                 >
                     <motion.div

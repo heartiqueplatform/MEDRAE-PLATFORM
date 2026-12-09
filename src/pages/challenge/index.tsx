@@ -6,7 +6,7 @@ import { useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { useSession } from "@supabase/auth-helpers-react";
 import { ChevronLeft, RefreshCw, Trophy, Flame, Clock, Users } from "lucide-react";
-
+import { DuelBlockedModal } from "@/pages/challenge/DuelBlockedModal";
 import { GlobalLoader } from "@/components/GlobalLoader";
 import { UserProfileModal } from "@/components/UserProfileModal";
 import { RecentWinsStrip } from "@/components/duel/RecentWinsStrip";
@@ -204,6 +204,29 @@ export default function ChallengePage() {
             <UserProfileModal
                 userId={data.selectedUserId}
                 onClose={() => data.setSelectedUserId(null)}
+            />
+
+            {/* ✅ Custom duel-block modal (replaces the old browser alert) */}
+            <DuelBlockedModal
+                open={!!data.duelBlock}
+                opponentName={data.duelBlock?.opponentName}
+                direction={data.duelBlock?.direction ?? "outgoing"}
+                onClose={data.clearDuelBlock}
+                onCancelExisting={
+                    data.duelBlock?.existingChallengeId
+                        ? async () => {
+                            try {
+                                await data.cancelChallenge(data.duelBlock!.existingChallengeId!);
+                                const target = data.duelBlock!.targetUserId;
+                                data.clearDuelBlock();
+                                // Wait for modal exit animation before re-triggering the duel
+                                setTimeout(() => data.sendChallenge(target), 260);
+                            } catch {
+                                data.clearDuelBlock();
+                            }
+                        }
+                        : undefined
+                }
             />
         </div>
     );

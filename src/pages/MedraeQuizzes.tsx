@@ -1,3 +1,4 @@
+// src/pages/MedraeQuizzes.tsx
 "use client";
 
 import React, { useState, useEffect, useCallback, useRef } from "react";
@@ -33,6 +34,7 @@ import { QuizSkeleton, QuizOffline } from "@/components/MedraeQuizzes/QuizSkelet
 import { UnitCard } from "@/components/MedraeQuizzes/UnitCard";
 import { UnitDetailsModal } from "@/components/MedraeQuizzes/UnitDetailsModal";
 import { type CategoryType } from "@/components/MedraeQuizzes/shared";
+import { QuizSearchModal } from "@/components/MedraeQuizzes/QuizSearchModal";
 
 // ═══════════════════════════════════════════════════════════
 // LOCAL MIRROR
@@ -180,7 +182,7 @@ export function MedraeQuizzes() {
   const [activeCategory, setActiveCategory] = useState<CategoryType>("all");
   const [selectedUnit, setSelectedUnit] = useState<Unit | null>(null);
   const [selectedCreatorId, setSelectedCreatorId] = useState<string | null>(null);
-
+  const [searchOpen, setSearchOpen] = useState(false);
   const [curriculum, setCurriculum] = useState<Curriculum>(() => {
     if (typeof window === "undefined") return "KRCHN";
     const stored = localStorage.getItem(CURRICULUM_STORAGE_KEY);
@@ -198,7 +200,6 @@ export function MedraeQuizzes() {
     playSound("tap");
     if (navigator.vibrate) navigator.vibrate(20);
     setCurriculum(next);
-    setSearchTerm("");
     contentRef.current?.scrollTo({ top: 0, behavior: "smooth" });
   }, []);
 
@@ -210,19 +211,18 @@ export function MedraeQuizzes() {
   const [refreshing, setRefreshing] = useState(false);
   const [popup, setPopup] = useState<string | null>(null);
   const [popupError, setPopupError] = useState(false);
-  const [searchTerm, setSearchTerm] = useState("");
   const isMounted = useRef(true);
 
   const handleBack = useCallback(() => {
     playSound("tap");
     if (navigator.vibrate) navigator.vibrate(20);
-    if (searchTerm || activeCategory !== "all") {
-      setSearchTerm(""); setActiveCategory("all");
+    if (activeCategory !== "all") {
+      setActiveCategory("all");
       contentRef.current?.scrollTo({ top: 0, behavior: "smooth" });
       return;
     }
     navigate(home, { replace: true });
-  }, [navigate, home, searchTerm, activeCategory]);
+  }, [navigate, home, activeCategory]);
 
   const {
     version: engagementVersion, hydrateStats, hydrateUserState,
@@ -337,10 +337,10 @@ export function MedraeQuizzes() {
     return () => window.removeEventListener("online", onOnline);
   }, [user]);
 
-  const getQuestionCount = (code: string) => {
+  const getQuestionCount = useCallback((code: string) => {
     const unit = unitCounts?.find((u) => u.unit_code?.trim() === code.trim());
     return unit ? unit.count : 0;
-  };
+  }, [unitCounts]);
 
   const handleRefresh = async () => {
     setRefreshing(true); setPopupError(false);
@@ -364,14 +364,6 @@ export function MedraeQuizzes() {
 
   const getFilteredUnitsForPaper = (units: Unit[], paperNumber: number) => {
     let filtered = units;
-    if (searchTerm) {
-      filtered = filtered.filter(unit =>
-        (unit.title ?? "").toLowerCase().includes(searchTerm.toLowerCase()) ||
-        unit.code.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        (unit.description ?? "").toLowerCase().includes(searchTerm.toLowerCase()) ||
-        (unit.topic ?? "").toLowerCase().includes(searchTerm.toLowerCase())
-      );
-    }
     if (activeCategory !== "all") {
       if (activeCategory === "saved") filtered = filtered.filter(unit => unit.id ? !!withLocal(unit.id).bookmarked : false);
       if (activeCategory === "paper1" && paperNumber !== 1 && paperNumber !== 5) return [];
@@ -388,7 +380,7 @@ export function MedraeQuizzes() {
   const shouldShowPaper = (paper: PaperData) => getFilteredUnitsForPaper(paper.units, paper.paperNumber).length > 0;
 
   const getRandomUnit = () => {
-    let list = papers.flatMap(p => p.units).filter(u => {
+    const list = papers.flatMap(p => p.units).filter(u => {
       if (activeCategory === "saved") return u.id ? !!withLocal(u.id).bookmarked : false;
       if (activeCategory === "paper1") return u.paperNumber === 1 || u.paperNumber === 5;
       if (activeCategory === "paper2") return u.paperNumber === 2;
@@ -404,7 +396,7 @@ export function MedraeQuizzes() {
 
   const getRecommendedUnit = () => {
     const past: string[] = JSON.parse(localStorage.getItem("submittedUnits") || "[]");
-    let list = papers.flatMap(p => p.units).filter(u => {
+    const list = papers.flatMap(p => p.units).filter(u => {
       if (activeCategory === "saved") return u.id ? !!withLocal(u.id).bookmarked : false;
       if (activeCategory === "paper1") return u.paperNumber === 1 || u.paperNumber === 5;
       if (activeCategory === "paper2") return u.paperNumber === 2;
@@ -427,7 +419,7 @@ export function MedraeQuizzes() {
   return (
     <div className="h-[100dvh] w-full flex flex-col bg-background overflow-hidden">
       {/* Sticky top bar */}
-      <header className="flex-shrink-0 w-full flex items-center gap-3 px-3 sm:px-6 py-2.5 sm:py-3
+      <header className="flex-shrink-0 w-full flex items-center gap-2 px-3 sm:px-6 py-2.5 sm:py-3
         border-b border-gray-100 dark:border-gray-800
         bg-background/95 backdrop-blur-md supports-[backdrop-filter]:bg-background/80
         z-30 safe-top">
@@ -435,14 +427,39 @@ export function MedraeQuizzes() {
           onClick={handleBack}
           aria-label="Go back"
           className="flex items-center justify-center h-10 w-10 rounded-full
-            bg-slate-100 dark:bg-white/[0.06] text-slate-600 dark:text-slate-300 border-none font-bold hover:bg-gray-200 dark:hover:bg-gray-700
-            active:scale-95 transition-all touch-manipulation"
+            bg-slate-100 dark:bg-white/[0.06] text-slate-600 dark:text-slate-300
+            hover:bg-gray-200 dark:hover:bg-gray-700
+            active:scale-95 transition-all touch-manipulation shrink-0"
         >
           <ChevronLeft className="w-5 h-5" />
         </button>
-        <h1 className="text-base sm:text-lg font-bold tracking-tight text-gray-900 dark:text-white truncate">
+
+        <h1 className="text-base sm:text-lg font-bold tracking-tight text-gray-900 dark:text-white truncate flex-1 min-w-0">
           Medrae Nursing Quizzes
         </h1>
+
+        <button
+          onClick={() => setSearchOpen(true)}
+          aria-label="Search quizzes"
+          className="flex items-center justify-center h-10 w-10 rounded-full
+            bg-slate-100 dark:bg-white/[0.06] text-slate-600 dark:text-slate-300
+            hover:bg-gray-200 dark:hover:bg-gray-700
+            active:scale-95 transition-all touch-manipulation shrink-0"
+        >
+          <Search className="w-5 h-5" />
+        </button>
+
+        <button
+          onClick={handleRefresh}
+          disabled={refreshing}
+          aria-label="Refresh units"
+          className="hidden sm:flex items-center justify-center h-10 w-10 rounded-full
+            bg-slate-100 dark:bg-white/[0.06] text-slate-600 dark:text-slate-300
+            hover:bg-gray-200 dark:hover:bg-gray-700
+            active:scale-95 transition-all touch-manipulation shrink-0 disabled:opacity-50"
+        >
+          <RefreshCw className={`w-4 h-4 ${refreshing ? "animate-spin" : ""}`} />
+        </button>
       </header>
 
       {/* Scrolling content */}
@@ -462,7 +479,75 @@ export function MedraeQuizzes() {
             <div className="absolute top-0 right-0 -translate-y-1/2 translate-x-1/4 w-48 md:w-64 h-48 md:h-64 bg-blue-500/5 rounded-full blur-3xl pointer-events-none" />
             <CardContent className="relative space-y-3 md:space-y-4 px-0 md:px-6 pb-4 md:pb-6">
 
-              {/* ✅ CURRICULUM SELECTOR + PDF BUTTON */}
+              {/* ✅ UTILITY STRIP: help / random / recommend */}
+              <div className="flex items-center justify-between gap-2 px-4 md:px-0 pt-2">
+                <div className="text-[10px] md:text-[11px] font-bold uppercase tracking-wider text-gray-400">
+                  Explore
+                </div>
+                <div className="flex items-center gap-1">
+                  <button
+                    onClick={() => setShowHelp(!showHelp)}
+                    aria-label="Search tips"
+                    className={`p-1.5 rounded-lg transition-colors ${showHelp
+                      ? "text-blue-600 bg-blue-50 dark:bg-blue-500/10"
+                      : "text-gray-400 hover:bg-gray-100 dark:hover:bg-white/5"
+                      }`}
+                  >
+                    <HelpCircle className="w-4 h-4" />
+                  </button>
+                  <button
+                    onClick={() => {
+                      const r = getRandomUnit();
+                      if (r) navigate(`/quiz?unit=${encodeURIComponent(r.title)}`);
+                    }}
+                    aria-label="Random unit"
+                    className="p-1.5 rounded-lg text-gray-500 hover:text-blue-600 hover:bg-gray-100 dark:hover:bg-white/5"
+                  >
+                    <Shuffle className="w-4 h-4" />
+                  </button>
+                  <button
+                    onClick={() => {
+                      const r = getRecommendedUnit();
+                      if (r) navigate(`/quiz?unit=${encodeURIComponent(r.title)}`);
+                    }}
+                    aria-label="Recommended unit"
+                    className="p-1.5 rounded-lg text-gray-500 hover:text-blue-600 hover:bg-gray-100 dark:hover:bg-white/5"
+                  >
+                    <Compass className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              <AnimatePresence>
+                {showHelp && (
+                  <motion.div
+                    initial={{ opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: "auto" }}
+                    exit={{ opacity: 0, height: 0 }}
+                    className="px-4 md:px-0 overflow-hidden"
+                  >
+                    <div className="rounded-xl bg-white dark:bg-gray-800 border-0 shadow-none p-3 space-y-2 text-xs">
+                      <div className="flex gap-2">
+                        <Shuffle className="w-4 h-4 text-blue-500 shrink-0" />
+                        <p className="text-gray-600 dark:text-gray-300">
+                          <span className="font-bold text-gray-900 dark:text-white">Random:</span> picks a surprise unit.
+                        </p>
+                      </div>
+                      <div className="flex gap-2">
+                        <Compass className="w-4 h-4 text-emerald-500 shrink-0" />
+                        <p className="text-gray-600 dark:text-gray-300">
+                          <span className="font-bold text-gray-900 dark:text-white">Recommend:</span> units you haven't completed.
+                        </p>
+                      </div>
+                      <p className="text-[10px] text-gray-400 pt-1 border-t border-gray-100 dark:border-gray-700">
+                        Use the header search icon to find any unit fast.
+                      </p>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              {/* CURRICULUM SELECTOR */}
               <CurriculumSelector
                 curriculum={curriculum}
                 onChange={handleCurriculumChange}
@@ -550,80 +635,6 @@ export function MedraeQuizzes() {
                 )}
               </div>
 
-              {/* SEARCH BAR */}
-              <div className="relative w-full group px-4 md:px-0">
-                <div className="relative w-full group">
-                  <input
-                    type="text"
-                    placeholder="Search units etc..."
-                    value={searchTerm}
-                    onChange={(e) => setSearchTerm(e.target.value)}
-                    className="w-full h-11 md:h-14 pl-9 md:pl-12 pr-20 md:pr-28 rounded-lg md:rounded-2xl bg-gray-100 dark:bg-gray-900 border-2 border-transparent text-xs md:text-base text-gray-900 dark:text-white placeholder-gray-400 font-medium focus:bg-white dark:focus:bg-gray-800 focus:border-blue-500/50 focus:ring-4 focus:ring-blue-500/10 transition-all duration-300 outline-none shadow-inner"
-                    autoComplete="off"
-                  />
-                  <div className="absolute left-6 md:left-4 top-1/2 -translate-y-1/2 pointer-events-none transition-transform group-focus-within:scale-110">
-                    <Search className="w-3.5 h-3.5 md:w-5 md:h-5 text-gray-400 group-focus-within:text-blue-500 transition-colors" />
-                  </div>
-                  <div className="absolute right-5 md:right-2 top-1/2 -translate-y-1/2 flex items-center gap-0.5 md:gap-1">
-                    <button
-                      onClick={() => setShowHelp(!showHelp)}
-                      className={`p-1 md:p-1.5 rounded-lg transition-colors ${showHelp ? 'text-blue-600 bg-blue-50' : 'text-gray-400 hover:bg-gray-200'}`}
-                    >
-                      <HelpCircle className="w-3.5 h-3.5 md:w-4 md:h-4" />
-                    </button>
-                    <div className="w-px h-4 md:h-5 bg-gray-300 dark:bg-gray-700" />
-                    <button
-                      onClick={() => { const r = getRandomUnit(); if (r) navigate(`/quiz?unit=${encodeURIComponent(r.title)}`); }}
-                      className="p-1 md:p-1.5 rounded-lg text-gray-500 hover:text-blue-600 hover:bg-white dark:hover:bg-gray-800 transition-all"
-                    >
-                      <Shuffle className="w-3 h-3 md:w-4 md:h-4" />
-                    </button>
-                    <button
-                      onClick={() => { const r = getRecommendedUnit(); if (r) navigate(`/quiz?unit=${encodeURIComponent(r.title)}`); }}
-                      className="p-1 md:p-1.5 rounded-lg text-gray-500 hover:text-blue-600 hover:bg-white dark:hover:bg-gray-800 transition-all"
-                    >
-                      <Compass className="w-3.5 h-3.5 md:w-5 md:h-5" />
-                    </button>
-                    <button
-                      onClick={handleRefresh}
-                      disabled={refreshing}
-                      className="p-1 md:p-1.5 rounded-lg text-gray-500 hover:text-blue-600 hover:bg-white dark:hover:bg-gray-800 transition-all"
-                    >
-                      <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-                    </button>
-                  </div>
-
-                  <AnimatePresence>
-                    {showHelp && (
-                      <motion.div
-                        initial={{ opacity: 0, y: 10 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: 10 }}
-                        className="absolute bottom-full right-4 md:right-0 mb-2 md:mb-3 w-64 md:w-72 p-2.5 md:p-3 bg-white dark:bg-gray-800 rounded-lg md:rounded-xl shadow-xl border border-gray-200 dark:border-gray-700 z-50"
-                      >
-                        <div className="space-y-2 md:space-y-3 text-[10px] md:text-xs">
-                          <div className="flex gap-2 md:gap-3">
-                            <Shuffle className="w-3.5 h-3.5 md:w-4 md:h-4 text-blue-500 shrink-0" />
-                            <p className="text-gray-600 dark:text-gray-300"><span className="font-bold text-gray-900 dark:text-white">Random:</span> Picks a surprise unit.</p>
-                          </div>
-                          <div className="flex gap-2 md:gap-3">
-                            <Compass className="w-3.5 h-3.5 md:w-4 md:h-4 text-emerald-500 shrink-0" />
-                            <p className="text-gray-600 dark:text-gray-300"><span className="font-bold text-gray-900 dark:text-white">Recommend:</span> Units you haven't completed.</p>
-                          </div>
-                          <div className="flex gap-2 md:gap-3">
-                            <RefreshCw className="w-3.5 h-3.5 md:w-4 md:h-4 text-purple-500 shrink-0" />
-                            <p className="text-gray-600 dark:text-gray-300"><span className="font-bold text-gray-900 dark:text-white">Refresh:</span> Syncs latest units.</p>
-                          </div>
-                          <div className="border-t border-gray-200 dark:border-gray-700 pt-1.5 md:pt-2 mt-1">
-                            <p className="text-gray-500 text-[9px] md:text-[10px]">Use tabs above to filter by category</p>
-                          </div>
-                        </div>
-                        <div className="absolute -bottom-1.5 right-4 w-3 h-3 bg-white dark:bg-gray-800 border-r border-b border-gray-200 dark:border-gray-700 rotate-45"></div>
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
-                </div>
-              </div>
             </CardContent>
 
             {/* Dynamic Papers Rendering */}
@@ -668,8 +679,7 @@ export function MedraeQuizzes() {
                       <div className="grid gap-[8px] sm:gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-3 2xl:grid-cols-4 w-full">
                         {/* Promo cards on default view */}
                         {paper.paperNumber === papers[0]?.paperNumber
-                          && activeCategory === "all"
-                          && !searchTerm && (
+                          && activeCategory === "all" && (
                             <>
                               <QuizContributionCard variant="card" />
                               <LastMinuteCard
@@ -707,11 +717,9 @@ export function MedraeQuizzes() {
 
                 {papers.every(paper => !shouldShowPaper(paper)) && (
                   <EmptyState
-                    variant={searchTerm ? "search" : "filter"}
-                    query={searchTerm}
+                    variant="filter"
                     onReset={() => {
                       playSound("tap");
-                      setSearchTerm("");
                       setActiveCategory("all");
                       contentRef.current?.scrollTo({ top: 0, behavior: "smooth" });
                     }}
@@ -788,6 +796,19 @@ export function MedraeQuizzes() {
         onSelect={(cat) => {
           setActiveCategory(cat);
           contentRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+        }}
+      />
+
+      <QuizSearchModal
+        open={searchOpen}
+        onClose={() => setSearchOpen(false)}
+        papers={papers}
+        questionCountFor={getQuestionCount}
+        onSelectUnit={(unit) => {
+          playSound("tap");
+          setSearchOpen(false);
+          // Fast path: go straight to the quiz instead of opening a second modal.
+          navigate(`/quiz?unit=${encodeURIComponent(unit.title)}`);
         }}
       />
 

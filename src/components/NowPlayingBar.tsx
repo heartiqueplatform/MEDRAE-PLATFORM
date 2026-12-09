@@ -28,7 +28,7 @@ interface NowPlayingBarProps {
 const SWIPE_THRESHOLD_PX = 80;
 const SWIPE_VELOCITY_THRESHOLD = 400;
 const MAX_Z = 2147483647;
-const PAUSED_AUTO_HIDE_MS = 5000;
+
 function formatTime(seconds: number): string {
     if (!Number.isFinite(seconds) || seconds < 0) return "0:00";
     const m = Math.floor(seconds / 60);
@@ -102,41 +102,36 @@ export function NowPlayingBar(_props: NowPlayingBarProps = {}) {
 
     const reducedMotion = usePrefersReducedMotion();
 
+    // ── Visibility state ──────────────────────────────────────────
+    // The overlay is shown ONLY while audio is actively playing.
+    // - No track → never shown.
+    // - Paused / stopped → never shown (closes immediately).
+    // - Playing → shown, unless the user dismissed it for this play session.
+    // Dismissal is cleared automatically whenever playback starts.
     const [dismissed, setDismissed] = useState(false);
-    const [openedFor, setOpenedFor] = useState<string | null>(null);
 
-    // Open overlay whenever a track starts / changes, UNLESS the user
-    // has dismissed it for the current track.
+    const visible = hasTrack && isPlaying && !dismissed;
+
+    // Re-arm visibility whenever playback (re)starts, so pressing play
+    // after a pause re-opens the overlay. Track changes while playing
+    // do NOT re-open a dismissed overlay (calm UX).
     useEffect(() => {
-        if (!hasTrack) return;
-        setDismissed(false);
-        setOpenedFor(activeTrack?.id ?? activeTrack?.name ?? "track");
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [currentIndex]);
+        if (isPlaying) setDismissed(false);
+    }, [isPlaying]);
 
+    // Escape dismiss — only while visible
     useEffect(() => {
-        if (!hasTrack) return;
-        if (openedFor) return;
-        setOpenedFor(activeTrack?.id ?? activeTrack?.name ?? "track");
-        setDismissed(false);
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [hasTrack]);
-
-    // ⭐ NO AUTO-HIDE — overlay stays until the user closes it.
-
-    // Escape dismiss
-    useEffect(() => {
-        if (dismissed || !hasTrack) return;
+        if (!visible) return;
         const onKey = (e: KeyboardEvent) => {
             if (e.key === "Escape") setDismissed(true);
         };
         window.addEventListener("keydown", onKey);
         return () => window.removeEventListener("keydown", onKey);
-    }, [dismissed, hasTrack]);
+    }, [visible]);
 
-    // Scroll lock while open
+    // Scroll lock — only while visible
     useEffect(() => {
-        if (dismissed || !hasTrack) return;
+        if (!visible) return;
         const prevBody = document.body.style.overflow;
         const prevHtml = document.documentElement.style.overflow;
         document.body.style.overflow = "hidden";
@@ -145,17 +140,8 @@ export function NowPlayingBar(_props: NowPlayingBarProps = {}) {
             document.body.style.overflow = prevBody;
             document.documentElement.style.overflow = prevHtml;
         };
-    }, [dismissed, hasTrack]);
-    // ── Auto-hide ONLY when paused ─────────────────────────────
-    //    Playing  → overlay stays open until the user closes it.
-    //    Paused   → overlay stays 5s, then closes itself.
-    useEffect(() => {
-        if (!hasTrack || dismissed) return;
-        // Only schedule the timer when nothing is playing.
-        if (isPlaying) return;
-        const t = window.setTimeout(() => setDismissed(true), PAUSED_AUTO_HIDE_MS);
-        return () => window.clearTimeout(t);
-    }, [hasTrack, dismissed, isPlaying, currentIndex]);
+    }, [visible]);
+
     const duration = useMemo(
         () => (totalDuration > 0 ? totalDuration : activeTrack?.duration ?? 0),
         [totalDuration, activeTrack?.duration]
@@ -194,8 +180,7 @@ export function NowPlayingBar(_props: NowPlayingBarProps = {}) {
         []
     );
 
-    // ⭐ Galaxy glass background — replaces plain black.
-    //    Multiple overlapping radial gradients for the nebula look.
+    // Galaxy glass background — replaces plain black.
     const galaxyBg = useMemo(
         () =>
             "radial-gradient(60% 50% at 20% 20%, rgba(99,102,241,0.55) 0%, rgba(99,102,241,0) 60%)," +
@@ -222,7 +207,9 @@ export function NowPlayingBar(_props: NowPlayingBarProps = {}) {
             const ratio = Math.min(1, Math.max(0, value));
             try {
                 audio.currentTime = ratio * audio.duration;
-            } catch { /* ignore */ }
+            } catch {
+                /* ignore */
+            }
         },
         [audioRef]
     );
@@ -277,8 +264,6 @@ export function NowPlayingBar(_props: NowPlayingBarProps = {}) {
     if (typeof document === "undefined") return null;
     if (!hasTrack) return null;
 
-    const visible = !dismissed;
-
     return createPortal(
         <AnimatePresence initial={false}>
             {visible && (
@@ -328,11 +313,7 @@ export function NowPlayingBar(_props: NowPlayingBarProps = {}) {
                         style={{ background: vignetteBg }}
                     />
 
-                    {/*
-                      ── CARD ──
-                      On mobile: edge-to-edge (100vw × 100dvh, no rounding).
-                      On sm+:    centered floating card, rounded, max 448px wide.
-                    */}
+                    {/* CARD */}
                     <motion.div
                         initial={
                             reducedMotion
@@ -366,10 +347,7 @@ export function NowPlayingBar(_props: NowPlayingBarProps = {}) {
                                    overflow-hidden"
                         style={{
                             WebkitTapHighlightColor: "transparent",
-                            // ⭐ Galaxy glass background replaces plain black
                             background: galaxyBg,
-                            // Outer color glow (desktop only — on mobile
-                            // edge-to-edge it'd be clipped anyway).
                             boxShadow:
                                 "0 0 0 0.5px rgba(255,255,255,0.10) inset, " +
                                 "0 -1px 0 0 rgba(168,85,247,0.45) inset, " +
@@ -379,7 +357,6 @@ export function NowPlayingBar(_props: NowPlayingBarProps = {}) {
                                 "0 30px 80px -20px rgba(0,0,0,0.75)",
                         }}
                     >
-                        {/* Subtle noise + glow bleeds over the galaxy bg */}
                         <div
                             aria-hidden
                             className="pointer-events-none absolute inset-0"

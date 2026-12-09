@@ -1,11 +1,18 @@
 // src/components/StudentFilters.tsx
 import { useRef, useEffect, useCallback } from "react";
+import { useNavigate } from "react-router-dom";
 import { cn } from "@/lib/utils";
 import {
     School, Brain, Radio, Trophy, FileText, Activity, LayoutGrid,
+    Sparkles,
 } from "lucide-react";
 import { usePulseCount } from "@/lib/dailystatus/usePulseCount";
 import { WorkbenchFilterChip } from "@/components/workbench/WorkbenchFilterChip";
+import {
+    unlockAudioFromGesture,
+    playWrappedMusic,
+} from "@/features/wrapped/utils/wrappedAudio";
+
 
 export type StudentFilter = {
     id: string;
@@ -34,9 +41,6 @@ const ACCENT_MAP: Record<string, string> = {
     rose: "bg-rose-500 text-white",
 };
 
-// Keyboard-safe tap — same pattern as the Workbench footer.
-// Stops iOS/Android from scrolling a previously-focused input back into
-// view or re-triggering the soft keyboard when a pill is tapped.
 const tapSafe = {
     tabIndex: -1 as const,
     onMouseDown: (e: React.MouseEvent) => {
@@ -71,11 +75,12 @@ type Props = {
 export default function StudentFilters({ activeId, onChange }: Props) {
     const railRef = useRef<HTMLDivElement>(null);
     const pulseCount = usePulseCount();
+    const navigate = useNavigate();
 
-    // Auto-scroll the active pill into view (WhatsApp-style)
     useEffect(() => {
         if (!activeId || !railRef.current) return;
-        if (activeId === "workbench") return; // chip navigates away — no target to scroll to
+        if (activeId === "workbench") return;
+        if (activeId === "wrapped") return;
         const el = railRef.current.querySelector<HTMLElement>(
             `[data-filter-id="${activeId}"]`
         );
@@ -92,6 +97,31 @@ export default function StudentFilters({ activeId, onChange }: Props) {
         [onChange]
     );
 
+    // ── Wrapped pill: unlock audio INSIDE the gesture, then navigate ──
+    const handleWrappedClick = useCallback(
+        (e: React.MouseEvent<HTMLButtonElement>) => {
+            e.stopPropagation();
+            if (navigator.vibrate) navigator.vibrate(10);
+
+            // 1. Unlock the AudioContext synchronously (required by browsers)
+            unlockAudioFromGesture();
+
+            // 2. Start music RIGHT NOW inside the same gesture.
+            //    This is safe — the AudioContext is unlocked by step 1,
+            //    so playWrappedMusic resolves immediately once the buffer
+            //    is decoded (which started preloading moments ago).
+            playWrappedMusic().catch(() => {
+                /* ignore — will retry on WrappedPage mount */
+            });
+
+            // 3. Navigate after the audio call is kicked off
+            queueMicrotask(() => {
+                navigate("/wrapped");
+            });
+        },
+        [navigate]
+    );
+
     return (
         <div className="sticky top-0 z-20 px-2 sm:px-2 pt-1 pb-0 bg-transparent">
             <div
@@ -103,7 +133,7 @@ export default function StudentFilters({ activeId, onChange }: Props) {
                     touchAction: "manipulation",
                 }}
             >
-                {/* ── All — reset pill, first, always visible ── */}
+                {/* ── All ── */}
                 <button
                     data-filter-id="all"
                     onClick={() =>
@@ -129,8 +159,25 @@ export default function StudentFilters({ activeId, onChange }: Props) {
                     All
                 </button>
 
-                {/* ── Workbench entry — second ── */}
                 <WorkbenchFilterChip />
+
+                {/* ── Wrapped — audio unlock gateway ── */}
+                <button
+                    data-filter-id="wrapped"
+                    onClick={handleWrappedClick}
+                    {...tapSafe}
+                    className={cn(
+                        "shrink-0 flex items-center gap-1 h-8 px-3 rounded-full text-[11.5px] font-semibold",
+                        "transition-all duration-200 active:scale-95",
+                        "bg-gradient-to-r from-fuchsia-600 via-violet-600 to-indigo-600 text-white",
+                        "shadow-[0_2px_10px_-2px_rgba(139,92,246,0.6)] hover:shadow-[0_4px_14px_-2px_rgba(139,92,246,0.75)]"
+                    )}
+                    style={{ touchAction: "manipulation" }}
+                    aria-label="Open your Medrae Wrapped"
+                >
+                    <Sparkles className="w-3 h-3" />
+                    Wrapped
+                </button>
 
                 {STUDENT_FILTERS.map((f) => {
                     const Icon = f.icon;
