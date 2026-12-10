@@ -310,7 +310,7 @@ export function NotesEvaluationPanel(props: NotesEvaluationPanelProps) {
             )}
 
             {/* ─── MAIN PANEL ─── */}
-            <div className="w-full h-full -mt-3 flex flex-col bg-white dark:bg-[#161b22] rounded-xl overflow-hidden">
+            <div className="w-full h-full -mt-5 flex flex-col bg-white dark:bg-[#161b22] rounded-xl overflow-hidden">
 
                 {/* ── Header ── */}
                 <div className="flex items-center justify-between px-4 py-3  shrink-0

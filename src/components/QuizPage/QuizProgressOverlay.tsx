@@ -214,16 +214,18 @@ export function QuizProgressOverlay({
                     </div>
                 </div>
 
-                {/* ── FOOTER (pinned, never scrolls) ───────────── */}
+
                 {/* ── FOOTER (sticky to modal scroll bottom) ───────── */}
-                <footer className="sticky bottom-0 z-10 -mx-4 px-4 py-3 flex gap-2
-                   border-t border-slate-200/70 dark:border-white/[0.06]
-                   bg-white dark:bg-[#161b22]">
+                <footer className="sticky bottom-0 z-10 px-4 py-3 flex gap-2
+   border-0
+   bg-white dark:bg-[#161b22]
+   rounded-b-2xl">
                     <button
                         onClick={handleClose}
-                        className="flex-1 h-10 rounded-xl bg-slate-100 dark:bg-white/[0.06]
+                        className="flex-1 h-9 rounded-lg
+                   bg-slate-100 dark:bg-white/[0.06]
                    text-slate-700 dark:text-slate-200
-                   text-sm font-bold
+                   text-[12px] font-bold
                    active:scale-[0.97] transition-transform"
                         style={{ touchAction: "manipulation" }}
                     >
@@ -231,8 +233,9 @@ export function QuizProgressOverlay({
                     </button>
                     <button
                         onClick={handleClose}
-                        className="flex-[2] h-10 rounded-xl bg-blue-600 text-white
-                   text-sm font-bold
+                        className="flex-1 h-9 rounded-lg
+                   bg-blue-600 text-white
+                   text-[12px] font-bold
                    active:scale-[0.97] transition-transform"
                         style={{ touchAction: "manipulation" }}
                     >

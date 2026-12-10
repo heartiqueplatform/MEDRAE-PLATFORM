@@ -3,14 +3,16 @@ import { useNavigate } from 'react-router-dom';
 import {
     ArrowLeft, LayoutDashboard, ListChecks, BarChart3, Gift,
     Share2, ChevronLeft, ChevronRight, Sparkles, TrendingUp,
-    Flame, Target, Award, AlertTriangle,
+    Flame, Target, Award, AlertTriangle, Calendar,
 } from 'lucide-react';
 import { getWeeklyWrapped } from '../api';
 import type { NscWeeklyWrapped } from '../types';
 
 /* ─────────────── Cache ─────────────── */
-const CACHE_KEY = 'nsc_wrapped_week_cache_v1';
+const CACHE_KEY = 'nsc_wrapped_week_cache_v2';
+const CACHE_FRESH_MS = 5 * 60 * 1000;
 const CACHE_MAX_OFFLINE_MS = 30 * 24 * 60 * 60 * 1000;
+const CURRENT_WEEK_FRESH_MS = 60 * 1000; // current week refreshes more eagerly
 
 type WeekCache = Record<string, { data: NscWeeklyWrapped; ts: number }>;
 
@@ -21,14 +23,14 @@ function readAllCache(): WeekCache {
         return raw ? JSON.parse(raw) : {};
     } catch { return {}; }
 }
-function readCache(week: string): NscWeeklyWrapped | null {
+function readCache(week: string): { data: NscWeeklyWrapped; ts: number } | null {
     const all = readAllCache();
     const c = all[week];
     if (!c) return null;
     const age = Date.now() - c.ts;
     const offline = typeof navigator !== 'undefined' && !navigator.onLine;
     if (offline && age > CACHE_MAX_OFFLINE_MS) return null;
-    return c.data;
+    return c;
 }
 function writeCache(week: string, data: NscWeeklyWrapped) {
     try {
@@ -54,6 +56,9 @@ function weekLabel(iso: string) {
     const fmt = (x: Date) => x.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
     return `${fmt(d)} – ${fmt(end)}`;
 }
+function isCurrentWeek(iso: string) {
+    return iso === isoDate(getMonday(new Date()));
+}
 
 /* ─────────────── Tabs strip ─────────────── */
 type Tab = 'overview' | 'checklist' | 'performance' | 'wrapped';
@@ -66,8 +71,7 @@ const TABS: { id: Tab; label: string; icon: React.ElementType; route: string }[]
 function TabStrip({ active }: { active: Tab }) {
     const navigate = useNavigate();
     return (
-        <div className="border-b border-border bg-background/95 backdrop-blur
-                    overflow-x-auto scrollbar-hide shrink-0">
+        <div className="bg-background overflow-x-auto scrollbar-hide shrink-0">
             <div className="flex gap-1.5 px-3 py-2 min-w-max">
                 {TABS.map((t) => {
                     const isActive = t.id === active;
@@ -77,10 +81,10 @@ function TabStrip({ active }: { active: Tab }) {
                             key={t.id}
                             onClick={() => { if (!isActive) navigate(t.route); }}
                             className={`shrink-0 flex items-center gap-1.5 h-9 px-3 rounded-full
-                text-[12px] font-bold transition-all active:scale-[0.97]
-                ${isActive
-                                    ? 'bg-indigo-600 text-white shadow-sm shadow-indigo-600/25'
-                                    : 'bg-white dark:bg-[#161b22] border border-border text-muted-foreground'
+                                text-[12px] font-bold transition-all active:scale-[0.97]
+                                ${isActive
+                                    ? 'bg-indigo-600 text-white'
+                                    : 'bg-muted/50 text-muted-foreground hover:bg-muted'
                                 }`}
                         >
                             <Icon className="w-3.5 h-3.5" />
@@ -96,7 +100,7 @@ function TabStrip({ active }: { active: Tab }) {
 /* ─────────────── Story card ─────────────── */
 type CardSpec = {
     id: string;
-    bg: string;             // tailwind gradient classes
+    bg: string;
     eyebrow: string;
     title: string;
     subtitle?: string;
@@ -131,8 +135,9 @@ function StoryCard({
                 </div>
                 <button
                     onClick={onShare}
-                    className="w-9 h-9 rounded-full bg-white/15 active:scale-95 transition-transform
-                     flex items-center justify-center"
+                    className="w-9 h-9 rounded-full bg-white/15 hover:bg-white/25
+                               active:scale-95 transition-all
+                               flex items-center justify-center"
                     aria-label="Share this card"
                 >
                     <Share2 className="w-4 h-4" />
@@ -157,10 +162,19 @@ function StoryCard({
                     <span
                         key={i}
                         className={`h-1.5 rounded-full transition-all
-              ${i === index ? 'w-6 bg-white' : 'w-1.5 bg-white/40'}`}
+                            ${i === index ? 'w-6 bg-white' : 'w-1.5 bg-white/40'}`}
                     />
                 ))}
             </div>
+        </div>
+    );
+}
+
+/* ─────────────── Skeleton ─────────────── */
+function WrappedSkeleton() {
+    return (
+        <div className="flex-1 flex flex-col animate-pulse">
+            <div className="flex-1 bg-muted/40" />
         </div>
     );
 }
@@ -175,38 +189,46 @@ export default function NscWrappedPage() {
     const [activeIndex, setActiveIndex] = useState(0);
     const scrollerRef = useRef<HTMLDivElement | null>(null);
     const mounted = useRef(true);
+    const lastFetchTs = useRef<number>(0);
 
     const weekISO = isoDate(weekMonday);
+    const isCurrent = isCurrentWeek(weekISO);
 
     const load = useCallback(async (silent: boolean) => {
-        const cached = readCache(weekISO);
         if (!silent) setRefreshing(true);
         try {
             const fresh = await getWeeklyWrapped(weekISO);
             if (!mounted.current) return;
             setData(fresh);
             writeCache(weekISO, fresh);
+            lastFetchTs.current = Date.now();
             setError(null);
         } catch (e: any) {
             if (!mounted.current) return;
+            const cached = readCache(weekISO);
             if (!cached) setError(e?.message ?? 'Failed to load');
         } finally {
             if (mounted.current) setRefreshing(false);
         }
     }, [weekISO]);
 
-    // load on week change
+    // Load on week change — stale-while-revalidate
     useEffect(() => {
         mounted.current = true;
         const cached = readCache(weekISO);
-        setData(cached);
+        setData(cached?.data ?? null);
         setActiveIndex(0);
         scrollerRef.current?.scrollTo({ top: 0 });
-        load(!!cached);
-        return () => { mounted.current = false; };
-    }, [load, weekISO]);
+        setError(null);
 
-    // track active card via scroll position
+        const age = cached ? Date.now() - cached.ts : Infinity;
+        const threshold = isCurrent ? CURRENT_WEEK_FRESH_MS : CACHE_FRESH_MS;
+        if (age >= threshold) load(!!cached);
+
+        return () => { mounted.current = false; };
+    }, [weekISO, load, isCurrent]);
+
+    // Track active card via scroll
     useEffect(() => {
         const el = scrollerRef.current;
         if (!el) return;
@@ -219,6 +241,17 @@ export default function NscWrappedPage() {
         el.addEventListener('scroll', onScroll, { passive: true });
         return () => el.removeEventListener('scroll', onScroll);
     }, [activeIndex]);
+
+    // Refresh current week on focus (if stale)
+    useEffect(() => {
+        if (!isCurrent) return;
+        const onFocus = () => {
+            const age = Date.now() - lastFetchTs.current;
+            if (age >= CURRENT_WEEK_FRESH_MS) load(true);
+        };
+        window.addEventListener('focus', onFocus);
+        return () => window.removeEventListener('focus', onFocus);
+    }, [isCurrent, load]);
 
     const cards = useMemo<CardSpec[]>(() => {
         if (!data) return [];
@@ -234,7 +267,6 @@ export default function NscWrappedPage() {
                 bg: 'bg-gradient-to-br from-indigo-600 via-blue-700 to-violet-800',
                 eyebrow: `Week of ${weekLabel(weekISO)}`,
                 title: 'Your Medrae week',
-                big: undefined,
                 subtitle:
                     data.questions_attempted > 0
                         ? `${data.questions_attempted} question${data.questions_attempted === 1 ? '' : 's'} attempted — here's what that looks like.`
@@ -324,13 +356,24 @@ export default function NscWrappedPage() {
         } catch { /* ignore */ }
     }, []);
 
+    const goPrevWeek = () => {
+        const prev = new Date(weekMonday);
+        prev.setDate(prev.getDate() - 7);
+        setWeekMonday(prev);
+    };
+    const goNextWeek = () => {
+        const next = new Date(weekMonday);
+        next.setDate(next.getDate() + 7);
+        if (next.getTime() <= getMonday(new Date()).getTime()) setWeekMonday(next);
+    };
+
     const hasData = !!data;
 
     return (
         <div className="fixed inset-0 flex flex-col bg-background">
-            {/* Header */}
-            <header className="shrink-0 border-b border-border bg-background/95 backdrop-blur z-20">
-                <div className="px-3 py-2.5 flex items-center gap-2">
+            {/* Header — flat */}
+            <header className="shrink-0 sticky top-0 z-20 bg-background/95 backdrop-blur">
+                <div className="px-3 md:px-5 py-2.5 flex items-center gap-2">
                     <button
                         onClick={() => navigate('/nsc')}
                         className="p-2 -ml-1 rounded-full hover:bg-muted transition-colors"
@@ -342,32 +385,25 @@ export default function NscWrappedPage() {
                         <h1 className="text-base font-bold truncate leading-tight">Wrapped</h1>
                         <p className="text-[11px] text-muted-foreground truncate">
                             {weekLabel(weekISO)}
+                            {isCurrent && <span className="ml-1.5 text-emerald-600">· This week</span>}
                         </p>
                     </div>
                     {refreshing && (
                         <div className="w-3.5 h-3.5 rounded-full border-2 border-indigo-500 border-t-transparent animate-spin" />
                     )}
-                    {/* week nav */}
-                    <div className="flex items-center gap-1">
+                    {/* Week nav */}
+                    <div className="flex items-center gap-1 bg-muted/50 rounded-full p-0.5">
                         <button
-                            onClick={() => {
-                                const prev = new Date(weekMonday);
-                                prev.setDate(prev.getDate() - 7);
-                                setWeekMonday(prev);
-                            }}
-                            className="p-1.5 rounded-full hover:bg-muted"
+                            onClick={goPrevWeek}
+                            className="p-1.5 rounded-full hover:bg-background transition-colors"
                             aria-label="Previous week"
                         >
                             <ChevronLeft className="w-4 h-4" />
                         </button>
                         <button
-                            onClick={() => {
-                                const next = new Date(weekMonday);
-                                next.setDate(next.getDate() + 7);
-                                if (next.getTime() <= getMonday(new Date()).getTime()) setWeekMonday(next);
-                            }}
-                            className="p-1.5 rounded-full hover:bg-muted disabled:opacity-40"
-                            disabled={weekISO === isoDate(getMonday(new Date()))}
+                            onClick={goNextWeek}
+                            disabled={isCurrent}
+                            className="p-1.5 rounded-full hover:bg-background transition-colors disabled:opacity-30 disabled:hover:bg-transparent"
                             aria-label="Next week"
                         >
                             <ChevronRight className="w-4 h-4" />
@@ -378,12 +414,9 @@ export default function NscWrappedPage() {
 
             <TabStrip active="wrapped" />
 
-            {/* Body */}
-            {!hasData && refreshing && (
-                <main className="flex-1 flex items-center justify-center">
-                    <p className="text-sm text-muted-foreground">Loading your week…</p>
-                </main>
-            )}
+            {/* Body — full-screen stories */}
+            {/* Body — full-screen stories, centered on desktop */}
+            {!hasData && refreshing && <WrappedSkeleton />}
 
             {error && !hasData && (
                 <main className="flex-1 flex flex-col items-center justify-center px-6 text-center gap-3">
@@ -401,16 +434,24 @@ export default function NscWrappedPage() {
             {hasData && (
                 <main
                     ref={scrollerRef}
-                    className="flex-1 min-h-0 overflow-y-auto snap-y snap-mandatory scrollbar-hide"
+                    className="flex-1 min-h-0 overflow-y-auto snap-y snap-mandatory scrollbar-hide
+                   bg-muted/20"
                 >
                     {cards.map((spec, i) => (
-                        <StoryCard
+                        <div
                             key={spec.id}
-                            spec={spec}
-                            index={i}
-                            total={cards.length}
-                            onShare={() => shareCard(spec)}
-                        />
+                            className="snap-start h-full w-full flex justify-center items-center"
+                        >
+                            <div className="w-full max-w-md md:max-w-lg h-full
+                                md:my-4 md:rounded-2xl md:overflow-hidden">
+                                <StoryCard
+                                    spec={spec}
+                                    index={i}
+                                    total={cards.length}
+                                    onShare={() => shareCard(spec)}
+                                />
+                            </div>
+                        </div>
                     ))}
                 </main>
             )}

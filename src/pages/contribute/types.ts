@@ -2,7 +2,11 @@
 
 export type EnrollmentStatus = "pending" | "approved" | "rejected" | "suspended";
 
-export type Step = "meta" | "questions" | "review";
+export type Step = "mode" | "meta" | "questions" | "review";
+
+export type Mode = "existing" | "new" | "nsc";
+
+export type Curriculum = "BSN" | "KRCHN";
 
 export interface DraftQuestion {
     /** Temporary client id — used only for React keys */
@@ -31,4 +35,17 @@ export interface DraftQuiz {
     image_url: string;
     accent_color: string;
     questions: DraftQuestion[];
+    /** Only used in `new` mode — NSC doesn't link to a curriculum */
+    curricula: Curriculum[];
+}
+
+/** Row shape returned by the UnitPickerStep query */
+export interface UnitOption {
+    id: string;
+    title: string;
+    unit: string | null;
+    unit_code: string | null;
+    course: string | null;
+    accent_color: string | null;
+    question_count: number | null;
 }

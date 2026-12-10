@@ -1,53 +1,45 @@
 // src/pages/contribute/components/StepIndicator.tsx
 
-import { motion } from "framer-motion";
-import { Check } from "lucide-react";
+"use client";
+
 import type { Step } from "../types";
 
-interface Props {
-    current: Step;
-}
-
-const STEPS: { id: Step; label: string; num: number }[] = [
-    { id: "meta", label: "Quiz details", num: 1 },
-    { id: "questions", label: "Questions", num: 2 },
-    { id: "review", label: "Review", num: 3 },
+const STEPS: { key: Step; label: string }[] = [
+    { key: "mode", label: "Type" },
+    { key: "meta", label: "Unit" },
+    { key: "questions", label: "Questions" },
+    { key: "review", label: "Review" },
 ];
 
-export function StepIndicator({ current }: Props) {
-    const currentIdx = STEPS.findIndex((s) => s.id === current);
+export function StepIndicator({ current }: { current: Step }) {
+    const currentIdx = STEPS.findIndex((s) => s.key === current);
 
     return (
-        <div className="flex items-center gap-1.5 px-1">
-            {STEPS.map((s, idx) => {
-                const isDone = idx < currentIdx;
-                const isActive = idx === currentIdx;
+        <div className="flex items-start gap-2 px-1">
+            {STEPS.map((s, i) => {
+                const done = i < currentIdx;
+                const active = i === currentIdx;
+
                 return (
-                    <div key={s.id} className="flex items-center gap-1.5 flex-1 min-w-0">
+                    <div key={s.key} className="flex-1 flex flex-col items-center gap-1.5">
                         <div
-                            className={`h-6 w-6 rounded-full flex items-center justify-center shrink-0
-                                        text-[10px] font-bold transition-colors
-                                        ${isDone
-                                    ? "bg-emerald-600 text-white"
-                                    : isActive
-                                        ? "bg-blue-600 text-white"
-                                        : "bg-slate-200 dark:bg-white/[0.06] text-slate-500 dark:text-slate-400"
+                            className={`h-1.5 w-full rounded-full transition-colors
+                                ${done || active
+                                    ? "bg-blue-600"
+                                    : "bg-slate-200/80 dark:bg-white/[0.08]"
                                 }`}
-                        >
-                            {isDone ? <Check className="w-3 h-3" /> : s.num}
-                        </div>
+                        />
                         <span
-                            className={`text-[10.5px] font-bold truncate
-                                        ${isActive
-                                    ? "text-slate-900 dark:text-white"
-                                    : "text-slate-500 dark:text-slate-400"
+                            className={`text-[10px] font-semibold transition-colors leading-none
+                                ${active
+                                    ? "text-blue-600 dark:text-blue-400"
+                                    : done
+                                        ? "text-slate-600 dark:text-slate-400"
+                                        : "text-slate-400 dark:text-slate-500"
                                 }`}
                         >
                             {s.label}
                         </span>
-                        {idx < STEPS.length - 1 && (
-                            <div className="flex-1 h-px bg-slate-200 dark:bg-white/[0.06] mx-1" />
-                        )}
                     </div>
                 );
             })}

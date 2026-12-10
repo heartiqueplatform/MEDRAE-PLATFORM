@@ -50,7 +50,6 @@ export function ExplanationOverlay({
         return pool[seed % pool.length];
     }, [isCorrect, correctAnswer, explanation]);
 
-    // Reset scroll + reveal state whenever the overlay (re)opens or content changes.
     useEffect(() => {
         if (open) {
             setHasScrolledToBottom(false);
@@ -58,7 +57,6 @@ export function ExplanationOverlay({
         }
     }, [open, explanation, additional, imageUrl, videoUrl]);
 
-    // Lock scroll while open — save & restore actual original values.
     useEffect(() => {
         if (!open) return;
         const originalBody = document.body.style.overflow;
@@ -71,7 +69,6 @@ export function ExplanationOverlay({
         };
     }, [open]);
 
-    // Single scroll container for all breakpoints — track scroll-to-bottom.
     useEffect(() => {
         if (!open) return;
         const el = contentRef.current;
@@ -167,12 +164,12 @@ export function ExplanationOverlay({
             className="fixed inset-0 z-[9999] flex flex-col
                        bg-white dark:bg-[#0d1117]"
         >
-            {/* Header */}
+            {/* Header — no border, tighter padding */}
             <div
-                className="px-5 sm:px-6 py-4 flex items-center justify-between shrink-0
-                           bg-white dark:bg-[#0d1117] border-0"
+                className="px-3 sm:px-4 py-3 flex items-center justify-between shrink-0
+                           bg-white dark:bg-[#0d1117]"
             >
-                <div className="flex items-start gap-3 min-w-0">
+                <div className="flex items-start gap-2 min-w-0">
                     <div className="min-w-0">
                         <div className="flex items-center gap-2">
                             <h2 className="font-bold text-base leading-tight text-slate-900 dark:text-white">
@@ -185,7 +182,7 @@ export function ExplanationOverlay({
                             )}
                         </div>
 
-                        <p className="text-[13px] font-medium text-slate-500 dark:text-slate-400 mt-1">
+                        <p className="text-[13px] font-medium text-slate-500 dark:text-slate-400 mt-0.5">
                             {isCorrect ? (
                                 <>
                                     You selected{" "}
@@ -218,17 +215,17 @@ export function ExplanationOverlay({
                 </button>
             </div>
 
-            {/* Single centered scroll container (mobile + desktop) */}
+            {/* Scroll container — no border/shadow, tighter edge padding */}
             <div
                 ref={contentRef}
                 className="flex-1 min-h-0 overflow-y-auto hide-scrollbar"
             >
-                <div className="mx-auto w-full max-w-2xl xl:max-w-3xl px-4 sm:px-6 py-5 sm:py-6 space-y-6">
+                <div className="mx-auto w-full max-w-2xl xl:max-w-3xl px-3 sm:px-4 py-3 sm:py-4 space-y-3">
                     {/* Media (optional) */}
                     {(imageUrl || videoUrl) && (
-                        <div className="space-y-3">
+                        <div className="space-y-2">
                             {imageUrl && (
-                                <div className="relative rounded-xl overflow-hidden aspect-video
+                                <div className="relative rounded-lg overflow-hidden aspect-video
                                                 bg-slate-100 dark:bg-[#0d1117]">
                                     <img
                                         src={imageUrl}
@@ -239,7 +236,7 @@ export function ExplanationOverlay({
                             )}
 
                             {videoUrl && (
-                                <div className="relative rounded-xl overflow-hidden aspect-video
+                                <div className="relative rounded-lg overflow-hidden aspect-video
                                                 bg-slate-100 dark:bg-[#0d1117]
                                                 flex items-center justify-center">
                                     <div className="flex flex-col items-center gap-2 text-slate-400">
@@ -253,11 +250,10 @@ export function ExplanationOverlay({
                         </div>
                     )}
 
-                    {/* Concept breakdown */}
+                    {/* Concept breakdown — no border */}
                     {explanation && (
-                        <section className="space-y-3 rounded-2xl p-5 sm:p-6
-                                            bg-slate-50 dark:bg-[#161b22]
-                                            border border-slate-200/60 dark:border-white/[0.06]">
+                        <section className="space-y-2 rounded-xl p-3 sm:p-4
+                                            bg-slate-50 dark:bg-[#161b22]">
                             <div className="flex items-center gap-2 text-blue-600 dark:text-blue-400">
                                 <BookOpen className="w-4 h-4" />
                                 <h3 className="font-bold text-[11px] uppercase tracking-wider">
@@ -268,11 +264,10 @@ export function ExplanationOverlay({
                         </section>
                     )}
 
-                    {/* Expert insights */}
+                    {/* Expert insights — no border */}
                     {additional && (
-                        <section className="rounded-2xl p-5 sm:p-6 space-y-3
-                                            bg-purple-50/60 dark:bg-purple-400/[0.08]
-                                            border border-purple-200/40 dark:border-purple-400/10">
+                        <section className="rounded-xl p-3 sm:p-4 space-y-2
+                                            bg-purple-50/60 dark:bg-purple-400/[0.08]">
                             <div className="flex items-center gap-2
                                             text-purple-700 dark:text-purple-300">
                                 <Lightbulb className="w-4 h-4" />
@@ -284,21 +279,19 @@ export function ExplanationOverlay({
                         </section>
                     )}
 
-                    {/* Flashcard */}
-                    <div className="w-full rounded-2xl overflow-hidden
-                                    bg-white dark:bg-[#0d1117]
-                                    border border-slate-200/60 dark:border-white/[0.06]">
+                    {/* Flashcard — no border */}
+                    <div className="w-full rounded-xl overflow-hidden
+                                    bg-white dark:bg-[#0d1117]">
                         <Flashcard />
                     </div>
 
-                    <div className="h-2" />
+                    <div className="h-1" />
                 </div>
             </div>
 
-            {/* Footer */}
+            {/* Footer — no border */}
             <div
-                className={`shrink-0 px-4 py-3 transition-colors duration-300
-                            border-t border-slate-200/70 dark:border-white/[0.06]
+                className={`shrink-0 px-3 py-2.5 transition-colors duration-300
                             ${hasScrolledToBottom
                         ? "bg-emerald-50 dark:bg-emerald-400/[0.08]"
                         : "bg-white dark:bg-[#0d1117]"
@@ -319,14 +312,14 @@ export function ExplanationOverlay({
                 </button>
 
                 {!hasScrolledToBottom && isContentScrollable() && (
-                    <p className="text-[11px] text-center mt-2
+                    <p className="text-[11px] text-center mt-1.5
                                   text-slate-400 dark:text-slate-500
                                   animate-pulse">
                         ↓ Keep scrolling for a surprise ↓
                     </p>
                 )}
                 {hasScrolledToBottom && (
-                    <p className="text-[11px] text-center mt-2
+                    <p className="text-[11px] text-center mt-1.5
                                   text-emerald-600 dark:text-emerald-400">
                         You reached the end. Amazing.
                     </p>

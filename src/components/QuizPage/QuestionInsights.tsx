@@ -170,7 +170,7 @@ export function QuestionInsights({
     };
 
     return (
-        <div className="mt-3 space-y-2">
+        <div className="-mt-0 space-y-2 mb-6">
             {/* ─────────── CONFIDENCE PANEL ─────────── */}
             {confidenceLevel && meta && (
                 <div className={`rounded-2xl overflow-hidden ${meta.chip}`}>

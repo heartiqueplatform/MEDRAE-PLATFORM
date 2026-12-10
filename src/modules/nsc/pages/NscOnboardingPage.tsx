@@ -3,16 +3,19 @@ import { useNavigate } from 'react-router-dom';
 import {
     ArrowLeft, ChevronRight, ChevronLeft, Calendar, Clock,
     Flame, GraduationCap, Sparkles, Check, AlertTriangle,
+    Target, Zap, TrendingUp,
 } from 'lucide-react';
 import { createPlan } from '../api';
 
 const DASHBOARD_CACHE_KEY = 'nsc_dashboard_cache_v1';
+const CHECKLIST_CACHE_KEY = 'nsc_checklist_cache_v1';
+const PERFORMANCE_CACHE_KEY = 'nsc_performance_cache_v1';
 
 const DAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const INTENSITIES: { id: 'light' | 'balanced' | 'intense'; label: string; perDay: string }[] = [
-    { id: 'light', label: 'Light', perDay: '1 unit/day' },
-    { id: 'balanced', label: 'Balanced', perDay: '2 units/day' },
-    { id: 'intense', label: 'Intense', perDay: '3 units/day' },
+const INTENSITIES: { id: 'light' | 'balanced' | 'intense'; label: string; perDay: string; icon: any }[] = [
+    { id: 'light', label: 'Light', perDay: '1 unit/day', icon: Target },
+    { id: 'balanced', label: 'Balanced', perDay: '2 units/day', icon: Zap },
+    { id: 'intense', label: 'Intense', perDay: '3 units/day', icon: Flame },
 ];
 const MINUTE_CHOICES = [30, 45, 60, 90, 120, 180];
 
@@ -25,6 +28,13 @@ function isoPlusDays(n: number) {
 function daysBetween(a: string, b: string) {
     const ms = new Date(b + 'T00:00:00').getTime() - new Date(a + 'T00:00:00').getTime();
     return Math.round(ms / 86_400_000);
+}
+function formatDate(iso: string) {
+    try {
+        return new Date(iso + 'T00:00:00').toLocaleDateString('en-US', {
+            month: 'short', day: 'numeric', year: 'numeric',
+        });
+    } catch { return iso; }
 }
 
 export default function NscOnboardingPage() {
@@ -102,8 +112,12 @@ export default function NscOnboardingPage() {
                 intensity,
                 include_pillars: [],
             });
-            // invalidate dashboard cache so next open refetches
-            try { localStorage.removeItem(DASHBOARD_CACHE_KEY); } catch { }
+            // Invalidate ALL NSC caches so next open refetches fresh plan
+            try {
+                localStorage.removeItem(DASHBOARD_CACHE_KEY);
+                localStorage.removeItem(CHECKLIST_CACHE_KEY);
+                localStorage.removeItem(PERFORMANCE_CACHE_KEY);
+            } catch { }
             navigate('/nsc', { replace: true });
         } catch (e: any) {
             setErr(e?.message ?? 'Could not build your plan');
@@ -114,9 +128,9 @@ export default function NscOnboardingPage() {
 
     return (
         <div className="fixed inset-0 flex flex-col bg-background">
-            {/* Header */}
-            <header className="shrink-0 border-b border-border bg-background/95 backdrop-blur z-10">
-                <div className="px-3 py-2.5 flex items-center gap-2">
+            {/* Header — flat, no border */}
+            <header className="shrink-0 bg-background/95 backdrop-blur z-10">
+                <div className="px-3 md:px-5 py-2.5 flex items-center gap-2">
                     <button
                         onClick={back}
                         className="p-2 -ml-1 rounded-full hover:bg-muted transition-colors"
@@ -126,29 +140,30 @@ export default function NscOnboardingPage() {
                     </button>
                     <div className="min-w-0 flex-1">
                         <h1 className="text-base font-bold truncate leading-tight">
-                            Nursing Success Companion (NSC)
+                            Set up your plan
                         </h1>
                         <p className="text-[11px] text-muted-foreground truncate">
                             Step {step} of 3 · {step === 1 ? 'Dates' : step === 2 ? 'Study habits' : 'Review'}
                         </p>
                     </div>
                 </div>
+                {/* Progress bar */}
                 <div className="h-0.5 bg-muted">
                     <div
-                        className="h-full bg-indigo-500 transition-all duration-300"
+                        className="h-full bg-gradient-to-r from-indigo-500 to-violet-500 transition-all duration-300"
                         style={{ width: `${(step / 3) * 100}%` }}
                     />
                 </div>
             </header>
 
             {/* Body */}
-            <main className="flex-1 min-h-0 overflow-y-auto">
-                <div className="px-3 md:px-4 py-4 max-w-md mx-auto">
+            <main className="flex-1 min-h-0 overflow-y-auto no-scrollbar">
+                <div className="px-3 md:px-6 py-4 md:py-6 max-w-md lg:max-w-lg mx-auto">
 
                     {/* ── STEP 1 — dates ── */}
                     {step === 1 && (
                         <div className="space-y-4">
-                            <div className="flex items-start gap-3 p-3 rounded-2xl bg-indigo-600/10">
+                            <div className="flex items-start gap-3 p-3 rounded-xl bg-indigo-600/10">
                                 <div className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
                                     <Calendar className="w-4 h-4" />
                                 </div>
@@ -168,9 +183,10 @@ export default function NscOnboardingPage() {
                                     type="date"
                                     value={examDate}
                                     onChange={(e) => setExamDate(e.target.value)}
-                                    className="mt-1 w-full h-12 rounded-xl bg-white dark:bg-[#161b22]
-                             border border-border px-3 text-sm font-semibold
-                             focus:outline-none focus:border-indigo-500"
+                                    className="mt-1 w-full h-12 rounded-xl bg-muted/50
+                                               px-3 text-sm font-semibold
+                                               border-0 outline-none focus:ring-0
+                                               focus:bg-muted"
                                 />
                             </label>
 
@@ -182,14 +198,15 @@ export default function NscOnboardingPage() {
                                     type="date"
                                     value={startDate}
                                     onChange={(e) => setStartDate(e.target.value)}
-                                    className="mt-1 w-full h-12 rounded-xl bg-white dark:bg-[#161b22]
-                             border border-border px-3 text-sm font-semibold
-                             focus:outline-none focus:border-indigo-500"
+                                    className="mt-1 w-full h-12 rounded-xl bg-muted/50
+                                               px-3 text-sm font-semibold
+                                               border-0 outline-none focus:ring-0
+                                               focus:bg-muted"
                                 />
                             </label>
 
                             {daysToExam > 0 && (
-                                <div className="rounded-2xl bg-white dark:bg-[#161b22] border border-border p-3">
+                                <div className="rounded-xl bg-muted/30 p-3">
                                     <div className="flex items-center justify-between">
                                         <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
                                             Preparation window
@@ -220,7 +237,7 @@ export default function NscOnboardingPage() {
                     {/* ── STEP 2 — habits ── */}
                     {step === 2 && (
                         <div className="space-y-4">
-                            <div className="flex items-start gap-3 p-3 rounded-2xl bg-indigo-600/10">
+                            <div className="flex items-start gap-3 p-3 rounded-xl bg-indigo-600/10">
                                 <div className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
                                     <Clock className="w-4 h-4" />
                                 </div>
@@ -251,9 +268,9 @@ export default function NscOnboardingPage() {
                                                     );
                                                 }}
                                                 className={`h-11 rounded-xl text-[11px] font-bold transition-all
-                          ${active
+                                                    ${active
                                                         ? 'bg-indigo-600 text-white'
-                                                        : 'bg-white dark:bg-[#161b22] border border-border text-muted-foreground'
+                                                        : 'bg-muted/50 text-muted-foreground hover:bg-muted'
                                                     }`}
                                             >
                                                 {label}
@@ -279,9 +296,9 @@ export default function NscOnboardingPage() {
                                                 key={m}
                                                 onClick={() => setDailyMinutes(m)}
                                                 className={`h-11 rounded-xl text-sm font-bold transition-all
-                          ${active
+                                                    ${active
                                                         ? 'bg-indigo-600 text-white'
-                                                        : 'bg-white dark:bg-[#161b22] border border-border text-muted-foreground'
+                                                        : 'bg-muted/50 text-muted-foreground hover:bg-muted'
                                                     }`}
                                             >
                                                 {m}m
@@ -299,25 +316,30 @@ export default function NscOnboardingPage() {
                                 <div className="space-y-1.5">
                                     {INTENSITIES.map((it) => {
                                         const active = intensity === it.id;
+                                        const Icon = it.icon;
                                         return (
                                             <button
                                                 key={it.id}
                                                 onClick={() => setIntensity(it.id)}
-                                                className={`w-full h-12 rounded-xl px-3 flex items-center gap-3 transition-all
-                          ${active
+                                                className={`w-full h-14 rounded-xl px-3 flex items-center gap-3 transition-all
+                                                    ${active
                                                         ? 'bg-indigo-600 text-white'
-                                                        : 'bg-white dark:bg-[#161b22] border border-border'
+                                                        : 'bg-muted/50 hover:bg-muted'
                                                     }`}
                                             >
-                                                <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0
-                          ${active ? 'border-white' : 'border-muted-foreground/40'}`}>
-                                                    {active && <Check className="w-3 h-3" />}
+                                                <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0
+                                                    ${active ? 'bg-white/20' : 'bg-indigo-600/10'}`}>
+                                                    <Icon className={`w-4 h-4 ${active ? 'text-white' : 'text-indigo-600'}`} />
                                                 </div>
                                                 <div className="text-left flex-1">
                                                     <p className="text-sm font-bold">{it.label}</p>
                                                     <p className={`text-[10px] ${active ? 'text-white/80' : 'text-muted-foreground'}`}>
                                                         {it.perDay}
                                                     </p>
+                                                </div>
+                                                <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0
+                                                    ${active ? 'border-white bg-white/20' : 'border-muted-foreground/40'}`}>
+                                                    {active && <Check className="w-3 h-3" />}
                                                 </div>
                                             </button>
                                         );
@@ -330,7 +352,7 @@ export default function NscOnboardingPage() {
                     {/* ── STEP 3 — review ── */}
                     {step === 3 && (
                         <div className="space-y-3">
-                            <div className="flex items-start gap-3 p-3 rounded-2xl bg-indigo-600/10">
+                            <div className="flex items-start gap-3 p-3 rounded-xl bg-indigo-600/10">
                                 <div className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
                                     <Sparkles className="w-4 h-4" />
                                 </div>
@@ -342,24 +364,56 @@ export default function NscOnboardingPage() {
                                 </div>
                             </div>
 
-                            <div className="rounded-2xl bg-white dark:bg-[#161b22] border border-border divide-y divide-border">
-                                <Row icon={<Calendar className="w-4 h-4" />} label="Exam date" value={examDate} />
-                                <Row icon={<Calendar className="w-4 h-4" />} label="Start" value={startDate} />
+                            <div className="rounded-xl bg-muted/30 overflow-hidden">
+                                <Row icon={<Calendar className="w-4 h-4" />} label="Exam date" value={formatDate(examDate)} />
+                                <Row icon={<Calendar className="w-4 h-4" />} label="Start" value={formatDate(startDate)} />
                                 <Row icon={<Clock className="w-4 h-4" />} label="Study days" value={`${studyDays.length} per week`} />
-                                <Row icon={<Clock className="w-4 h-4" />} label="Daily time" value={`${dailyMinutes} minutes`} />
+                                <Row icon={<Clock className="w-4 h-4" />} label="Daily time" value={`${dailyMinutes} min`} />
                                 <Row icon={<Flame className="w-4 h-4" />} label="Intensity" value={intensity} />
                                 <Row icon={<GraduationCap className="w-4 h-4" />} label="Available days" value={`${availableStudyDays} days`} />
                             </div>
 
+                            {/* Summary stats */}
+                            <div className="grid grid-cols-2 gap-2">
+                                <div className="rounded-xl bg-muted/30 p-3">
+                                    <div className="flex items-center gap-1 text-indigo-500 mb-1">
+                                        <TrendingUp className="w-3.5 h-3.5" />
+                                        <span className="text-[10px] font-bold uppercase tracking-wider">Pace</span>
+                                    </div>
+                                    <p className="text-base font-bold tabular-nums">
+                                        {availableStudyDays > 0
+                                            ? Math.ceil(167 / availableStudyDays)
+                                            : 0}
+                                        <span className="text-xs font-semibold text-muted-foreground"> units/day</span>
+                                    </p>
+                                    <p className="text-[10px] text-muted-foreground mt-0.5">
+                                        to finish 167 units
+                                    </p>
+                                </div>
+                                <div className="rounded-xl bg-muted/30 p-3">
+                                    <div className="flex items-center gap-1 text-emerald-500 mb-1">
+                                        <Target className="w-3.5 h-3.5" />
+                                        <span className="text-[10px] font-bold uppercase tracking-wider">Total time</span>
+                                    </div>
+                                    <p className="text-base font-bold tabular-nums">
+                                        {Math.round((availableStudyDays * dailyMinutes) / 60)}
+                                        <span className="text-xs font-semibold text-muted-foreground"> hrs</span>
+                                    </p>
+                                    <p className="text-[10px] text-muted-foreground mt-0.5">
+                                        across the window
+                                    </p>
+                                </div>
+                            </div>
+
                             <p className="text-[11px] text-muted-foreground leading-snug px-1">
-                                We'll distribute all 167 checklist units across your available days, prioritising high-yield topics first.
-                                You can change this later.
+                                We'll distribute all 167 checklist units across your available days,
+                                prioritising high-yield topics first. You can change this later.
                             </p>
                         </div>
                     )}
 
                     {err && (
-                        <div className="mt-3 flex items-start gap-2 rounded-xl bg-rose-50 dark:bg-rose-500/10 px-3 py-2 text-rose-600">
+                        <div className="mt-3 flex items-start gap-2 rounded-xl bg-rose-500/10 px-3 py-2 text-rose-600">
                             <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
                             <p className="text-[11px]">{err}</p>
                         </div>
@@ -367,14 +421,14 @@ export default function NscOnboardingPage() {
                 </div>
             </main>
 
-            {/* Footer nav */}
-            <footer className="shrink-0 border-t border-border bg-background/95 backdrop-blur px-3 py-2.5">
-                <div className="max-w-md mx-auto flex gap-2">
+            {/* Footer nav — flat, no border */}
+            <footer className="shrink-0 bg-background/95 backdrop-blur px-3 py-2.5">
+                <div className="max-w-md lg:max-w-lg mx-auto flex gap-2">
                     <button
                         onClick={back}
-                        className="h-11 px-4 rounded-xl bg-white dark:bg-[#161b22] border border-border
-                       text-sm font-bold active:scale-[0.97] transition-transform
-                       flex items-center gap-1"
+                        className="h-11 px-4 rounded-xl bg-muted/50 hover:bg-muted
+                                   text-sm font-bold active:scale-[0.97] transition-all
+                                   flex items-center gap-1"
                     >
                         <ChevronLeft className="w-4 h-4" />
                         Back
@@ -383,7 +437,7 @@ export default function NscOnboardingPage() {
                         <button
                             onClick={next}
                             className="flex-1 h-11 rounded-xl bg-indigo-600 text-white text-sm font-bold
-                         active:scale-[0.98] transition-transform flex items-center justify-center gap-1"
+                                       active:scale-[0.98] transition-transform flex items-center justify-center gap-1"
                         >
                             Continue
                             <ChevronRight className="w-4 h-4" />
@@ -393,8 +447,8 @@ export default function NscOnboardingPage() {
                             onClick={submit}
                             disabled={busy}
                             className="flex-1 h-11 rounded-xl bg-indigo-600 text-white text-sm font-bold
-                         active:scale-[0.98] transition-transform disabled:opacity-60
-                         flex items-center justify-center gap-1.5"
+                                       active:scale-[0.98] transition-transform disabled:opacity-60
+                                       flex items-center justify-center gap-1.5"
                         >
                             {busy ? (
                                 <>
@@ -417,7 +471,7 @@ export default function NscOnboardingPage() {
 
 function Row({ icon, label, value }: { icon: React.ReactNode; label: string; value: string }) {
     return (
-        <div className="px-3 py-2.5 flex items-center gap-2">
+        <div className="px-3 py-2.5 flex items-center gap-2 hover:bg-muted/30 transition-colors">
             <span className="text-muted-foreground shrink-0">{icon}</span>
             <span className="text-[12px] text-muted-foreground flex-1">{label}</span>
             <span className="text-[12px] font-bold capitalize">{value}</span>

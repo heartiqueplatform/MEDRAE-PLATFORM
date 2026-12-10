@@ -416,6 +416,8 @@ const FOOTER_HIDDEN_PREFIXES = [
   "/workbench",
   "/wrapped",
   "/challenge",
+  "/nsc",
+  "/contribute",
 ];
 
 // Full-screen pages where the floating mini music player should not render

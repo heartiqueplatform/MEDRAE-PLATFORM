@@ -36,6 +36,7 @@ import { UnitDetailsModal } from "@/components/MedraeQuizzes/UnitDetailsModal";
 import { type CategoryType } from "@/components/MedraeQuizzes/shared";
 import { QuizSearchModal } from "@/components/MedraeQuizzes/QuizSearchModal";
 import { haptic } from "@/lib/haptics";
+import { FloatingContributeButton } from "@/components/MedraeQuizzes/FloatingContributeButton";
 // ═══════════════════════════════════════════════════════════
 // LOCAL MIRROR
 // ═══════════════════════════════════════════════════════════
@@ -770,7 +771,7 @@ export function MedraeQuizzes() {
           </div>
         </div>
       </div>
-
+      <FloatingContributeButton />
       <FloatingCategoryButton
         activeCategory={activeCategory}
         onSelect={(cat) => {
