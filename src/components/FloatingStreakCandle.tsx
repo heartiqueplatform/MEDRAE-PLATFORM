@@ -19,12 +19,28 @@ import {
     Clock,
     BookOpen,
 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { CenteredModal } from "@/components/ui/CenteredModal";
 
 import {
     getMyReferralCode,
     getMyReferralStats,
     type ReferralStats,
 } from "@/lib/referrals";
+
+import SuccessLottie from "@/components/lottie/SuccessLottie";
+
+// ============================================
+// ⚡ TEST TOGGLE — flip to false before shipping
+// ============================================
+const TEST_MODE_ALWAYS_SHOW_WELCOME = false;
+
+// ============================================
+// CACHE CONFIG — aggressive caching to save egress
+// ============================================
+const STREAK_TTL_MS = 6 * 60 * 60 * 1000;      // 6h
+const REFERRAL_TTL_MS = 12 * 60 * 60 * 1000;   // 12h
+const MESSAGES_CACHE_TTL_MS = 60 * 60 * 1000;  // 60 min
 
 // ============================================
 // GREETING + MEDRAE HELPERS
@@ -148,9 +164,9 @@ const loadShareImageFile = async (): Promise<File | null> => {
 
 // ─── Cache keys ───
 const MESSAGES_CACHE_KEY = "emotion_messages_cache_v4";
-const MESSAGES_CACHE_TTL_MS = 30 * 60 * 1000;
 const STREAK_CACHE_KEY = "streak_cache";
 const BEST_STREAK_CACHE_KEY = "best_streak_cache";
+const REFERRAL_CACHE_KEY = "referral_cache_v1";
 const QUEUED_POSTS_KEY = "emotion_queued_posts_v1";
 const QUEUED_LIKES_KEY = "emotion_queued_likes_v1";
 const FETCH_TIMEOUT_MS = 5000;
@@ -179,9 +195,6 @@ const safeGetItem = (key: string): string | null => {
 const safeSetItem = (key: string, value: string): void => {
     try { localStorage.setItem(key, value); } catch { }
 };
-const safeRemoveItem = (key: string): void => {
-    try { localStorage.removeItem(key); } catch { }
-};
 const todayStr = () => new Date().toISOString().split("T")[0];
 
 const readCachedMessages = (): StudentMessage[] | null => {
@@ -199,6 +212,27 @@ const readCachedMessages = (): StudentMessage[] | null => {
 const writeCachedMessages = (msgs: StudentMessage[]) => {
     if (!msgs || msgs.length === 0) return;
     safeSetItem(MESSAGES_CACHE_KEY, JSON.stringify({ data: msgs, ts: Date.now() }));
+};
+
+// ─── Referral cache ───
+interface ReferralCache {
+    code: string | null;
+    stats: ReferralStats | null;
+    ts: number;
+}
+
+const readCachedReferral = (): ReferralCache | null => {
+    try {
+        const raw = safeGetItem(REFERRAL_CACHE_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw) as ReferralCache;
+        if (Date.now() - (parsed.ts || 0) > REFERRAL_TTL_MS) return null;
+        return parsed;
+    } catch { return null; }
+};
+
+const writeCachedReferral = (code: string | null, stats: ReferralStats | null) => {
+    safeSetItem(REFERRAL_CACHE_KEY, JSON.stringify({ code, stats, ts: Date.now() }));
 };
 
 const readQueuedPosts = (): QueuedPost[] => {
@@ -296,9 +330,9 @@ const useOnlineStatus = () => {
 // ============================================
 
 const OfflineBanner = ({ pendingCount }: { pendingCount: number }) => (
-    <div className="px-5 py-2 bg-amber-50 dark:bg-amber-950/30 flex items-center justify-center gap-2">
-        <WifiOff size={13} className="text-amber-600 dark:text-amber-400" />
-        <p className="text-[11px] text-amber-700 dark:text-amber-300">
+    <div className="px-4 py-1.5 bg-amber-50 dark:bg-amber-950/30 flex items-center justify-center gap-2">
+        <WifiOff size={12} className="text-amber-600 dark:text-amber-400" />
+        <p className="text-[10.5px] text-amber-700 dark:text-amber-300">
             {pendingCount > 0
                 ? `Offline · ${pendingCount} ${pendingCount === 1 ? "item" : "items"} will sync`
                 : "Offline · showing saved data"}
@@ -384,128 +418,129 @@ const ReferralShareModal = memo(
             handleCopy();
         }, [referralCode, shareUrl, handleCopy]);
 
-        if (!isOpen) return null;
-
         return (
-            <div className="fixed inset-0 z-[100000] flex items-end sm:items-center justify-center p-0 sm:p-4">
-                <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
+            <CenteredModal
+                open={isOpen}
+                onClose={onClose}
+                hideHeader
+                maxWidthClass="max-w-md"
+                maxHeight="90vh"
+                fullBleedTop
+            >
+                <div className="bg-gradient-to-br from-violet-600 via-purple-600 to-fuchsia-600 px-5 py-5 relative overflow-hidden">
+                    <div className="absolute -top-12 -right-12 w-40 h-40 bg-white/10 rounded-full blur-2xl pointer-events-none" />
 
-                <div className="relative w-full sm:max-w-md bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-3xl overflow-hidden flex flex-col max-h-[92vh] sm:max-h-[85vh] animate-in slide-in-from-bottom sm:zoom-in-95 duration-300">
-                    <div className="bg-gradient-to-br from-violet-600 via-purple-600 to-fuchsia-600 p-5 relative">
-                        <div className="absolute -top-12 -right-12 w-40 h-40 bg-white/10 rounded-full blur-2xl pointer-events-none" />
+                    <button
+                        onClick={onClose}
+                        aria-label="Close"
+                        className="absolute top-3 right-3 p-2 rounded-full text-white/80 hover:text-white hover:bg-white/10 transition-colors"
+                    >
+                        <X size={16} />
+                    </button>
 
-                        <button
-                            onClick={onClose}
-                            aria-label="Close"
-                            className="absolute top-3 right-3 p-2 rounded-full text-white/80 hover:text-white hover:bg-white/10 transition-colors"
-                        >
-                            <X size={18} />
-                        </button>
+                    <div className="relative">
+                        <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider bg-white/20 backdrop-blur px-2 py-0.5 rounded-full text-white mb-2">
+                            <Flame size={10} /> Limited reward
+                        </span>
 
-                        <div className="relative">
-                            <span className="inline-flex items-center gap-1 text-[10px]   uppercase tracking-wider bg-white/20 backdrop-blur px-2 py-1 rounded-xl text-white mb-3">
-                                <Flame size={11} /> Limited reward
-                            </span>
-
-                            <h3 className="text-xl   text-white leading-tight">
-                                Get <span className="text-yellow-300">FREE Premium</span>{" "}
-                                for every friend
-                            </h3>
-                        </div>
-                    </div>
-
-                    <div className="flex-1 overflow-y-auto p-5 space-y-3">
-                        <div className="grid grid-cols-2 gap-2">
-                            <div className="rounded-xl bg-slate-50 dark:bg-slate-800 p-3 text-center">
-                                <p className="text-3xl   text-violet-600 dark:text-violet-400 leading-none">+2</p>
-                                <p className="text-[10px] font-bold uppercase tracking-wide mt-1 text-slate-500 dark:text-slate-400">
-                                    Days for you
-                                </p>
-                            </div>
-                            <div className="rounded-xl bg-slate-50 dark:bg-slate-800 p-3 text-center">
-                                <p className="text-3xl   text-emerald-600 dark:text-emerald-400 leading-none">+1</p>
-                                <p className="text-[10px] font-bold uppercase tracking-wide mt-1 text-slate-500 dark:text-slate-400">
-                                    Day for them
-                                </p>
-                            </div>
-                        </div>
-
-                        <div className="rounded-xl bg-slate-50 dark:bg-slate-800 p-3 space-y-2">
-                            <div className="flex items-start gap-2">
-                                <Clock className="w-3.5 h-3.5 text-violet-500 flex-shrink-0 mt-0.5" />
-                                <p className="text-xs font-semibold text-slate-900 dark:text-white">
-                                    Premium <strong>stacks</strong> — 5 friends = 10 days free
-                                </p>
-                            </div>
-                            <div className="flex items-start gap-2">
-                                <BookOpen className="w-3.5 h-3.5 text-violet-500 flex-shrink-0 mt-0.5" />
-                                <p className="text-xs font-semibold text-slate-900 dark:text-white">
-                                    More days = more practice questions &amp; analytics
-                                </p>
-                            </div>
-                        </div>
-
-                        {referralStats && referralStats.invites > 0 && (
-                            <div className="rounded-xl bg-slate-50 dark:bg-slate-800 p-3 flex items-center justify-center gap-4 text-[11px] font-bold text-slate-900 dark:text-white">
-                                <span className="flex items-center gap-1">
-                                    <Users className="w-3 h-3 text-emerald-600" />
-                                    {referralStats.invites} joined
-                                </span>
-                                <span className="text-slate-300 dark:text-slate-600">·</span>
-                                <span className="flex items-center gap-1">
-                                    <Gift className="w-3 h-3 text-violet-600" />
-                                    {referralStats.daysEarned} days earned
-                                </span>
-                            </div>
-                        )}
-                    </div>
-
-                    <div className="p-5 pt-3 space-y-2">
-                        <button
-                            onClick={handleShareWhatsApp}
-                            disabled={!referralCode}
-                            className="w-full py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm flex items-center justify-center gap-2 active:scale-[0.98] transition-transform disabled:opacity-40"
-                        >
-                            <Share2 size={16} />
-                            Share on WhatsApp
-                        </button>
-
-                        <div className="grid grid-cols-3 gap-2">
-                            <button
-                                onClick={handleShareTelegram}
-                                disabled={!referralCode}
-                                className="h-11 rounded-2xl bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white font-bold text-xs flex flex-col items-center justify-center gap-0.5 active:scale-[0.97] transition-transform disabled:opacity-40"
-                            >
-                                <Send size={14} />
-                                Telegram
-                            </button>
-                            <button
-                                onClick={handleShareNative}
-                                disabled={!referralCode}
-                                className="h-11 rounded-2xl bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white font-bold text-xs flex flex-col items-center justify-center gap-0.5 active:scale-[0.97] transition-transform disabled:opacity-40"
-                            >
-                                <Flame size={14} />
-                                More
-                            </button>
-                            <button
-                                onClick={handleCopy}
-                                disabled={!referralCode}
-                                className="h-11 rounded-2xl bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white font-bold text-xs flex flex-col items-center justify-center gap-0.5 active:scale-[0.97] transition-transform disabled:opacity-40"
-                            >
-                                {copied ? <Check size={14} /> : <Copy size={14} />}
-                                {copied ? "Copied" : "Copy"}
-                            </button>
-                        </div>
-
-                        <button
-                            onClick={onClose}
-                            className="w-full text-center text-[11px] font-bold text-slate-400 py-1"
-                        >
-                            Maybe later
-                        </button>
+                        <h3 className="text-lg font-semibold text-white leading-tight">
+                            Get <span className="text-yellow-300">FREE Premium</span>{" "}
+                            for every friend
+                        </h3>
                     </div>
                 </div>
-            </div>
+
+                <div className="px-5 py-4 space-y-2.5">
+                    <div className="grid grid-cols-2 gap-2">
+                        <div className="rounded-xl bg-slate-50 dark:bg-slate-800 px-3 py-2.5 text-center">
+                            <p className="text-2xl font-bold text-violet-600 dark:text-violet-400 leading-none">+2</p>
+                            <p className="text-[9.5px] font-semibold uppercase tracking-wide mt-1 text-slate-500 dark:text-slate-400">
+                                Days for you
+                            </p>
+                        </div>
+                        <div className="rounded-xl bg-slate-50 dark:bg-slate-800 px-3 py-2.5 text-center">
+                            <p className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 leading-none">+1</p>
+                            <p className="text-[9.5px] font-semibold uppercase tracking-wide mt-1 text-slate-500 dark:text-slate-400">
+                                Day for them
+                            </p>
+                        </div>
+                    </div>
+
+                    <div className="rounded-xl bg-slate-50 dark:bg-slate-800 px-3 py-2.5 space-y-1.5">
+                        <div className="flex items-start gap-2">
+                            <Clock className="w-3.5 h-3.5 text-violet-500 flex-shrink-0 mt-0.5" />
+                            <p className="text-[11.5px] font-medium text-slate-900 dark:text-white leading-snug">
+                                Premium <strong>stacks</strong> — 5 friends = 10 days free
+                            </p>
+                        </div>
+                        <div className="flex items-start gap-2">
+                            <BookOpen className="w-3.5 h-3.5 text-violet-500 flex-shrink-0 mt-0.5" />
+                            <p className="text-[11.5px] font-medium text-slate-900 dark:text-white leading-snug">
+                                More days = more practice questions &amp; analytics
+                            </p>
+                        </div>
+                    </div>
+
+                    {referralStats && referralStats.invites > 0 && (
+                        <div className="rounded-xl bg-slate-50 dark:bg-slate-800 px-3 py-2 flex items-center justify-center gap-3 text-[10.5px] font-semibold text-slate-900 dark:text-white">
+                            <span className="flex items-center gap-1">
+                                <Users className="w-3 h-3 text-emerald-600" />
+                                {referralStats.invites} joined
+                            </span>
+                            <span className="text-slate-300 dark:text-slate-600">·</span>
+                            <span className="flex items-center gap-1">
+                                <Gift className="w-3 h-3 text-violet-600" />
+                                {referralStats.daysEarned} days earned
+                            </span>
+                        </div>
+                    )}
+                </div>
+
+                <div className="px-5 pt-2 pb-4 space-y-2">
+                    <button
+                        onClick={handleShareWhatsApp}
+                        disabled={!referralCode}
+                        className="w-full h-11 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-[13px] flex items-center justify-center gap-2 active:scale-[0.98] transition-transform disabled:opacity-40"
+                    >
+                        <Share2 size={15} />
+                        Share on WhatsApp
+                    </button>
+
+                    <div className="grid grid-cols-3 gap-1.5">
+                        <button
+                            onClick={handleShareTelegram}
+                            disabled={!referralCode}
+                            className="h-10 rounded-xl bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white font-semibold text-[11px] flex flex-col items-center justify-center gap-0.5 active:scale-[0.97] transition-transform disabled:opacity-40"
+                        >
+                            <Send size={13} />
+                            Telegram
+                        </button>
+                        <button
+                            onClick={handleShareNative}
+                            disabled={!referralCode}
+                            className="h-10 rounded-xl bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white font-semibold text-[11px] flex flex-col items-center justify-center gap-0.5 active:scale-[0.97] transition-transform disabled:opacity-40"
+                        >
+                            <Flame size={13} />
+                            More
+                        </button>
+                        <button
+                            onClick={handleCopy}
+                            disabled={!referralCode}
+                            className="h-10 rounded-xl bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white font-semibold text-[11px] flex flex-col items-center justify-center gap-0.5 active:scale-[0.97] transition-transform disabled:opacity-40"
+                        >
+                            {copied ? <Check size={13} /> : <Copy size={13} />}
+                            {copied ? "Copied" : "Copy"}
+                        </button>
+                    </div>
+
+                    <button
+                        onClick={onClose}
+                        className="w-full text-center text-[11px] font-medium text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 py-1 transition-colors"
+                    >
+                        Maybe later
+                    </button>
+                </div>
+            </CenteredModal>
         );
     }
 );
@@ -547,107 +582,103 @@ const StreakWelcomeModal = memo(
         const greeting = getTimeGreeting(new Date().getHours());
         const dateLine = new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
         const clock = new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
-        const canResuscitate = bestStreak > streak && streak > 0;
-        return (
-            <div className="fixed inset-0 z-[99998] flex items-end sm:items-center justify-center p-0 sm:p-4">
-                <div
-                    className="absolute inset-0 bg-black/50 backdrop-blur-sm"
-                    onClick={onClose}
-                />
+        const canResuscitate = bestStreak > 0 && bestStreak > streak;
 
-                <div className="relative w-full sm:max-w-sm bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-3xl overflow-hidden animate-in slide-in-from-bottom sm:zoom-in-95 duration-300">
+        return (
+            <CenteredModal
+                open
+                onClose={onClose}
+                hideHeader
+                maxWidthClass="max-w-sm"
+                maxHeight="90vh"
+            >
+                {!isOnline && <OfflineBanner pendingCount={pendingCount} />}
+
+                {/* ── HERO ── */}
+                <div className="px-5 pt-5 pb-3 text-center">
+                    {streak > 0 && (
+                        <div className="relative w-24 h-24 mx-auto -mt-1 mb-1">
+                            <div className="absolute inset-0">
+                                <SuccessLottie loop={false} />
+                            </div>
+                        </div>
+                    )}
+
+                    <h2 className="text-lg font-semibold text-slate-900 dark:text-white leading-tight">
+                        {greeting}, {name}
+                    </h2>
+                    <p className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5">
+                        {dateLine} · {clock}
+                    </p>
+
+                    <div className="mt-3 inline-flex items-baseline justify-center gap-1.5">
+                        <Flame className="w-6 h-6 text-amber-500 self-center" />
+                        <span className="text-4xl font-bold text-slate-900 dark:text-white tracking-tight leading-none">
+                            {streak}
+                        </span>
+                        <span className="text-sm font-medium text-slate-500 dark:text-slate-400 self-center">
+                            {streak === 1 ? "day" : "days"}
+                        </span>
+                    </div>
+
+                    {bestStreak > 0 && (
+                        <div className="mt-2 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-[10px] font-semibold text-slate-600 dark:text-slate-300">
+                            <Trophy size={10} className="text-amber-500" />
+                            Best {bestStreak}
+                        </div>
+                    )}
+
+                    <p className="mt-3 text-[13px] text-slate-600 dark:text-slate-300 leading-relaxed px-2">
+                        {message}
+                    </p>
+                </div>
+
+                {/* ── ACTIONS ── */}
+                <div className="px-5 pb-4 space-y-1.5">
+                    {canResuscitate && (
+                        <button
+                            onClick={onResuscitateClick}
+                            className="w-full h-10 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-semibold text-[12.5px] flex items-center justify-center gap-1.5 active:scale-[0.98] transition-transform"
+                        >
+                            <RefreshCw size={13} />
+                            Restore your best streak
+                        </button>
+                    )}
+
                     <button
-                        onClick={onClose}
-                        aria-label="Close"
-                        className="absolute top-3 right-3 z-10 p-2 rounded-full text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                        onClick={onShareFeeling}
+                        className="w-full h-10 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-semibold text-[12.5px] flex items-center justify-center gap-1.5 active:scale-[0.98] transition-transform"
                     >
-                        <X size={18} />
+                        <Send size={13} />
+                        Share how you feel
                     </button>
 
-                    {!isOnline && <OfflineBanner pendingCount={pendingCount} />}
-
-                    <div className="px-6 pt-8 pb-5 text-center">
-                        <h2 className="text-xl font-bold text-slate-900 dark:text-white">
-                            {greeting}, {name}
-                        </h2>
-                        <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 mb-4">
-                            {dateLine} · {clock}
-                        </p>
-
-                        <div className="inline-flex items-center justify-center gap-2 mb-2">
-                            <Flame className="w-7 h-7 text-amber-500" />
-                            <span className="text-5xl   text-slate-900 dark:text-white tracking-tight">
-                                {streak}
-                            </span>
-                        </div>
-
-                        <p className="text-sm font-medium text-slate-500 dark:text-slate-400">
-                            {streak === 1 ? "day" : "days"} in a row
-                        </p>
-
-                        <p className="mt-3 text-base text-slate-700 dark:text-slate-300 leading-relaxed">
-                            {message}
-                        </p>
-
-                        {bestStreak > 0 && (
-                            <div className="mt-4 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                                <Trophy size={12} className="text-amber-500" />
-                                Best: {bestStreak} days
-                            </div>
-                        )}
-
-                        {canResuscitate && (
-                            <button
-                                onClick={onResuscitateClick}
-                                className="mt-5 w-full py-3 rounded-2xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-semibold text-sm flex items-center justify-center gap-2 active:scale-[0.98] transition-transform"
-                            >
-                                <RefreshCw size={15} />
-                                Restore your best streak
-                            </button>
-                        )}
-                    </div>
-
-                    <div className="px-6 pb-6 space-y-2">
-                        {hasReferral && (
-                            <button
-                                onClick={onOpenReferral}
-                                className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-violet-600 to-purple-600 hover:from-violet-700 hover:to-purple-700 text-white font-bold text-sm flex items-center justify-between px-4 active:scale-[0.98] transition-transform"
-                            >
-                                <span className="flex items-center gap-2">
-                                    <Gift size={16} />
-                                    Share &amp; earn Premium
-                                </span>
-                                <span className="text-[11px]   bg-white/20 backdrop-blur px-2 py-1 rounded-lg">
-                                    +2 days
-                                </span>
-                            </button>
-                        )}
-
-                        <button
-                            onClick={onShareFeeling}
-                            className="w-full py-3.5 rounded-2xl bg-amber-500 hover:bg-amber-600 text-white font-semibold text-sm flex items-center justify-center gap-2 active:scale-[0.98] transition-transform"
-                        >
-                            <Send size={15} />
-                            Share how you feel
-                        </button>
-
+                    <div className="grid grid-cols-2 gap-1.5">
                         <button
                             onClick={onViewCommunity}
-                            className="w-full py-3 rounded-2xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-semibold text-sm flex items-center justify-center gap-2 active:scale-[0.98] transition-colors"
+                            className="h-10 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-semibold text-[12px] flex items-center justify-center gap-1.5 active:scale-[0.98] transition-colors"
                         >
-                            <Users size={15} />
-                            See what others feel
+                            <Users size={13} />
+                            Community
+                        </button>
+                        <button
+                            onClick={onOpenReferral}
+                            disabled={!hasReferral}
+                            className="h-10 rounded-xl bg-gradient-to-r from-violet-600 to-purple-600 hover:from-violet-700 hover:to-purple-700 text-white font-semibold text-[12px] flex items-center justify-center gap-1.5 active:scale-[0.98] transition-transform disabled:opacity-40 disabled:cursor-not-allowed"
+                        >
+                            <Gift size={13} />
+                            Earn Premium
                         </button>
                     </div>
-
-                    <div className="px-6 pb-5">
-                        <p className="text-[10px] text-center text-slate-400 dark:text-slate-500 flex items-center justify-center gap-1">
-                            <Sparkles size={10} />
-                            One check-in a day. That's it.
-                        </p>
-                    </div>
                 </div>
-            </div>
+
+                <div className="px-5 pb-3">
+                    <p className="text-[9.5px] text-center text-slate-400 dark:text-slate-500 flex items-center justify-center gap-1">
+                        <Sparkles size={9} />
+                        One check-in a day. That's it.
+                    </p>
+                </div>
+            </CenteredModal>
         );
     }
 );
@@ -676,109 +707,93 @@ const CommunityFeedModal = memo(
         onShareFeeling: () => void;
     }) => {
         return (
-            <div className="fixed inset-0 z-[99999] flex items-end sm:items-center justify-center p-0 sm:p-4">
-                <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={onClose} />
+            <CenteredModal
+                open
+                onClose={onClose}
+                title="Community pulse"
+                subtitle="Real feelings from real students"
+                maxWidthClass="max-w-md"
+                maxHeight="90vh"
+            >
+                {!isOnline && <OfflineBanner pendingCount={pendingCount} />}
 
-                <div className="relative w-full sm:max-w-md bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-3xl overflow-hidden flex flex-col max-h-[92vh] sm:max-h-[85vh] animate-in slide-in-from-bottom sm:zoom-in-95 duration-300">
-                    <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
-                        <div>
-                            <h2 className="text-base font-bold text-slate-900 dark:text-white">
-                                Community pulse
-                            </h2>
-                            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                                Real feelings from real students
+                <div className="flex-1 overflow-y-auto px-4 py-3 space-y-2">
+                    {isLoading && messages.length === 0 && (
+                        <>
+                            {[0, 1, 2].map((i) => (
+                                <div
+                                    key={i}
+                                    className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/50 animate-pulse"
+                                >
+                                    <div className="h-2.5 w-20 bg-slate-200 dark:bg-slate-700 rounded mb-2.5" />
+                                    <div className="h-2.5 w-full bg-slate-200 dark:bg-slate-700 rounded mb-1.5" />
+                                    <div className="h-2.5 w-2/3 bg-slate-200 dark:bg-slate-700 rounded" />
+                                </div>
+                            ))}
+                        </>
+                    )}
+
+                    {!isLoading && messages.length === 0 && (
+                        <div className="text-center py-12">
+                            <p className="text-[13px] text-slate-500 dark:text-slate-400">
+                                No messages yet. Be the first.
                             </p>
                         </div>
-                        <button
-                            onClick={onClose}
-                            aria-label="Close"
-                            className="p-2 rounded-full text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                        >
-                            <X size={18} />
-                        </button>
-                    </div>
+                    )}
 
-                    {!isOnline && <OfflineBanner pendingCount={pendingCount} />}
-
-                    <div className="flex-1 overflow-y-auto px-4 py-3 space-y-2">
-                        {isLoading && messages.length === 0 && (
-                            <>
-                                {[0, 1, 2].map((i) => (
-                                    <div
-                                        key={i}
-                                        className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 animate-pulse"
-                                    >
-                                        <div className="h-3 w-24 bg-slate-200 dark:bg-slate-700 rounded mb-3" />
-                                        <div className="h-3 w-full bg-slate-200 dark:bg-slate-700 rounded mb-2" />
-                                        <div className="h-3 w-2/3 bg-slate-200 dark:bg-slate-700 rounded" />
-                                    </div>
-                                ))}
-                            </>
-                        )}
-
-                        {!isLoading && messages.length === 0 && (
-                            <div className="text-center py-12">
-                                <p className="text-sm text-slate-500 dark:text-slate-400">
-                                    No messages yet. Be the first.
-                                </p>
-                            </div>
-                        )}
-
-                        {messages.map((msg) => {
-                            const cfg = EMOTION_CONFIG[msg.emotion_type] ?? EMOTION_CONFIG.motivated;
-                            return (
-                                <div
-                                    key={msg.id}
-                                    className={`p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 ${msg.pending ? "opacity-60" : ""
-                                        }`}
-                                >
-                                    <div className="flex items-center gap-2 mb-2">
-                                        <span className="text-lg">{cfg.emoji}</span>
-                                        <span className="text-xs font-semibold text-slate-700 dark:text-slate-300 truncate">
-                                            {msg.display_name}
-                                        </span>
-                                        <span className="text-[10px] text-slate-400 dark:text-slate-500 ml-auto">
-                                            {msg.pending
-                                                ? "sending..."
-                                                : new Date(msg.created_at).toLocaleTimeString([], {
-                                                    hour: "2-digit",
-                                                    minute: "2-digit",
-                                                })}
-                                        </span>
-                                    </div>
-
-                                    <p className="text-sm text-slate-700 dark:text-slate-200 leading-relaxed break-words">
-                                        {msg.message}
-                                    </p>
-
-                                    <div className="mt-3 flex items-center justify-between">
-                                        <span className="text-[10px] uppercase tracking-wide font-semibold text-slate-400 dark:text-slate-500">
-                                            {cfg.label}
-                                        </span>
-                                        <button
-                                            onClick={() => onLike(msg.id)}
-                                            disabled={msg.pending}
-                                            className="text-xs font-semibold text-slate-500 dark:text-slate-400 hover:text-red-500 disabled:opacity-40 transition-colors"
-                                        >
-                                            ♥ {msg.likes_count || 0}
-                                        </button>
-                                    </div>
+                    {messages.map((msg) => {
+                        const cfg = EMOTION_CONFIG[msg.emotion_type] ?? EMOTION_CONFIG.motivated;
+                        return (
+                            <div
+                                key={msg.id}
+                                className={`p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/50 ${msg.pending ? "opacity-60" : ""}`}
+                            >
+                                <div className="flex items-center gap-2 mb-1.5">
+                                    <span className="text-base leading-none">{cfg.emoji}</span>
+                                    <span className="text-[11.5px] font-semibold text-slate-700 dark:text-slate-300 truncate">
+                                        {msg.display_name}
+                                    </span>
+                                    <span className="text-[9.5px] text-slate-400 dark:text-slate-500 ml-auto tabular-nums">
+                                        {msg.pending
+                                            ? "sending…"
+                                            : new Date(msg.created_at).toLocaleTimeString([], {
+                                                hour: "2-digit",
+                                                minute: "2-digit",
+                                            })}
+                                    </span>
                                 </div>
-                            );
-                        })}
-                    </div>
 
-                    <div className="p-4 border-t border-slate-100 dark:border-slate-800">
-                        <button
-                            onClick={onShareFeeling}
-                            className="w-full py-3 rounded-2xl bg-amber-500 hover:bg-amber-600 text-white font-semibold text-sm flex items-center justify-center gap-2 active:scale-[0.98] transition-transform"
-                        >
-                            <Send size={15} />
-                            Share your feeling
-                        </button>
-                    </div>
+                                <p className="text-[12.5px] text-slate-700 dark:text-slate-200 leading-relaxed break-words">
+                                    {msg.message}
+                                </p>
+
+                                <div className="mt-2.5 flex items-center justify-between">
+                                    <span className="text-[9px] uppercase tracking-wider font-semibold text-slate-400 dark:text-slate-500">
+                                        {cfg.label}
+                                    </span>
+                                    <button
+                                        onClick={() => onLike(msg.id)}
+                                        disabled={msg.pending}
+                                        className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 hover:text-red-500 disabled:opacity-40 transition-colors"
+                                    >
+                                        ♥ {msg.likes_count || 0}
+                                    </button>
+                                </div>
+                            </div>
+                        );
+                    })}
                 </div>
-            </div>
+
+                <div className="px-4 py-3 border-t border-slate-100 dark:border-slate-800">
+                    <button
+                        onClick={onShareFeeling}
+                        className="w-full h-10 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-semibold text-[12.5px] flex items-center justify-center gap-1.5 active:scale-[0.98] transition-transform"
+                    >
+                        <Send size={13} />
+                        Share your feeling
+                    </button>
+                </div>
+            </CenteredModal>
         );
     }
 );
@@ -824,36 +839,26 @@ const EmotionPostModal = memo(
             }
         }, [message, selectedEmotion, isAnonymous, onSubmit, onClose]);
 
-        if (!isOpen) return null;
-
         return (
-            <div className="fixed inset-0 z-[100000] flex items-end sm:items-center justify-center p-0 sm:p-4">
-                <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
-
-                <div className="relative w-full sm:max-w-md bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-3xl p-5 max-h-[92vh] overflow-y-auto animate-in slide-in-from-bottom sm:zoom-in-95 duration-300">
-                    <div className="flex items-center justify-between mb-4">
-                        <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                            How are you feeling?
-                        </h3>
-                        <button
-                            onClick={onClose}
-                            aria-label="Close"
-                            className="p-2 rounded-full text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                        >
-                            <X size={18} />
-                        </button>
-                    </div>
-
+            <CenteredModal
+                open={isOpen}
+                onClose={onClose}
+                hideHeader
+                maxWidthClass="max-w-md"
+                maxHeight="90vh"
+                fullBleedTop
+            >
+                <div className="px-5 pb-5">
                     {!isOnline && (
-                        <div className="mb-3 p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/30 flex items-start gap-2">
-                            <WifiOff size={13} className="text-amber-600 mt-0.5 flex-shrink-0" />
-                            <p className="text-[11px] text-amber-700 dark:text-amber-300 leading-relaxed">
+                        <div className="mb-3 px-3 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/30 flex items-start gap-2">
+                            <WifiOff size={12} className="text-amber-600 mt-0.5 flex-shrink-0" />
+                            <p className="text-[10.5px] text-amber-700 dark:text-amber-300 leading-snug">
                                 You're offline. This will post automatically when you reconnect.
                             </p>
                         </div>
                     )}
 
-                    <div className="grid grid-cols-5 gap-1.5 mb-4">
+                    <div className="grid grid-cols-5 gap-1.5 mb-3">
                         {emotionOptions.map(([key, cfg]) => (
                             <button
                                 key={key}
@@ -863,8 +868,8 @@ const EmotionPostModal = memo(
                                     : "hover:bg-slate-50 dark:hover:bg-slate-800"
                                     }`}
                             >
-                                <div className="text-xl">{cfg.emoji}</div>
-                                <div className="text-[9px] font-medium text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                                <div className="text-lg leading-none">{cfg.emoji}</div>
+                                <div className="text-[8.5px] font-medium text-slate-500 dark:text-slate-400 mt-1 truncate">
                                     {cfg.label.slice(0, 4)}
                                 </div>
                             </button>
@@ -874,12 +879,12 @@ const EmotionPostModal = memo(
                     <textarea
                         value={message}
                         onChange={(e) => setMessage(e.target.value)}
-                        placeholder="Say it in your own words..."
-                        className="w-full p-3 rounded-2xl bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-200 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-amber-500 transition-all"
+                        placeholder="Say it in your own words…"
+                        className="w-full p-3 rounded-xl bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-200 text-[12.5px] resize-none focus:outline-none focus:ring-2 focus:ring-amber-500 transition-all leading-relaxed"
                         rows={3}
                         maxLength={200}
                     />
-                    <div className="text-right text-[10px] text-slate-400 mt-1">
+                    <div className="text-right text-[9.5px] text-slate-400 mt-1 tabular-nums">
                         {message.length}/200
                     </div>
 
@@ -888,9 +893,9 @@ const EmotionPostModal = memo(
                             type="checkbox"
                             checked={isAnonymous}
                             onChange={(e) => setIsAnonymous(e.target.checked)}
-                            className="w-4 h-4 rounded accent-amber-500"
+                            className="w-3.5 h-3.5 rounded accent-amber-500"
                         />
-                        <span className="text-xs text-slate-600 dark:text-slate-400">
+                        <span className="text-[11.5px] text-slate-600 dark:text-slate-400">
                             Post anonymously
                         </span>
                     </label>
@@ -898,16 +903,16 @@ const EmotionPostModal = memo(
                     <button
                         onClick={handleSubmit}
                         disabled={!message.trim() || isSubmitting}
-                        className="w-full mt-4 py-3 rounded-2xl bg-amber-500 hover:bg-amber-600 text-white font-semibold text-sm transition-colors disabled:opacity-40 disabled:cursor-not-allowed active:scale-[0.98]"
+                        className="w-full h-10 mt-4 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-semibold text-[12.5px] transition-colors disabled:opacity-40 disabled:cursor-not-allowed active:scale-[0.98]"
                     >
                         {isSubmitting
-                            ? "Posting..."
+                            ? "Posting…"
                             : isOnline
                                 ? "Share feeling"
                                 : "Save for later"}
                     </button>
                 </div>
-            </div>
+            </CenteredModal>
         );
     }
 );
@@ -921,25 +926,19 @@ export default function StreakCandleWelcome() {
     const isOnline = useOnlineStatus();
     const navigate = useNavigate();
 
-    // ─── First name — cache first, then Supabase, then listen for updates ───
     const [firstName, setFirstName] = useState<string>("Nurse");
 
     useEffect(() => {
         if (typeof window === "undefined") return;
 
-        // 1. Try every cache key your app writes to, in priority order
         const readCached = (): string | null => {
-            const keys = [
-                "profile_cache_v1",
-                "app_user_profile_cache",
-                "userProfile",
-            ];
+            const keys = ["profile_cache_v1", "app_user_profile_cache", "userProfile"];
             for (const key of keys) {
                 try {
                     const raw = localStorage.getItem(key);
                     if (!raw) continue;
                     const parsed = JSON.parse(raw);
-                    const data = parsed?.data ?? parsed;   // some caches wrap in { data, ts }
+                    const data = parsed?.data ?? parsed;
                     const name = data?.name;
                     if (name && name !== "Unknown User" && name !== "Unknown") {
                         return String(name).split(" ")[0];
@@ -954,7 +953,6 @@ export default function StreakCandleWelcome() {
         const cached = readCached();
         if (cached) setFirstName(cached);
 
-        // 2. Fire a Supabase fetch — authoritative, overwrites cache if newer
         if (!user?.id) return;
         let cancelled = false;
 
@@ -975,7 +973,6 @@ export default function StreakCandleWelcome() {
         return () => { cancelled = true; };
     }, [user?.id]);
 
-    // 3. React to profile updates elsewhere in the app
     useEffect(() => {
         const onProfileUpdate = (e: Event) => {
             const detail = (e as CustomEvent<{ profile?: { name?: string } }>).detail;
@@ -997,9 +994,7 @@ export default function StreakCandleWelcome() {
             const raw = safeGetItem(STREAK_CACHE_KEY);
             if (!raw) return 0;
             const parsed = JSON.parse(raw);
-            if (parsed.date === todayStr() && typeof parsed.streakValue === "number") {
-                return parsed.streakValue;
-            }
+            if (typeof parsed.streakValue === "number") return parsed.streakValue;
         } catch { }
         return 0;
     })();
@@ -1009,12 +1004,13 @@ export default function StreakCandleWelcome() {
             const raw = safeGetItem(BEST_STREAK_CACHE_KEY);
             if (!raw) return 0;
             const parsed = JSON.parse(raw);
-            if (parsed.date === todayStr() && typeof parsed.bestValue === "number") {
-                return parsed.bestValue;
-            }
+            if (typeof parsed.bestValue === "number") return parsed.bestValue;
         } catch { }
         return 0;
     })();
+
+    // Hydrate referral from cache immediately
+    const cachedReferral = readCachedReferral();
 
     const [streak, setStreak] = useState(initialStreak);
     const [bestStreak, setBestStreak] = useState(initialBestStreak);
@@ -1023,8 +1019,8 @@ export default function StreakCandleWelcome() {
     const [showPostModal, setShowPostModal] = useState(false);
     const [showReferralModal, setShowReferralModal] = useState(false);
 
-    const [referralCode, setReferralCode] = useState<string | null>(null);
-    const [referralStats, setReferralStats] = useState<ReferralStats | null>(null);
+    const [referralCode, setReferralCode] = useState<string | null>(cachedReferral?.code ?? null);
+    const [referralStats, setReferralStats] = useState<ReferralStats | null>(cachedReferral?.stats ?? null);
 
     const [messages, setMessages] = useState<StudentMessage[]>(() => {
         const cached = readCachedMessages();
@@ -1041,15 +1037,23 @@ export default function StreakCandleWelcome() {
     const flushingRef = useRef(false);
 
     const saveStreakToCache = useCallback((streakValue: number, bestValue?: number) => {
-        safeSetItem(STREAK_CACHE_KEY, JSON.stringify({ streakValue, date: todayStr() }));
+        safeSetItem(STREAK_CACHE_KEY, JSON.stringify({ streakValue, date: todayStr(), ts: Date.now() }));
         if (typeof bestValue === "number") {
-            safeSetItem(BEST_STREAK_CACHE_KEY, JSON.stringify({ bestValue, date: todayStr() }));
+            safeSetItem(BEST_STREAK_CACHE_KEY, JSON.stringify({ bestValue, date: todayStr(), ts: Date.now() }));
         }
     }, []);
 
-    // ─── Fetch referral data ───
+    /* ── Referral — cache-first, fetch only if stale ── */
     useEffect(() => {
         if (!user?.id) return;
+
+        const cached = readCachedReferral();
+        if (cached) {
+            setReferralCode(cached.code);
+            setReferralStats(cached.stats);
+            return;
+        }
+
         let cancelled = false;
         (async () => {
             try {
@@ -1060,14 +1064,37 @@ export default function StreakCandleWelcome() {
                 if (cancelled) return;
                 setReferralCode(code);
                 setReferralStats(stats);
+                writeCachedReferral(code, stats);
             } catch { /* silent */ }
         })();
         return () => { cancelled = true; };
     }, [user?.id]);
 
-    // ─── Fetch streak ───
-    const fetchStreakData = useCallback(async () => {
+    /* ── Streak — cache-first (6h TTL), fetch only if stale ── */
+    const fetchStreakData = useCallback(async (force = false) => {
         if (!user?.id) return;
+
+        if (!force) {
+            try {
+                const raw = safeGetItem(STREAK_CACHE_KEY);
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    const ts = parsed?.ts ?? 0;
+                    if (Date.now() - ts < STREAK_TTL_MS && typeof parsed.streakValue === "number") {
+                        if (mounted.current) {
+                            setStreak(parsed.streakValue);
+                            const bestRaw = safeGetItem(BEST_STREAK_CACHE_KEY);
+                            if (bestRaw) {
+                                const best = JSON.parse(bestRaw);
+                                if (typeof best.bestValue === "number") setBestStreak(best.bestValue);
+                            }
+                        }
+                        return;
+                    }
+                }
+            } catch { }
+        }
+
         if (!quickOnlineCheck()) return;
         const reachable = await realReachabilityCheck(1500);
         if (!reachable) return;
@@ -1086,31 +1113,32 @@ export default function StreakCandleWelcome() {
                 .from("user_streak_summary")
                 .select("current_streak, best_streak")
                 .eq("user_id", user.id)
-                .single();
+                .maybeSingle();
 
             const { data, error } = await withTimeout(primary, FETCH_TIMEOUT_MS);
 
-            if (error) {
-                const fallback = supabase
-                    .from("login_activity")
-                    .select("streak, best_streak")
-                    .eq("user_id", user.id)
-                    .order("login_date", { ascending: false })
-                    .limit(1);
-
-                const { data: fb, error: fbErr } = await withTimeout(fallback, FETCH_TIMEOUT_MS);
-                if (!fbErr && fb && fb.length > 0) {
-                    const cs = fb[0].streak || 0;
-                    const cb = fb[0].best_streak || cs;
-                    if (mounted.current) {
-                        setStreak(cs);
-                        setBestStreak(cb);
-                        saveStreakToCache(cs, cb);
-                    }
+            if (!error && data) {
+                const cs = data.current_streak ?? 0;
+                const cb = data.best_streak ?? cs;
+                if (mounted.current) {
+                    setStreak(cs);
+                    setBestStreak(cb);
+                    saveStreakToCache(cs, cb);
                 }
-            } else if (data) {
-                const cs = data.current_streak || 0;
-                const cb = data.best_streak || cs;
+                return;
+            }
+
+            const fallback = supabase
+                .from("login_activity")
+                .select("streak, best_streak")
+                .eq("user_id", user.id)
+                .order("login_date", { ascending: false })
+                .limit(1);
+
+            const { data: fb, error: fbErr } = await withTimeout(fallback, FETCH_TIMEOUT_MS);
+            if (!fbErr && fb && fb.length > 0) {
+                const cs = fb[0].streak || 0;
+                const cb = fb[0].best_streak || cs;
                 if (mounted.current) {
                     setStreak(cs);
                     setBestStreak(cb);
@@ -1122,7 +1150,6 @@ export default function StreakCandleWelcome() {
         }
     }, [user?.id, saveStreakToCache]);
 
-    // ─── Fetch messages ───
     const fetchMessages = useCallback(async () => {
         const cached = readCachedMessages();
         if (cached && cached.length > 0) {
@@ -1194,7 +1221,6 @@ export default function StreakCandleWelcome() {
         }
     }, []);
 
-    // ─── Flush queue ───
     const flushQueue = useCallback(async () => {
         if (flushingRef.current) return;
         if (!user?.id) return;
@@ -1261,7 +1287,6 @@ export default function StreakCandleWelcome() {
         }
     }, [user?.id, fetchMessages]);
 
-    // ─── Restore queued state ───
     useEffect(() => {
         const posts = readQueuedPosts();
         const likes = readQueuedLikes();
@@ -1288,7 +1313,6 @@ export default function StreakCandleWelcome() {
         }
     }, []);
 
-    // ─── Like handler ───
     const handleLike = useCallback(async (messageId: string) => {
         if (
             messageId.startsWith("local-") ||
@@ -1322,7 +1346,6 @@ export default function StreakCandleWelcome() {
         }
     }, []);
 
-    // ─── Post handler ───
     const handlePostMessage = useCallback(
         async (message: string, emotion: EmotionType, isAnonymous: boolean) => {
             if (!user?.id) return;
@@ -1401,7 +1424,6 @@ export default function StreakCandleWelcome() {
         [user?.id]
     );
 
-    // ─── Load streak ───
     useEffect(() => {
         mounted.current = true;
         if (!user?.id) {
@@ -1434,12 +1456,11 @@ export default function StreakCandleWelcome() {
         return () => clearTimeout(t);
     }, []);
 
-    // ─── Auto-flush online ───
     useEffect(() => {
         if (isOnline && !wasOnlineRef.current) {
             flushQueue();
             if (user?.id) {
-                fetchStreakData();
+                fetchStreakData(true);
                 if (hasFetchedMessages.current) fetchMessages();
             }
         }
@@ -1450,40 +1471,15 @@ export default function StreakCandleWelcome() {
         if (isOnline && user?.id) flushQueue();
     }, [isOnline, user?.id, flushQueue]);
 
-    // ─── Streak death check (refresh bestStreak only, no modal) ───
-    useEffect(() => {
-        if (!user?.id || !isReady) return;
-        if (!isOnline) return;
-
-        let cancelled = false;
-        (async () => {
-            try {
-                const { data, error } = await supabase
-                    .from("login_activity")
-                    .select("streak, best_streak")
-                    .eq("user_id", user.id)
-                    .order("login_date", { ascending: false })
-                    .limit(1);
-
-                if (error || cancelled) return;
-                if (data && data.length > 0 && mounted.current) {
-                    const info = data[0];
-                    if (info.best_streak > bestStreak) setBestStreak(info.best_streak);
-                }
-            } catch { /* silent */ }
-        })();
-
-        return () => { cancelled = true; };
-    }, [user?.id, isReady, isOnline, bestStreak]);
-
-    // ─── Show daily streak welcome (once per calendar day, first open only) ───
     useEffect(() => {
         if (!isReady) return;
-        if (streak === 0) return;
 
         const dailyKey = `streak_welcome_shown_${todayStr()}`;
-        if (safeGetItem(dailyKey) === "1") return;
-        safeSetItem(dailyKey, "1");
+
+        if (!TEST_MODE_ALWAYS_SHOW_WELCOME) {
+            if (safeGetItem(dailyKey) === "1") return;
+            safeSetItem(dailyKey, "1");
+        }
 
         const timer = setTimeout(() => {
             setShowWelcome(true);
@@ -1491,12 +1487,11 @@ export default function StreakCandleWelcome() {
                 hasFetchedMessages.current = true;
                 fetchMessages();
             }
-        }, 500);
+        }, TEST_MODE_ALWAYS_SHOW_WELCOME ? 300 : 500);
 
         return () => clearTimeout(timer);
-    }, [isReady, streak, fetchMessages]);
+    }, [isReady, fetchMessages]);
 
-    // ─── Handlers ───
     const handleOpenResuscitation = useCallback(() => {
         setShowWelcome(false);
         navigate("/streak/restore");
@@ -1514,7 +1509,6 @@ export default function StreakCandleWelcome() {
     }, []);
     const handleClosePost = useCallback(() => setShowPostModal(false), []);
 
-    // ─── Referral handlers ───
     const handleOpenReferral = useCallback(() => {
         setShowWelcome(false);
         setShowReferralModal(true);

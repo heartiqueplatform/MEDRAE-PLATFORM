@@ -28,6 +28,7 @@ interface CenteredModalProps {
     className?: string;
     /** Disable backdrop-close + drag-dismiss (useful while uploading). Default false. */
     locked?: boolean;
+    fullBleedTop?: boolean;
 }
 
 export function CenteredModal({
@@ -44,6 +45,7 @@ export function CenteredModal({
     bodyClassName = "",
     className = "",
     locked = false,
+    fullBleedTop = false,
 }: CenteredModalProps) {
     const dragControls = useDragControls();
 
@@ -153,19 +155,19 @@ export function CenteredModal({
                                 onClose();
                         }}
                         className={`sm:hidden fixed left-0 right-0 bottom-0 z-[2147483647]
-                                    rounded-t-3xl bg-white dark:bg-[#161b22]
-                                    flex flex-col will-change-transform
-                                    ${className}`}
+            rounded-t-3xl bg-white dark:bg-[#161b22]
+            flex flex-col will-change-transform overflow-hidden
+            ${className}`}
                         style={{
                             maxHeight,
                             paddingBottom: "env(safe-area-inset-bottom, 0px)",
                         }}
                     >
-                        {!locked && (
+                        {!locked && !fullBleedTop && (
                             <div
                                 onPointerDown={(e) => dragControls.start(e)}
                                 className="flex justify-center pt-2.5 pb-1 shrink-0
-                                           cursor-grab active:cursor-grabbing select-none"
+                   cursor-grab active:cursor-grabbing select-none"
                                 style={{ touchAction: "none" }}
                                 aria-label="Drag to dismiss"
                                 role="button"

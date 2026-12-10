@@ -51,7 +51,7 @@ import { OfflineOverlay } from "@/components/system/OfflineOverlay";
 import { ReferralOverlay } from "@/components/referral/ReferralOverlay";
 import { useReferralOverlayTrigger } from "@/hooks/useReferralOverlayTrigger";
 import AIChatWidget from "@/components/AIChatWidget";
-
+import StreakCandleWelcome from "@/components/FloatingStreakCandle";
 // ─────────────────────────────────────────────────────────────
 // IMPORTS — auth guards
 // ─────────────────────────────────────────────────────────────
@@ -777,6 +777,8 @@ const AppContent = () => {
                 <MusicPlayerProvider>
                   <UserRoleProvider>
                     <GlobalDuelManager />
+                    <StreakCandleWelcome />
+
                     <AIWrapper>
                       <RouteScrollManager />
                       <RoutePrefetcher />
