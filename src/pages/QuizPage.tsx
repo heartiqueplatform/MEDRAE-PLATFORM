@@ -36,6 +36,7 @@ import { LockedQuestionCard } from "./quiz/components/LockedQuestionCard";
 import { DeleteQuestionModal } from "./quiz/components/DeleteQuestionModal";
 import { EditQuestionModal } from "./quiz/components/EditQuestionModal";
 import { getMyReferralCode, getMyReferralStats, type ReferralStats } from "@/lib/referrals";
+import { RefreshHintCard } from "./quiz/components/RefreshHintCard";
 
 export default function QuizPage() {
   const user = useUser();
@@ -858,7 +859,7 @@ Please provide a detailed discussion and guidance.`;
                   setCurrentQuestionIndex(0);
                 }}
               />
-
+              <RefreshHintCard />
               {isLocked ? (
                 <LockedQuestionCard
                   totalQuestions={effectiveTotal}
