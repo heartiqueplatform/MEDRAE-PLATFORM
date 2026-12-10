@@ -48,11 +48,11 @@ const MESSAGES_CACHE_TTL_MS = 60 * 60 * 1000;  // 60 min
 type MedraeLine = { score: number; text: string; tone: "high" | "mid" | "low" };
 
 function pickMedraeLine(score: number, firstName: string): MedraeLine {
-    if (score >= 80) return { score, tone: "high", text: `Medrae here, ${firstName}. Your exam readiness is at ${Math.round(score)}% — you're in strong shape. Keep sharp with a timed Proctored full paper this week.` };
-    if (score >= 70) return { score, tone: "high", text: `Medrae here, ${firstName}. Your exam readiness is at ${Math.round(score)}% — nearly there. One more Proctored full paper should seal it.` };
-    if (score >= 50) return { score, tone: "mid", text: `Medrae here, ${firstName}. Your exam readiness is at ${Math.round(score)}% — on track. Focus on your weakest units and try a Proctored full paper this week.` };
-    if (score >= 30) return { score, tone: "low", text: `Medrae here, ${firstName}. Your exam readiness is at ${Math.round(score)}% — not yet where we want it. Do more questions from Prep Quizzes and sit one Proctored Readiness full paper.` };
-    return { score, tone: "low", text: `Medrae here, ${firstName}. Your exam readiness is at ${Math.round(score)}% — let's change that. Start with Prep Quizzes today, then attempt a Proctored Readiness full paper.` };
+    if (score >= 80) return { score, tone: "high", text: `Medrae here, ${firstName}. Your exam readiness is at ${Math.round(score)} percent. You are in strong shape. Keep sharp with a timed Proctored full paper this week.` };
+    if (score >= 70) return { score, tone: "high", text: `Medrae here, ${firstName}. Your exam readiness is at ${Math.round(score)} percent. You are nearly there. One more Proctored full paper should seal it.` };
+    if (score >= 50) return { score, tone: "mid", text: `Medrae here, ${firstName}. Your exam readiness is at ${Math.round(score)} percent. You are on track. Focus on your weakest units and try a Proctored full paper this week.` };
+    if (score >= 30) return { score, tone: "low", text: `Medrae here, ${firstName}. Your exam readiness is at ${Math.round(score)} percent. That is not yet where we want it. Do more questions from Prep Quizzes and sit one Proctored Readiness full paper.` };
+    return { score, tone: "low", text: `Medrae here, ${firstName}. Your exam readiness is at ${Math.round(score)} percent. Let us change that. Start with Prep Quizzes today, then attempt a Proctored Readiness full paper.` };
 }
 
 function useMedraeReadiness(firstName: string): MedraeLine | null {
@@ -137,7 +137,7 @@ const ENCOURAGEMENT = [
     "Your flame is burning bright.",
     "Consistency compounds.",
     "You showed up. That matters.",
-    "Day by day, you're building something.",
+    "Day by day, you are building something.",
     "The streak is yours.",
     "Small steps. Real progress.",
 ];
@@ -146,7 +146,7 @@ const ENCOURAGEMENT = [
 const SHARE_IMAGE_PATH = "/medraeshare.jpeg";
 
 const buildShareMessage = (code: string): string =>
-    `🎓 I'm studying smarter with *Medrae* — A smarter study companion for nursing students.\n\n` +
+    `🎓 I am studying smarter with *Medrae*, a smarter study companion for nursing students.\n\n` +
     `Use my link and we BOTH get FREE Premium:\n` +
     `👉 https://medrae.vercel.app/?ref=${code}\n\n` +
     `You get 1 day free. I get 2. Everyone wins 💚`;
@@ -176,7 +176,7 @@ const DEFAULT_MESSAGES: StudentMessage[] = [
         id: "default-1",
         user_id: "system",
         display_name: "Medrae Community",
-        message: "Be the first to share how you're feeling today.",
+        message: "Be the first to share how you are feeling today.",
         emotion_type: "motivated",
         is_anonymous: true,
         likes_count: 0,
@@ -374,7 +374,7 @@ const ReferralShareModal = memo(
             if (!referralCode) return;
             window.open(
                 `https://t.me/share/url?url=${encodeURIComponent(shareUrl)}&text=${encodeURIComponent(
-                    "🎓 Study smarter with Medrae Nursing — join through my link and we both unlock FREE Premium access!"
+                    "🎓 Study smarter with Medrae Nursing. Join through my link and we both unlock FREE Premium access!"
                 )}`,
                 "_blank"
             );
@@ -398,7 +398,7 @@ const ReferralShareModal = memo(
                     try {
                         await navigator.share({
                             files: [file],
-                            title: "Medrae Nursing — Your smarter companion for nursing education.",
+                            title: "Medrae Nursing · Your smarter companion for nursing education.",
                             text: `${text}\n${shareUrl}`,
                         });
                         return;
@@ -408,7 +408,7 @@ const ReferralShareModal = memo(
             if (navigator.share) {
                 try {
                     await navigator.share({
-                        title: "Medrae Nursing — Your smarter companion for nursing education.",
+                        title: "Medrae Nursing · Your smarter companion for nursing education.",
                         text,
                         url: shareUrl,
                     });
@@ -470,13 +470,13 @@ const ReferralShareModal = memo(
                         <div className="flex items-start gap-2">
                             <Clock className="w-3.5 h-3.5 text-violet-500 flex-shrink-0 mt-0.5" />
                             <p className="text-[11.5px] font-medium text-slate-900 dark:text-white leading-snug">
-                                Premium <strong>stacks</strong> — 5 friends = 10 days free
+                                Premium <strong>stacks</strong>. Five friends means ten days free.
                             </p>
                         </div>
                         <div className="flex items-start gap-2">
                             <BookOpen className="w-3.5 h-3.5 text-violet-500 flex-shrink-0 mt-0.5" />
                             <p className="text-[11.5px] font-medium text-slate-900 dark:text-white leading-snug">
-                                More days = more practice questions &amp; analytics
+                                More days means more practice questions and analytics.
                             </p>
                         </div>
                     </div>
@@ -565,8 +565,8 @@ const StreakWelcomeModal = memo(
         onOpenReferral,
     }: {
         name: string;
-        streak: number;
-        bestStreak: number;
+        streak: number | null;
+        bestStreak: number | null;
         isOnline: boolean;
         pendingCount: number;
         hasReferral: boolean;
@@ -578,11 +578,11 @@ const StreakWelcomeModal = memo(
         onOpenReferral: () => void;
     }) => {
         const medrae = useMedraeReadiness(name || "there");
-        const message = medrae?.text ?? ENCOURAGEMENT[streak % ENCOURAGEMENT.length];
+        const message = medrae?.text ?? ENCOURAGEMENT[(streak ?? 0) % ENCOURAGEMENT.length];
         const greeting = getTimeGreeting(new Date().getHours());
         const dateLine = new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
         const clock = new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
-        const canResuscitate = bestStreak > 0 && bestStreak > streak;
+        const canResuscitate = bestStreak != null && streak != null && bestStreak > streak;
 
         return (
             <CenteredModal
@@ -596,7 +596,7 @@ const StreakWelcomeModal = memo(
 
                 {/* ── HERO ── */}
                 <div className="px-5 pt-5 pb-3 text-center">
-                    {streak > 0 && (
+                    {streak != null && streak > 0 && (
                         <div className="relative w-24 h-24 mx-auto -mt-1 mb-1">
                             <div className="absolute inset-0">
                                 <SuccessLottie loop={false} />
@@ -611,17 +611,26 @@ const StreakWelcomeModal = memo(
                         {dateLine} · {clock}
                     </p>
 
-                    <div className="mt-3 inline-flex items-baseline justify-center gap-1.5">
+                    <div className="mt-3 inline-flex items-baseline justify-center gap-1.5 min-h-[44px]">
                         <Flame className="w-6 h-6 text-amber-500 self-center" />
-                        <span className="text-4xl font-bold text-slate-900 dark:text-white tracking-tight leading-none">
-                            {streak}
-                        </span>
-                        <span className="text-sm font-medium text-slate-500 dark:text-slate-400 self-center">
-                            {streak === 1 ? "day" : "days"}
-                        </span>
+                        {streak == null ? (
+                            <span
+                                className="inline-block h-9 w-16 rounded-lg bg-slate-200 dark:bg-slate-700 animate-pulse"
+                                aria-label="Loading streak"
+                            />
+                        ) : (
+                            <>
+                                <span className="text-4xl font-bold text-slate-900 dark:text-white tracking-tight leading-none">
+                                    {streak}
+                                </span>
+                                <span className="text-sm font-medium text-slate-500 dark:text-slate-400 self-center">
+                                    {streak === 1 ? "day" : "days"}
+                                </span>
+                            </>
+                        )}
                     </div>
 
-                    {bestStreak > 0 && (
+                    {bestStreak != null && bestStreak > 0 && (
                         <div className="mt-2 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-[10px] font-semibold text-slate-600 dark:text-slate-300">
                             <Trophy size={10} className="text-amber-500" />
                             Best {bestStreak}
@@ -675,7 +684,7 @@ const StreakWelcomeModal = memo(
                 <div className="px-5 pb-3">
                     <p className="text-[9.5px] text-center text-slate-400 dark:text-slate-500 flex items-center justify-center gap-1">
                         <Sparkles size={9} />
-                        One check-in a day. That's it.
+                        One check in a day. That is it.
                     </p>
                 </div>
             </CenteredModal>
@@ -853,7 +862,7 @@ const EmotionPostModal = memo(
                         <div className="mb-3 px-3 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/30 flex items-start gap-2">
                             <WifiOff size={12} className="text-amber-600 mt-0.5 flex-shrink-0" />
                             <p className="text-[10.5px] text-amber-700 dark:text-amber-300 leading-snug">
-                                You're offline. This will post automatically when you reconnect.
+                                You are offline. This will post automatically when you reconnect.
                             </p>
                         </div>
                     )}
@@ -992,28 +1001,28 @@ export default function StreakCandleWelcome() {
     const initialStreak = (() => {
         try {
             const raw = safeGetItem(STREAK_CACHE_KEY);
-            if (!raw) return 0;
+            if (!raw) return null;
             const parsed = JSON.parse(raw);
             if (typeof parsed.streakValue === "number") return parsed.streakValue;
         } catch { }
-        return 0;
+        return null;
     })();
 
     const initialBestStreak = (() => {
         try {
             const raw = safeGetItem(BEST_STREAK_CACHE_KEY);
-            if (!raw) return 0;
+            if (!raw) return null;
             const parsed = JSON.parse(raw);
             if (typeof parsed.bestValue === "number") return parsed.bestValue;
         } catch { }
-        return 0;
+        return null;
     })();
 
     // Hydrate referral from cache immediately
     const cachedReferral = readCachedReferral();
 
-    const [streak, setStreak] = useState(initialStreak);
-    const [bestStreak, setBestStreak] = useState(initialBestStreak);
+    const [streak, setStreak] = useState<number | null>(initialStreak);
+    const [bestStreak, setBestStreak] = useState<number | null>(initialBestStreak);
     const [showWelcome, setShowWelcome] = useState(false);
     const [showCommunity, setShowCommunity] = useState(false);
     const [showPostModal, setShowPostModal] = useState(false);
@@ -1027,7 +1036,7 @@ export default function StreakCandleWelcome() {
         return cached && cached.length > 0 ? cached : DEFAULT_MESSAGES;
     });
     const [isLoading, setIsLoading] = useState(false);
-    const [isReady, setIsReady] = useState(() => initialStreak > 0);
+    const [isReady, setIsReady] = useState(() => initialStreak != null);
     const [pendingCount, setPendingCount] = useState(0);
 
     const hasFetchedStreak = useRef(false);
@@ -1043,7 +1052,7 @@ export default function StreakCandleWelcome() {
         }
     }, []);
 
-    /* ── Referral — cache-first, fetch only if stale ── */
+    /* ── Referral, cache first, fetch only if stale ── */
     useEffect(() => {
         if (!user?.id) return;
 
@@ -1070,7 +1079,7 @@ export default function StreakCandleWelcome() {
         return () => { cancelled = true; };
     }, [user?.id]);
 
-    /* ── Streak — cache-first (6h TTL), fetch only if stale ── */
+    /* ── Streak, cache first (6h TTL), fetch only if stale ── */
     const fetchStreakData = useCallback(async (force = false) => {
         if (!user?.id) return;
 
@@ -1137,8 +1146,8 @@ export default function StreakCandleWelcome() {
 
             const { data: fb, error: fbErr } = await withTimeout(fallback, FETCH_TIMEOUT_MS);
             if (!fbErr && fb && fb.length > 0) {
-                const cs = fb[0].streak || 0;
-                const cb = fb[0].best_streak || cs;
+                const cs = fb[0].streak ?? 0;
+                const cb = fb[0].best_streak ?? cs;
                 if (mounted.current) {
                     setStreak(cs);
                     setBestStreak(cb);
@@ -1430,7 +1439,7 @@ export default function StreakCandleWelcome() {
             setIsReady(true);
             return () => { mounted.current = false; };
         }
-        if (initialStreak > 0) setIsReady(true);
+        if (initialStreak != null) setIsReady(true);
         if (hasFetchedStreak.current) {
             setIsReady(true);
             return () => { mounted.current = false; };

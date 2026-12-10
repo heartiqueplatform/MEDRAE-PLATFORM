@@ -232,7 +232,7 @@ export function BaseSidebarDrawer({
                        active:text-slate-900 py-2"
                         style={{ touchAction: "manipulation" }}
                     >
-                        ← Switch role
+                        Switch role
                     </Link>
                 </div>
             </aside>

@@ -200,15 +200,23 @@ export function QuestionCard({
                     onClick={showPremiumUnlock ? onUnlockClick : onNext}
                     disabled={isLast && !showPremiumUnlock}
                     className={cn(
-                        "inline-flex items-center justify-center gap-1 md:gap-2 px-6 md:px-8 h-10 md:h-11 rounded-lg md:rounded-xl transition-all font-semibold shadow-sm active:scale-[0.98] text-xs md:text-sm",
+                        // base — flexible on any screen
+                        "inline-flex items-center justify-center gap-1 md:gap-2",
+                        "px-3 sm:px-4 md:px-8 h-10 md:h-11",
+                        "rounded-lg md:rounded-xl transition-all font-semibold shadow-sm active:scale-[0.98]",
+                        "text-[11px] sm:text-xs md:text-sm",
+                        "whitespace-nowrap shrink-0 max-w-full",
+                        // color per state
                         showPremiumUnlock
-                            ? "bg-amber-500 hover:bg-amber-600 text-white animate-pulse"
+                            ? "bg-amber-500 hover:bg-amber-600 text-white"
                             : "bg-indigo-600 hover:bg-indigo-700 text-white",
                         "disabled:opacity-30 disabled:cursor-not-allowed"
                     )}
                 >
-                    <span>{showPremiumUnlock ? "Unlock 100+ Questions" : isLast ? "Finish" : "Next"}</span>
-                    {showPremiumUnlock ? <Sparkles size={16} /> : <ChevronRight size={16} />}
+                    <span className="truncate">
+                        {showPremiumUnlock ? "Unlock 100+ Questions" : isLast ? "Finish" : "Next"}
+                    </span>
+                    {showPremiumUnlock ? <Sparkles size={16} className="shrink-0" /> : <ChevronRight size={16} className="shrink-0" />}
                 </button>
                 {onSkipToNextUnanswered && (
                     <button
