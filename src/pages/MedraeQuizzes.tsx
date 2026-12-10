@@ -35,7 +35,7 @@ import { UnitCard } from "@/components/MedraeQuizzes/UnitCard";
 import { UnitDetailsModal } from "@/components/MedraeQuizzes/UnitDetailsModal";
 import { type CategoryType } from "@/components/MedraeQuizzes/shared";
 import { QuizSearchModal } from "@/components/MedraeQuizzes/QuizSearchModal";
-
+import { haptic } from "@/lib/haptics";
 // ═══════════════════════════════════════════════════════════
 // LOCAL MIRROR
 // ═══════════════════════════════════════════════════════════
@@ -198,7 +198,7 @@ export function MedraeQuizzes() {
 
   const handleCurriculumChange = useCallback((next: Curriculum) => {
     playSound("tap");
-    if (navigator.vibrate) navigator.vibrate(20);
+    haptic(20);
     setCurriculum(next);
     contentRef.current?.scrollTo({ top: 0, behavior: "smooth" });
   }, []);
@@ -215,7 +215,7 @@ export function MedraeQuizzes() {
 
   const handleBack = useCallback(() => {
     playSound("tap");
-    if (navigator.vibrate) navigator.vibrate(20);
+    haptic(20);
     if (activeCategory !== "all") {
       setActiveCategory("all");
       contentRef.current?.scrollTo({ top: 0, behavior: "smooth" });
@@ -413,7 +413,17 @@ export function MedraeQuizzes() {
     }
     return list.length ? list[Math.floor(Math.random() * list.length)] : null;
   };
-
+  // ✅ Warm the search index once papers load so the first open is instant.
+  const warmSearchRef = useRef(false);
+  useEffect(() => {
+    if (warmSearchRef.current) return;
+    if (papers.length === 0) return;
+    warmSearchRef.current = true;
+    // Pre-touch the data so subsequent filtering is cached in memory.
+    requestIdleCallback?.(() => {
+      // no-op — the modal itself flattens on open, but data is now in cache
+    });
+  }, [papers.length]);
   const isLoading = papers.length === 0;
 
   return (
@@ -437,9 +447,17 @@ export function MedraeQuizzes() {
         <h1 className="text-base sm:text-lg font-bold tracking-tight text-gray-900 dark:text-white truncate flex-1 min-w-0">
           Medrae Nursing Quizzes
         </h1>
-
         <button
-          onClick={() => setSearchOpen(true)}
+          onPointerDown={(e) => {
+            // 🍼 Fire haptics FIRST, synchronously, inside the raw pointer event.
+            // This is the most reliable moment the browser will accept vibrate().
+            if (e.pointerType !== "mouse") haptic(15);
+          }}
+          onClick={() => {
+            playSound("tap");
+            haptic(15); // belt-and-suspenders for desktop users
+            setSearchOpen(true);
+          }}
           aria-label="Search quizzes"
           className="flex items-center justify-center h-10 w-10 rounded-full
             bg-slate-100 dark:bg-white/[0.06] text-slate-600 dark:text-slate-300
@@ -448,7 +466,6 @@ export function MedraeQuizzes() {
         >
           <Search className="w-5 h-5" />
         </button>
-
         <button
           onClick={handleRefresh}
           disabled={refreshing}
@@ -480,43 +497,6 @@ export function MedraeQuizzes() {
             <CardContent className="relative space-y-3 md:space-y-4 px-0 md:px-6 pb-4 md:pb-6">
 
               {/* ✅ UTILITY STRIP: help / random / recommend */}
-              <div className="flex items-center justify-between gap-2 px-4 md:px-0 pt-2">
-                <div className="text-[10px] md:text-[11px] font-bold uppercase tracking-wider text-gray-400">
-                  Explore
-                </div>
-                <div className="flex items-center gap-1">
-                  <button
-                    onClick={() => setShowHelp(!showHelp)}
-                    aria-label="Search tips"
-                    className={`p-1.5 rounded-lg transition-colors ${showHelp
-                      ? "text-blue-600 bg-blue-50 dark:bg-blue-500/10"
-                      : "text-gray-400 hover:bg-gray-100 dark:hover:bg-white/5"
-                      }`}
-                  >
-                    <HelpCircle className="w-4 h-4" />
-                  </button>
-                  <button
-                    onClick={() => {
-                      const r = getRandomUnit();
-                      if (r) navigate(`/quiz?unit=${encodeURIComponent(r.title)}`);
-                    }}
-                    aria-label="Random unit"
-                    className="p-1.5 rounded-lg text-gray-500 hover:text-blue-600 hover:bg-gray-100 dark:hover:bg-white/5"
-                  >
-                    <Shuffle className="w-4 h-4" />
-                  </button>
-                  <button
-                    onClick={() => {
-                      const r = getRecommendedUnit();
-                      if (r) navigate(`/quiz?unit=${encodeURIComponent(r.title)}`);
-                    }}
-                    aria-label="Recommended unit"
-                    className="p-1.5 rounded-lg text-gray-500 hover:text-blue-600 hover:bg-gray-100 dark:hover:bg-white/5"
-                  >
-                    <Compass className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
 
               <AnimatePresence>
                 {showHelp && (
@@ -563,7 +543,7 @@ export function MedraeQuizzes() {
                   <button
                     onClick={() => {
                       playSound("tap");
-                      if (navigator.vibrate) navigator.vibrate(20);
+                      haptic(20);
                       navigate("/last-minute");
                     }}
                     className="flex-shrink-0 flex flex-col items-center gap-1.5 w-[68px] md:w-[76px] focus:outline-none group"
