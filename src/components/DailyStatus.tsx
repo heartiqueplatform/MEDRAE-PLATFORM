@@ -723,6 +723,7 @@ export default function DailyStatus() {
     const hasLoadedOnceRef = useRef(false);
     const cardRef = useRef<HTMLDivElement>(null);
 
+    const seenSnapshotRef = useRef<Set<number>>(new Set());   // 👈 ADD THIS
     // ✅ Load persisted seen-set whenever the user changes.
     useEffect(() => {
         if (!user?.id) {
@@ -766,6 +767,10 @@ export default function DailyStatus() {
 
             const list = (data || []).map(normalizePost);
             setDailyPosts(list);
+            // 👇 ADD THESE 3 LINES
+            const persisted = loadSeenSet(user.id);
+            seenSnapshotRef.current = new Set(persisted);
+
 
             const newest = list.reduce(
                 (acc, p) => (!acc || p.created_at > acc ? p.created_at : acc),
@@ -1255,12 +1260,12 @@ export default function DailyStatus() {
         [dailyPosts, user?.id]
     );
     const unseenOthers = useMemo(
-        () => others.filter((p) => !seenPostIds.has(p.id)),
-        [others, seenPostIds]
+        () => others.filter((p) => !seenSnapshotRef.current.has(p.id)),
+        [others]
     );
     const seenOthers = useMemo(
-        () => others.filter((p) => seenPostIds.has(p.id)),
-        [others, seenPostIds]
+        () => others.filter((p) => seenSnapshotRef.current.has(p.id)),
+        [others]
     );
     const likedPosts = useMemo(
         () => dailyPosts.filter((p) => p.liked_by_me),
@@ -1329,8 +1334,10 @@ export default function DailyStatus() {
         withImage,
         withComments,
     ]);
-    const hiddenOtherCount = seenOthers.length;
-
+    const hiddenOtherCount = useMemo(
+        () => others.filter((p) => seenPostIds.has(p.id)).length,
+        [others, seenPostIds]
+    );
     const emptyCopy = useMemo(() => {
         switch (filter) {
             case "mine":

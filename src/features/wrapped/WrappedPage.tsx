@@ -1,5 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { useWrappedData, WrappedPeriod } from './hooks/useWrappedData';
+import { useConnectivity } from '@/context/ConnectivityContext';
+import OfflineLottie from '@/components/OfflineLottie';
 import { WrappedScroll } from './WrappedScroll';
 import './wrapped.css';
 import { ShareCard } from './components/ShareCard';
@@ -33,6 +35,9 @@ const TAP_MAX_MS = 400;
 export default function WrappedPage() {
     const [period, setPeriod] = useState<WrappedPeriod>('yearly');
     const { data, loading: dataLoading, error, reload } = useWrappedData(period);
+
+    // ✅ Smart offline awareness
+    const { isOnline } = useConnectivity();
 
     // Audio readiness — gates the spinner so music is decoded before page shows
     const [audioReady, setAudioReady] = useState(false);
@@ -170,7 +175,67 @@ export default function WrappedPage() {
         );
     }
 
-    // ---- Error ----
+    // ---- Offline (smart fallback, only when we have NOTHING to show) ----
+    if (!isOnline && !data) {
+        return (
+            <div
+                className="wrapped-root wrapped-centered"
+                style={{ isolation: 'isolate' }}
+            >
+                <div className="wrapped-galaxy-bg" aria-hidden />
+
+                <div
+                    style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        textAlign: 'center',
+                        padding: '0 24px',
+                        maxWidth: 420,
+                        margin: '0 auto',
+                    }}
+                >
+                    <div style={{ width: 180, height: 180, flexShrink: 0 }}>
+                        <OfflineLottie />
+                    </div>
+
+                    <h2
+                        style={{
+                            marginTop: 16,
+                            fontSize: 22,
+                            fontWeight: 800,
+                            color: '#fff',
+                            letterSpacing: '-0.02em',
+                        }}
+                    >
+                        You&apos;re offline
+                    </h2>
+
+                    <p
+                        style={{
+                            marginTop: 8,
+                            fontSize: 14,
+                            lineHeight: 1.5,
+                            color: 'rgba(255,255,255,0.65)',
+                        }}
+                    >
+                        Your Wrapped needs an internet connection to load.
+                        Please reconnect and try again.
+                    </p>
+
+                    <button
+                        onClick={reload}
+                        className="wrapped-btn"
+                        style={{ marginTop: 20 }}
+                    >
+                        Retry when online
+                    </button>
+                </div>
+            </div>
+        );
+    }
+
+    // ---- Error (genuine server / permission error, user IS online) ----
     if (error) {
         return (
             <div
@@ -205,10 +270,37 @@ export default function WrappedPage() {
         );
     }
 
+    // ---- Soft offline pill — keep Wrapped visible if it's already loaded ----
+    const showOfflinePill = !isOnline && !!data;
+
     // ---- Main ----
     return (
         <div className="wrapped-root" style={{ isolation: 'isolate' }}>
             <div className="wrapped-galaxy-bg" aria-hidden />
+
+            {showOfflinePill && (
+                <div
+                    style={{
+                        position: 'fixed',
+                        top: 12,
+                        left: '50%',
+                        transform: 'translateX(-50%)',
+                        zIndex: 50,
+                        background: 'rgba(239,68,68,0.15)',
+                        border: '1px solid rgba(239,68,68,0.35)',
+                        color: '#fecaca',
+                        fontSize: 11,
+                        fontWeight: 700,
+                        padding: '6px 12px',
+                        borderRadius: 999,
+                        letterSpacing: '0.04em',
+                        textTransform: 'uppercase',
+                        pointerEvents: 'none',
+                    }}
+                >
+                    Offline · showing cached
+                </div>
+            )}
 
             {/* Floating period switcher */}
             <div className="wrapped-period-bar-wrap">

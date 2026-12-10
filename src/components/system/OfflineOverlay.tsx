@@ -2,6 +2,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { WifiOff, Wifi, Check } from "lucide-react";
 import { useConnectivity } from "@/context/ConnectivityContext";
 import { playSound } from "@/lib/soundManager";
@@ -14,7 +15,6 @@ const vibrate = (pattern: number | number[] = 20) => {
 };
 
 const tap = () => {
-
     vibrate(15);
 };
 
@@ -26,6 +26,12 @@ export function OfflineOverlay() {
     const [open, setOpen] = useState(false);
     const [showRecovered, setShowRecovered] = useState(false);
     const wasOfflineRef = useRef(false);
+
+    // ✅ Portal safety — only render into document.body after client mount
+    const [mounted, setMounted] = useState(false);
+    useEffect(() => {
+        setMounted(true);
+    }, []);
 
     useEffect(() => {
         if (!isOnline) {
@@ -40,7 +46,11 @@ export function OfflineOverlay() {
                 setShowRecovered(true);
 
                 vibrate([10, 40, 10]);
-                try { sessionStorage.removeItem(DISMISSED_KEY); } catch { /* silent */ }
+                try {
+                    sessionStorage.removeItem(DISMISSED_KEY);
+                } catch {
+                    /* silent */
+                }
                 const t = setTimeout(() => setShowRecovered(false), 3000);
                 wasOfflineRef.current = false;
                 return () => clearTimeout(t);
@@ -50,14 +60,18 @@ export function OfflineOverlay() {
 
     const handleContinue = () => {
         tap();
-        try { sessionStorage.setItem(DISMISSED_KEY, "1"); } catch { /* silent */ }
+        try {
+            sessionStorage.setItem(DISMISSED_KEY, "1");
+        } catch {
+            /* silent */
+        }
         setOpen(false);
     };
 
     // ── Small recovery pill (tiny, doesn't block) ──────────
-    if (showRecovered && isOnline) {
-        return (
-            <div className="fixed top-3 inset-x-0 z-[9999] px-3 pointer-events-none flex justify-center">
+    if (showRecovered && isOnline && mounted) {
+        return createPortal(
+            <div className="fixed top-3 inset-x-0 z-[2147483647] px-3 pointer-events-none flex justify-center">
                 <div
                     className="pointer-events-auto rounded-full px-2.5 py-1
                            bg-emerald-50 dark:bg-emerald-400/10
@@ -65,21 +79,25 @@ export function OfflineOverlay() {
                     role="status"
                     aria-live="polite"
                 >
-                    <Wifi className="h-3 w-3 text-emerald-600 dark:text-emerald-400 shrink-0" strokeWidth={2.4} />
+                    <Wifi
+                        className="h-3 w-3 text-emerald-600 dark:text-emerald-400 shrink-0"
+                        strokeWidth={2.4}
+                    />
                     <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
                         Online
                     </span>
                 </div>
-            </div>
+            </div>,
+            document.body
         );
     }
 
-    if (!open) return null;
+    if (!open || !mounted) return null;
 
     // ── Full-bleed overlay — edge to edge ──────────────────
-    return (
+    return createPortal(
         <div
-            className="fixed inset-0 z-[9999]
+            className="fixed inset-0 z-[2147483647]
                        bg-white dark:bg-[#0d1117]
                        flex flex-col
                        animate-in fade-in duration-200"
@@ -128,13 +146,17 @@ export function OfflineOverlay() {
                         <p
                             id="offline-desc"
                             className="
-        text-sm sm:text-base
-        text-slate-500 dark:text-slate-400
-        leading-relaxed
-    "
+                                text-sm sm:text-base
+                                text-slate-500 dark:text-slate-400
+                                leading-relaxed
+                            "
                         >
-                            <span className="font-bold text-red-600 dark:text-red-500">Medrae</span>{" "}
-                            <span className="font-bold text-slate-900 dark:text-white">Nursing</span>{" "}
+                            <span className="font-bold text-red-600 dark:text-red-500">
+                                Medrae
+                            </span>{" "}
+                            <span className="font-bold text-slate-900 dark:text-white">
+                                Nursing
+                            </span>{" "}
                             works best when connected. No internet connection detected you
                             can still browse what's already loaded. New content will sync
                             once you're back online.
@@ -213,6 +235,7 @@ export function OfflineOverlay() {
                     </div>
                 </div>
             </div>
-        </div>
+        </div>,
+        document.body
     );
 }
