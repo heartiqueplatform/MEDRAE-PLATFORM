@@ -95,7 +95,7 @@ const MenuItem = memo(({
     <SidebarMenuItem>
       <SidebarMenuButton asChild>
         <button
-          className={`group w-full my-0.5 rounded-lg px-2 py-2 flex items-center gap-2.5
+          className={`group w-full my-1 rounded-lg px-2 py-2 flex items-center gap-2.5
             ${isActive
               ? "bg-primary/10 text-primary font-semibold"
               : "hover:bg-muted/60 text-foreground/85 hover:text-foreground"
@@ -765,7 +765,7 @@ export function AppSidebar({ userRole: propUserRole }: AppSidebarProps) {
       {/* Header */}
       <div className="px-4 pt-4 pb-3">
         <div className="flex items-center gap-2.5">
-          <div className="h-9 w-9 rounded-full overflow-hidden flex items-center justify-center">
+          <div className="h-10 w-10 rounded-full overflow-hidden flex items-center justify-center">
             <svg viewBox="0 0 192 192" xmlns="http://www.w3.org/2000/svg" className="h-full w-full" aria-label="MEDRAE Nursing Logo">
               <rect x="0" y="0" width="192" height="192" rx="35" fill="#FFFFFF" />
               <path d="M96 169 C91 165 31 116 20 91 C8 64 23 38 48 32 C67 27 84 35 96 50 C108 35 125 27 144 32 C169 38 184 64 172 91 C161 116 101 165 96 169 Z" fill="#FF1F1F" />
@@ -782,9 +782,9 @@ export function AppSidebar({ userRole: propUserRole }: AppSidebarProps) {
           </div>
           {!isCollapsed && (
             <div className="min-w-0">
-              <div className="text-[14px] font-extrabold tracking-tight flex items-center gap-1">
-                <span className="text-red-500">MEDRAE</span>
-                <span className="text-gray-900 dark:text-white">NURSING</span>
+              <div className="text-[20px] font-extrabold tracking-tight flex items-center gap-1">
+                <span className="text-red-500">Medrae</span>
+                <span className="text-gray-900 dark:text-white">Nursing</span>
                 <span className="text-[10px] font-bold text-red-500/80 dark:text-red-400/80 ml-0.5">2.0</span>
               </div>
               <p className="text-[10px] text-gray-500 dark:text-gray-400 font-medium truncate">
@@ -915,7 +915,7 @@ export function AppSidebar({ userRole: propUserRole }: AppSidebarProps) {
                 <SidebarMenuItem key={item.title}>
                   <SidebarMenuButton asChild>
                     <button
-                      className={`group w-full my-0.5 rounded-lg px-2 py-2 flex items-center gap-2.5
+                      className={`group w-full my-1 rounded-lg px-2 py-2 flex items-center gap-2.5
                         ${isActive(item.url)
                           ? "bg-primary/10 text-primary font-semibold"
                           : "hover:bg-muted/60 text-foreground/85 hover:text-foreground"
@@ -927,7 +927,7 @@ export function AppSidebar({ userRole: propUserRole }: AppSidebarProps) {
                         className={`flex-shrink-0 flex items-center justify-center rounded-full
                           ${isCollapsed ? "h-10 w-10" : "h-8 w-8"}
                           ${ICON_TONE_STYLES[item.iconTone || "neutral"].box}
-                          transition-transform duration-150 group-hover:scale-105`}
+                          transition-transform duration-150 `}
                       >
                         <item.icon
                           className={`${isCollapsed ? "h-5 w-5" : "h-4 w-4"} ${ICON_TONE_STYLES[item.iconTone || "neutral"].icon}`}

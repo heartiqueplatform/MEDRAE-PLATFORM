@@ -183,7 +183,7 @@ const DrawerRow = memo(({
     return (
         <button
             onClick={onPress}
-            className="group flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left
+            className="group flex w-full items-center gap-3 rounded-xl px-2.5 py-1 text-left
                        transition-colors
                        hover:bg-slate-100 active:bg-slate-200
                        dark:hover:bg-[#161b22] dark:active:bg-[#21262d]"
@@ -223,7 +223,7 @@ const DrawerSection = memo(({
         <div className="space-y-1">
             <div className="flex items-center gap-2 px-1 py-1">
                 <div className="h-1 w-4 rounded-full bg-[#58a6ff]/70" />
-                <h3 className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400 dark:text-[#6e7681]">
+                <h3 className="text-[10px] font-bold tracking-[0.18em] text-slate-400 dark:text-[#6e7681]">
                     {section.label}
                 </h3>
             </div>
@@ -995,8 +995,8 @@ export function MobileDrawer({ userRole: propUserRole, isOpen, setIsOpen, onInte
                             data-drawer-root="true"
                         >
                             {/* Header — same as before */}
-                            <div className="flex items-center gap-3 px-4 py-3.5 border-b border-slate-200 dark:border-[#21262d] flex-shrink-0 bg-white dark:bg-[#0d1117]">
-                                <div className="h-10 w-10 rounded-full overflow-hidden flex-shrink-0 bg-white dark:bg-[#161b22] ring-1 ring-slate-200 dark:ring-[#30363d]">
+                            <div className="flex items-center gap-3 px-4 py-3 border-0 flex-shrink-0 bg-white dark:bg-[#0d1117]">
+                                <div className="h-10 w-10 rounded-full overflow-hidden flex-shrink-0 bg-white dark:bg-[#161b22] ring-0">
                                     <svg viewBox="0 0 192 192" xmlns="http://www.w3.org/2000/svg" className="h-full w-full" aria-label="MEDRAE Nursing Logo">
                                         <rect x="0" y="0" width="192" height="192" rx="35" fill="#FFFFFF" />
                                         <path d="M96 169 C91 165 31 116 20 91 C8 64 23 38 48 32 C67 27 84 35 96 50 C108 35 125 27 144 32 C169 38 184 64 172 91 C161 116 101 165 96 169 Z" fill="#FF1F1F" />
@@ -1011,9 +1011,9 @@ export function MobileDrawer({ userRole: propUserRole, isOpen, setIsOpen, onInte
                                         <path d="M57 108 L65 108 L67 122 C63 124 59 124 55 122 Z" fill="#FFFFFF" />
                                     </svg>
                                 </div>
-                                <h2 className="flex-1 text-[15px] font-bold tracking-tight">
-                                    <span className="bg-gradient-to-r from-red-600 to-red-500 bg-clip-text text-transparent">MEDRAE </span>
-                                    <span className="bg-gradient-to-r from-blue-600 to-blue-500 bg-clip-text text-transparent">NURSING </span>
+                                <h2 className="flex-1 text-[20px] font-bold tracking-tight">
+                                    <span className="bg-gradient-to-r from-red-600 to-red-500 bg-clip-text text-transparent">Medrae </span>
+                                    <span className="bg-gradient-to-r from-blue-600 to-blue-500 bg-clip-text text-transparent">Nursing </span>
                                     <span className="text-[10px] font-bold text-red-500/80 dark:text-red-400/80 ml-1 align-middle">2.0</span>
                                 </h2>
                                 <button
@@ -1099,7 +1099,7 @@ export function MobileDrawer({ userRole: propUserRole, isOpen, setIsOpen, onInte
                                     <div className="-mx-3.5 px-3.5">
                                         <div className="flex items-center gap-2 px-1 pb-2">
                                             <div className="h-1 w-4 rounded-full bg-[#58a6ff]/70" />
-                                            <h3 className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400 dark:text-[#6e7681]">
+                                            <h3 className="text-[10px] font-bold tracking-[0.18em] text-slate-400 dark:text-[#6e7681]">
                                                 Quick Access
                                             </h3>
                                         </div>

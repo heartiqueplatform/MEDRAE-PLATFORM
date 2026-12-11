@@ -22,7 +22,7 @@ import { DrawerProvider } from "./contexts/DrawerContext";
 import { SidebarProvider } from "@/components/ui/sidebar";
 
 // ─────────────────────────────────────────────────────────────
-// IMPORTS — internal: shell / layout / global UI
+// IMPORTS — internal: shell / layout / global UI (stay eager)
 // ─────────────────────────────────────────────────────────────
 import GlobalRealtimeListener from "@/components/GlobalRealtimeListener";
 import { Toaster } from "@/components/ui/toaster";
@@ -52,231 +52,216 @@ import { ReferralOverlay } from "@/components/referral/ReferralOverlay";
 import { useReferralOverlayTrigger } from "@/hooks/useReferralOverlayTrigger";
 import AIChatWidget from "@/components/AIChatWidget";
 import StreakCandleWelcome from "@/components/FloatingStreakCandle";
+
 // ─────────────────────────────────────────────────────────────
-// IMPORTS — auth guards
+// IMPORTS — auth guards + LandingGate (stay eager — shell)
 // ─────────────────────────────────────────────────────────────
 import PublicOnlyRoute from "@/auth/PublicOnlyRoute";
 import PrivateRoute from "@/auth/PrivateRoute";
 import StaffOnlyRoute from "@/auth/StaffOnlyRoute";
-
-// ─────────────────────────────────────────────────────────────
-// IMPORTS — public / landing pages
-// ─────────────────────────────────────────────────────────────
 import LandingGate from "./components/LandingGate";
-import StudentLanding from "./pages/landing/StudentLanding";
-import StaffLanding from "./pages/landing/StaffLanding";
-import TutorLanding from "./pages/landing/TutorLanding";
-import MedraeCoinsLanding from "./pages/landing/MedraeCoinsLanding";
-import WorkbenchLanding from "./pages/marketing/WorkbenchLanding";
-import { Login } from "./pages/Login";
-import { Register } from "./pages/Register";
-import ResetPassword from "./pages/ResetPassword";
-import AuthCallback from "./pages/AuthCallback";
-import { RedirectToRoleDashboard } from "./pages/RedirectToRoleDashboard";
-import RedirectHandler from "./pages/RedirectHandler";
-import NotFound from "./pages/NotFound";
 
 // ─────────────────────────────────────────────────────────────
-// IMPORTS — SEO pages
-// ─────────────────────────────────────────────────────────────
-import NCKExamRevisionPage from "./pages/seo/NCKExamRevisionPage";
-import NCKExamQuestionsPage from "./pages/seo/NCKExamQuestionsPage";
-import NCKPastPapersPage from "./pages/seo/NCKPastPapersPage";
-import KRCHNRevisionPage from "./pages/seo/KRCHNRevisionPage";
-import NCKExamPreparationPage from "./pages/seo/NCKExamPreparationPage";
-import NursingRevisionKenyaPage from "./pages/seo/NursingRevisionKenyaPage";
-import MedraeNursingMeritCupPage from "./pages/seo/MedraeNursingMeritCupPage";
-
-// ─────────────────────────────────────────────────────────────
-// IMPORTS — dashboards
-// ─────────────────────────────────────────────────────────────
-import StudentDashboard from "./pages/dashboard/student";
-import TutorDashboard from "./pages/dashboard/tutor";
-import StaffDashboard from "./pages/dashboard/staff";
-
-// ─────────────────────────────────────────────────────────────
-// IMPORTS — main feature pages
-// ─────────────────────────────────────────────────────────────
-import Index from "./pages/Index";
-import Feed from "./pages/Feed";
-import QuizPage from "./pages/QuizPage";
-import { MedraeQuizzes } from "@/pages/MedraeQuizzes";
-import NscDashboardPage from "@/modules/nsc/pages/NscDashboardPage";
-import NscOnboardingPage from "@/modules/nsc/pages/NscOnboardingPage";
-import NscChecklistPage from "@/modules/nsc/pages/NscChecklistPage";
-import NscPerformancePage from "@/modules/nsc/pages/NscPerformancePage";
-import NscWrappedPage from "@/modules/nsc/pages/NscWrappedPage";
-import WrappedPage from "./features/wrapped/WrappedPage";   // ← ADD THIS
-import NscAchievementsPage from "@/modules/nsc/pages/NscAchievementsPage";
-import { MedTube } from "./pages/MedTube";
-import { AIAssistant } from "./pages/AIAssistant";
-import { Calendar } from "./pages/Calendar";
-import { StudyProgress } from "./pages/Progress";
-import { Resources } from "./pages/Resources";
-import { Notifications } from "./pages/Notifications";
-import { Announcements } from "./pages/Announcements";
-import { Feedback } from "./pages/Feedback";
-import { Settings } from "./pages/Settings";
-import { Subscription } from "./pages/Subscription";
-import { Profile } from "./pages/Profile";
-import MyMistakes from "./pages/MyMistakes";
-import AssessmentNotes from "./pages/AssessmentNotes";
-import HelpCenter from "./pages/HelpCenter";
-import MenuPage from "@/pages/MenuPage";
-import Guide from "./pages/Guide";
-import ContributePage from "./pages/contribute";
-import SwitchAccount from "./pages/SwitchAccount";
-import StreakRestore from "./pages/StreakRestore";
-import LinkGenerator from "./pages/LinkGenerator";
-import StudentAnalyticsPage from "@/pages/analytics/StudentAnalyticsPage";
-import StudentCoinsPage from "@/pages/studentcoins";
-import CoinsAdminPage from "@/pages/studentcoins/admin";
-import WalletLearnPage from "@/pages/studentcoins/learn";
-import CookiePolicyPage from "./pages/CookiePolicyPage";
-import TermsPage from "./pages/TermsPage";
-import PrivacyPolicyPage from "./pages/PrivacyPolicyPage";
-import ChallengePage from "./pages/challenge/index";
-import AdminPodcastTest from "./pages/AdminPodcastTest";
-
-// ─────────────────────────────────────────────────────────────
-// IMPORTS — listen / podcast player (its own route + page)
-// ─────────────────────────────────────────────────────────────
-import ListenPage from "@/pages/ListenPage";
-
-// ─────────────────────────────────────────────────────────────
-// IMPORTS — survival hub
-// ─────────────────────────────────────────────────────────────
-import SurvivalLayout from "./pages/survival-hub/SurvivalLayout";
-import SurvivalHubDashboard from "./pages/survival-hub/index";
-import HousingPage from "./pages/survival-hub/Housing";
-import HospitalsPage from "./pages/survival-hub/Hospitals";
-import PlacementsPage from "./pages/survival-hub/Placements";
-import AddHousingPage from "./pages/survival-hub/AddHousing";
-import AddPlacementPage from "./pages/survival-hub/AddPlacement";
-import PlacementDetailPage from "./pages/survival-hub/PlacementDetail";
-import ExamBuddiesPage from "./pages/survival-hub/ExamBuddiesPage";
-import ExamCenters from "./pages/survival-hub/ExamCenters";
-import ReviewsPage from "./pages/survival-hub/ReviewsPage";
-
-// ─────────────────────────────────────────────────────────────
-// IMPORTS — exams (student + tutor) & simulations
-// ─────────────────────────────────────────────────────────────
-import ExamCandidateInfo from "./pages/exam/CandidateInfo";
-import ExamInstructions from "./pages/exam/InstructionPage";
-import ExamAccessPage from "./pages/exam/ExamAccessPage";
-import StudentResultsPage from "@/pages/exam/StudentResultsPage";
-import ResultsListPage from "@/pages/exam/ResultsListPage";
-import TutorExamList from "./pages/exam/tutor/ExamList";
-import TutorExamDetails from "./pages/exam/tutor/ExamDetails";
-import TutorLiveMonitor from "./pages/exam/tutor/LiveMonitor";
-import TutorResultsPage from "./pages/exam/tutor/ResultsPage";
-import CandidateInfo from "@/pages/quiz-simulation/CandidateInfo";
-import InstructionPage from "@/pages/quiz-simulation/InstructionPage";
-import SimulationPage from "@/pages/quiz-simulation/SimulationPage";
-
-// ─────────────────────────────────────────────────────────────
-// IMPORTS — assessments
-// ─────────────────────────────────────────────────────────────
-import {
-  AssessmentHome,
-  AssessmentQuestion,
-  AssessmentResults,
-  AssessmentHistory,
-} from "@/pages/assessment";
-
-// ─────────────────────────────────────────────────────────────
-// IMPORTS — last-minute revision
-// ─────────────────────────────────────────────────────────────
-import LastMinuteHome from "./pages/last-minute/LastMinuteHome";
-import LastMinuteGate from "./pages/last-minute/LastMinuteGate";
-import LastMinuteReader from "./pages/last-minute/LastMinuteReader";
-
-// ─────────────────────────────────────────────────────────────
-// IMPORTS — nursing curriculum
-// ─────────────────────────────────────────────────────────────
-import NursingHome from "./pages/nursing/NursingHome";
-import NursingSemester from "./pages/nursing/NursingSemester";
-import NursingModule from "./pages/nursing/NursingModule";
-import NursingUnit from "./pages/nursing/NursingUnit";
-import NursingQuiz from "./pages/nursing/NursingQuiz";
-import TopicSearch from "./pages/nursing/TopicSearch";
-import ProgressPage from "./pages/nursing/ProgressPage";
-import UnitSearch from "./pages/nursing/UnitSearch";
-
-// ─────────────────────────────────────────────────────────────
-// IMPORTS — live classes / group pay
-// ─────────────────────────────────────────────────────────────
-import { LiveClassesDashboard } from "./pages/live-classes/LiveClassesDashboard";
-import { CreateClass } from "./pages/live-classes/CreateClass";
-import { MyClasses } from "./pages/live-classes/MyClasses";
-import { ClassDetails } from "./pages/live-classes/ClassDetails";
-import GroupPayHome from "./pages/grouppay/index";
-import CreateGroupPage from "./pages/grouppay/create";
-import GroupDetailsPage from "./pages/grouppay/[id]";
-
-// ─────────────────────────────────────────────────────────────
-// IMPORTS — market
-// ─────────────────────────────────────────────────────────────
-import MarketFeed from "./pages/market";
-import CreateListingPage from "./pages/market/create";
-import MyListings from "./pages/market/my-listings";
-import ListingDetail from "./pages/market/[id]";
-
-// ─────────────────────────────────────────────────────────────
-// IMPORTS — workbench (independent shell)
+// IMPORTS — workbench (already lazy internally — keep as-is)
 // ─────────────────────────────────────────────────────────────
 import { workbenchRoutes } from "./workbench/routes";
 
 // ─────────────────────────────────────────────────────────────
-// IMPORTS — NELDES
+// IMPORTS — lazy route imports (single source of truth)
 // ─────────────────────────────────────────────────────────────
-import { NeldesScrollScreen } from "@/modules/neldes-scroll";
+import * as RI from "@/navigation/routeImports";
 
 // ─────────────────────────────────────────────────────────────
-// IMPORTS — staff CPD module
+// LAZY COMPONENTS — every route component now code-split
 // ─────────────────────────────────────────────────────────────
-import {
-  CpdDashboard,
-  CpdCatalogPage,
-  CpdActivityDetailPage,
-  CpdPlayerPage,
-  CpdAssessmentPage,
-  CpdAssessmentResultsPage,
-  CpdMyProgressPage,
-  CpdCertificatesPage,
-  CpdCertificateViewPage,
-  CpdVerifyPage,
-  CpdBookmarksPage,
-} from "@/staff-cpd/pages";
 
-import {
-  AdminLayout,
-  AdminHomePage,
-  ActivitiesListPage,
-  ActivityEditorPage,
-  QuestionsPage,
-  CompletionsPage,
-  PeriodsPage,
-} from "@/staff-cpd/admin/index";
+// Auth / public
+const Login = lazy(RI.LoginImport);
+const Register = lazy(RI.RegisterImport);
+const ResetPassword = lazy(RI.ResetPasswordImport);
+const AuthCallback = lazy(RI.AuthCallbackImport);
+const RedirectToRoleDashboard = lazy(RI.RedirectToRoleDashboardImport);
+const RedirectHandler = lazy(RI.RedirectHandlerImport);
+const NotFound = lazy(RI.NotFoundImport);
 
-// These three are NOT in the barrel — imported as separate default/named
-// modules from their own files, exactly like your original App.tsx had them.
-import ContributorReviewsPage from "./staff-cpd/admin/ContributorReviewsPage";
-import ContributorApplyPage from "./staff-cpd/pages/ContributorApplyPage";
-import MedraeCoinsPolicyPage from "./staff-cpd/pages/MedraeCoinsPolicyPage";
-import CpdRedeemPage from "./staff-cpd/pages/CpdRedeemPage";
-import RedemptionsPage from "./staff-cpd/admin/RedemptionsPage";
-import CoinConfigPage from "./staff-cpd/admin/CoinConfigPage";
+// Landing
+const StudentLanding = lazy(RI.StudentLandingImport);
+const StaffLanding = lazy(RI.StaffLandingImport);
+const TutorLanding = lazy(RI.TutorLandingImport);
+const MedraeCoinsLanding = lazy(RI.MedraeCoinsLandingImport);
+const WorkbenchLanding = lazy(RI.WorkbenchLandingImport);
 
-// ─────────────────────────────────────────────────────────────
-// LAZY — bot (heavy, not needed on first paint)
-// ─────────────────────────────────────────────────────────────
+// SEO
+const NCKExamRevisionPage = lazy(RI.NCKExamRevisionImport);
+const NCKExamQuestionsPage = lazy(RI.NCKExamQuestionsImport);
+const NCKPastPapersPage = lazy(RI.NCKPastPapersImport);
+const KRCHNRevisionPage = lazy(RI.KRCHNRevisionImport);
+const NCKExamPreparationPage = lazy(RI.NCKExamPreparationImport);
+const NursingRevisionKenyaPage = lazy(RI.NursingRevisionKenyaImport);
+const MedraeNursingMeritCupPage = lazy(RI.MedraeNursingMeritCupImport);
+
+// Dashboards
+const StudentDashboard = lazy(RI.StudentDashboardImport);
+const TutorDashboard = lazy(RI.TutorDashboardImport);
+const StaffDashboard = lazy(RI.StaffDashboardImport);
+
+// Main features
+const Index = lazy(RI.IndexImport);
+const Feed = lazy(RI.FeedImport);
+const QuizPage = lazy(RI.QuizPageImport);
+const MedraeQuizzes = lazy(RI.MedraeQuizzesImport);
+const NscDashboardPage = lazy(RI.NscDashboardImport);
+const NscOnboardingPage = lazy(RI.NscOnboardingImport);
+const NscChecklistPage = lazy(RI.NscChecklistImport);
+const NscPerformancePage = lazy(RI.NscPerformanceImport);
+const NscWrappedPage = lazy(RI.NscWrappedImport);
+const NscAchievementsPage = lazy(RI.NscAchievementsImport);
+const WrappedPage = lazy(RI.WrappedImport);
+const MedTube = lazy(RI.MedTubeImport);
+const AIAssistant = lazy(RI.AIAssistantImport);
+const Calendar = lazy(RI.CalendarImport);
+const StudyProgress = lazy(RI.StudyProgressImport);
+const Resources = lazy(RI.ResourcesImport);
+const Notifications = lazy(RI.NotificationsImport);
+const Announcements = lazy(RI.AnnouncementsImport);
+const Feedback = lazy(RI.FeedbackImport);
+const Settings = lazy(RI.SettingsImport);
+const Subscription = lazy(RI.SubscriptionImport);
+const Profile = lazy(RI.ProfileImport);
+const MyMistakes = lazy(RI.MyMistakesImport);
+const AssessmentNotes = lazy(RI.AssessmentNotesImport);
+const HelpCenter = lazy(RI.HelpCenterImport);
+const MenuPage = lazy(RI.MenuPageImport);
+const Guide = lazy(RI.GuideImport);
+const ContributePage = lazy(RI.ContributeImport);
+const SwitchAccount = lazy(RI.SwitchAccountImport);
+const StreakRestore = lazy(RI.StreakRestoreImport);
+const LinkGenerator = lazy(RI.LinkGeneratorImport);
+const StudentAnalyticsPage = lazy(RI.StudentAnalyticsImport);
+const StudentCoinsPage = lazy(RI.StudentCoinsImport);
+const CoinsAdminPage = lazy(RI.CoinsAdminImport);
+const WalletLearnPage = lazy(RI.WalletLearnImport);
+const CookiePolicyPage = lazy(RI.CookiePolicyImport);
+const TermsPage = lazy(RI.TermsImport);
+const PrivacyPolicyPage = lazy(RI.PrivacyPolicyImport);
+const ChallengePage = lazy(RI.ChallengeImport);
+const AdminPodcastTest = lazy(RI.AdminPodcastTestImport);
+const ListenPage = lazy(RI.ListenPageImport);
+
+// Survival hub
+const SurvivalLayout = lazy(RI.SurvivalLayoutImport);
+const SurvivalHubDashboard = lazy(RI.SurvivalHubImport);
+const HousingPage = lazy(RI.HousingImport);
+const HospitalsPage = lazy(RI.HospitalsImport);
+const PlacementsPage = lazy(RI.PlacementsImport);
+const AddHousingPage = lazy(RI.AddHousingImport);
+const AddPlacementPage = lazy(RI.AddPlacementImport);
+const PlacementDetailPage = lazy(RI.PlacementDetailImport);
+const ExamBuddiesPage = lazy(RI.ExamBuddiesImport);
+const ExamCenters = lazy(RI.ExamCentersImport);
+const ReviewsPage = lazy(RI.ReviewsImport);
+
+// Exams & simulation
+const ExamCandidateInfo = lazy(RI.ExamCandidateInfoImport);
+const ExamInstructions = lazy(RI.ExamInstructionsImport);
+const ExamAccessPage = lazy(RI.ExamAccessImport);
+const StudentResultsPage = lazy(RI.StudentResultsImport);
+const ResultsListPage = lazy(RI.ResultsListImport);
+const TutorExamList = lazy(RI.TutorExamListImport);
+const TutorExamDetails = lazy(RI.TutorExamDetailsImport);
+const TutorLiveMonitor = lazy(RI.TutorLiveMonitorImport);
+const TutorResultsPage = lazy(RI.TutorResultsImport);
+const CandidateInfo = lazy(RI.SimCandidateInfoImport);
+const InstructionPage = lazy(RI.SimInstructionImport);
+const SimulationPage = lazy(RI.SimulationImport);
+
+// Assessments
+const AssessmentHome = lazy(RI.AssessmentHomeImport);
+const AssessmentQuestion = lazy(RI.AssessmentQuestionImport);
+const AssessmentResults = lazy(RI.AssessmentResultsImport);
+const AssessmentHistory = lazy(RI.AssessmentHistoryImport);
+
+// Last minute
+const LastMinuteHome = lazy(RI.LastMinuteHomeImport);
+const LastMinuteGate = lazy(RI.LastMinuteGateImport);
+const LastMinuteReader = lazy(RI.LastMinuteReaderImport);
+
+// Nursing
+const NursingHome = lazy(RI.NursingHomeImport);
+const NursingSemester = lazy(RI.NursingSemesterImport);
+const NursingModule = lazy(RI.NursingModuleImport);
+const NursingUnit = lazy(RI.NursingUnitImport);
+const NursingQuiz = lazy(RI.NursingQuizImport);
+const TopicSearch = lazy(RI.TopicSearchImport);
+const ProgressPage = lazy(RI.NursingProgressImport);
+const UnitSearch = lazy(RI.UnitSearchImport);
+
+// Live classes
+const LiveClassesDashboard = lazy(RI.LiveClassesDashboardImport);
+const CreateClass = lazy(RI.CreateClassImport);
+const MyClasses = lazy(RI.MyClassesImport);
+const ClassDetails = lazy(RI.ClassDetailsImport);
+
+// GroupPay
+const GroupPayHome = lazy(RI.GroupPayHomeImport);
+const CreateGroupPage = lazy(RI.CreateGroupImport);
+const GroupDetailsPage = lazy(RI.GroupDetailsImport);
+
+// Market
+const MarketFeed = lazy(RI.MarketFeedImport);
+const CreateListingPage = lazy(RI.CreateListingImport);
+const MyListings = lazy(RI.MyListingsImport);
+const ListingDetail = lazy(RI.ListingDetailImport);
+
+// NELDES
+const NeldesScrollScreen = lazy(RI.NeldesScrollImport);
+
+// Staff CPD pages
+const CpdDashboard = lazy(RI.CpdDashboardImport);
+const CpdCatalogPage = lazy(RI.CpdCatalogImport);
+const CpdActivityDetailPage = lazy(RI.CpdActivityDetailImport);
+const CpdPlayerPage = lazy(RI.CpdPlayerImport);
+const CpdAssessmentPage = lazy(RI.CpdAssessmentImport);
+const CpdAssessmentResultsPage = lazy(RI.CpdAssessmentResultsImport);
+const CpdMyProgressPage = lazy(RI.CpdMyProgressImport);
+const CpdCertificatesPage = lazy(RI.CpdCertificatesImport);
+const CpdCertificateViewPage = lazy(RI.CpdCertificateViewImport);
+const CpdVerifyPage = lazy(RI.CpdVerifyImport);
+const CpdBookmarksPage = lazy(RI.CpdBookmarksImport);
+
+// Staff CPD admin
+const AdminLayout = lazy(RI.CpdAdminLayoutImport);
+const AdminHomePage = lazy(RI.CpdAdminHomeImport);
+const ActivitiesListPage = lazy(RI.CpdAdminActivitiesImport);
+const ActivityEditorPage = lazy(RI.CpdAdminActivityEditorImport);
+const QuestionsPage = lazy(RI.CpdAdminQuestionsImport);
+const CompletionsPage = lazy(RI.CpdAdminCompletionsImport);
+const PeriodsPage = lazy(RI.CpdAdminPeriodsImport);
+
+// Staff CPD standalone
+const ContributorReviewsPage = lazy(RI.ContributorReviewsImport);
+const ContributorApplyPage = lazy(RI.ContributorApplyImport);
+const MedraeCoinsPolicyPage = lazy(RI.MedraeCoinsPolicyImport);
+const CpdRedeemPage = lazy(RI.CpdRedeemImport);
+const RedemptionsPage = lazy(RI.RedemptionsImport);
+const CoinConfigPage = lazy(RI.CoinConfigImport);
+
+// Bot — already lazy, but keep the named default pattern for consistency
 const MedraeBot = lazy(() =>
   import("./components/MedraeBot").then((m) => ({ default: m.default }))
 );
 
 // ═══════════════════════════════════════════════════════════════
-// PROFILE CACHE — localStorage-backed, offline-tolerant
+// PAGE FALLBACK — shown while a lazy route chunk downloads
+// ═══════════════════════════════════════════════════════════════
+const PageFallback = () => (
+  <div className="fixed inset-0 flex items-center justify-center bg-background">
+    <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+  </div>
+);
+
+// ═══════════════════════════════════════════════════════════════
+// PROFILE CACHE
 // ═══════════════════════════════════════════════════════════════
 const PROFILE_CACHE_KEY = "app_user_profile_cache";
 const CACHE_DURATION = 24 * 60 * 60 * 1000;
@@ -289,7 +274,7 @@ const getCachedProfile = () => {
     const cached = localStorage.getItem(PROFILE_CACHE_KEY);
     if (!cached) return null;
     const { data, timestamp } = JSON.parse(cached);
-    if (isOfflineHint()) return data; // offline: never expire cache
+    if (isOfflineHint()) return data;
     if (Date.now() - timestamp < CACHE_DURATION) return data;
     return null;
   } catch {
@@ -339,8 +324,7 @@ const queryClient = new QueryClient({
     mutations: {
       onError: (error: any) => {
         toast.error("Action failed", {
-          description:
-            error?.message || "Could not complete your request.",
+          description: error?.message || "Could not complete your request.",
         });
       },
     },
@@ -350,88 +334,31 @@ const queryClient = new QueryClient({
 // ═══════════════════════════════════════════════════════════════
 // ROUTE GATE CONSTANTS
 // ═══════════════════════════════════════════════════════════════
-
-// Full-screen pages that own the entire viewport (no BottomBar chrome)
 const FULLSCREEN_BOTTOMBAR_HIDDEN = [
-  "/medtube",
-  "/market",
-  "/survival-hub",
-  "/quiz",
-  "/Medrae-quizzes",
-  "/subscription",
-  "/grouppay",
-  "/settings",
-  "/feedback",
-  "/help",
-  "/profile",
-  "/notifications",
-  "/announcements",
-  "/resources",
-  "/assessment-notes",
-  "/last-minute",
-  "/challenge",
-  "/assessments",
-  "/exam",
-  "/cpd",
-  "/wallet",
-  "/wallet/admin",
-  "/contribute",
-  "/neldes",
-  "/share",
-  "/workbench",
-  "/simulation",
-  "/quiz-simulation",
-  "/listen", // ← /listen is a full-screen page now
+  "/medtube", "/market", "/survival-hub", "/quiz", "/Medrae-quizzes",
+  "/subscription", "/grouppay", "/settings", "/feedback", "/help",
+  "/profile", "/notifications", "/announcements", "/resources",
+  "/assessment-notes", "/last-minute", "/challenge", "/assessments",
+  "/exam", "/cpd", "/wallet", "/wallet/admin", "/contribute", "/neldes",
+  "/share", "/workbench", "/simulation", "/quiz-simulation", "/listen",
 ];
 
-// Full-screen pages where the Footer should not appear
 const FOOTER_HIDDEN_PREFIXES = [
-  "/switch-account",
-  "/reset-password",
-  "/menu",
-  "/listen",
-  "/terms",
-  "/privacy",
-  "/chat",
-  "/medtube",
-  "/quiz",
-  "/404",
-  "/quiz-simulation",
-  "/simulation",
-  "/subscription",
-  "/grouppay",
-  "/settings",
-  "/feedback",
-  "/help",
-  "/profile",
-  "/notifications",
-  "/announcements",
-  "/exam",
-  "/survival-hub",
-  "/live-classes",
-  "/nursing/quiz",
-  "/streak/restore",
-  "/share",
-  "/neldes",
-  "/workbench",
-  "/wrapped",
-  "/challenge",
-  "/nsc",
+  "/switch-account", "/reset-password", "/menu", "/listen", "/terms",
+  "/privacy", "/chat", "/medtube", "/quiz", "/404", "/quiz-simulation",
+  "/simulation", "/subscription", "/grouppay", "/settings", "/feedback",
+  "/help", "/profile", "/notifications", "/announcements", "/exam",
+  "/survival-hub", "/live-classes", "/nursing/quiz", "/streak/restore",
+  "/share", "/neldes", "/workbench", "/wrapped", "/challenge", "/nsc",
   "/contribute",
 ];
 
-// Full-screen pages where the floating mini music player should not render
 const PLAYER_HIDDEN_PREFIXES = [
-  "/quiz-simulation",
-  "/simulation",
-  "/exam",
-  "/tutor/exams",
-  "/listen", // ← the page itself renders <MusicPlayer forceOpen />
+  "/quiz-simulation", "/simulation", "/exam", "/tutor/exams", "/listen",
 ];
 
 // ═══════════════════════════════════════════════════════════════
-// AI WRAPPER — everything inside here gets the AI chat widget
-// (currently commented out — kept for future use)
+// AI WRAPPER
 // ═══════════════════════════════════════════════════════════════
 const AIWrapper = ({ children }: { children: React.ReactNode }) => {
   const location = useLocation();
@@ -458,7 +385,7 @@ const AIWrapper = ({ children }: { children: React.ReactNode }) => {
 };
 
 // ═══════════════════════════════════════════════════════════════
-// BOTTOM BAR WRAPPER — hides on public + fullscreen routes + mobile
+// BOTTOM BAR WRAPPER
 // ═══════════════════════════════════════════════════════════════
 const BottomBarWrapper = () => {
   const location = useLocation();
@@ -487,8 +414,7 @@ const BottomBarWrapper = () => {
 };
 
 // ═══════════════════════════════════════════════════════════════
-// FOOTER GATE — hides on full-screen routes, when the player or
-// referral overlay is open, and until the shell has settled.
+// FOOTER GATE
 // ═══════════════════════════════════════════════════════════════
 const FooterGate = ({ user }: { user: any }) => {
   const location = useLocation();
@@ -503,10 +429,7 @@ const FooterGate = ({ user }: { user: any }) => {
     };
     window.addEventListener("music-player-visibility", onPlayerVisibility);
     return () =>
-      window.removeEventListener(
-        "music-player-visibility",
-        onPlayerVisibility
-      );
+      window.removeEventListener("music-player-visibility", onPlayerVisibility);
   }, []);
 
   useEffect(() => {
@@ -543,8 +466,6 @@ const FooterGate = ({ user }: { user: any }) => {
 
 // ═══════════════════════════════════════════════════════════════
 // GLOBAL MUSIC PLAYER GATE
-//   On /listen: return null (the page itself renders <MusicPlayer forceOpen />)
-//   Everywhere else: render the overlay player + NowPlayingBar
 // ═══════════════════════════════════════════════════════════════
 const GlobalMusicPlayerGate = () => {
   const location = useLocation();
@@ -563,11 +484,8 @@ const GlobalMusicPlayerGate = () => {
       );
   }, []);
 
-  // Full-screen pages that hide the mini player entirely
   if (PLAYER_HIDDEN_PREFIXES.some((p) => location.pathname.startsWith(p)))
     return null;
-
-  // /listen already renders <MusicPlayer forceOpen /> — don't double-mount
   if (location.pathname.startsWith("/listen")) return null;
 
   return (
@@ -587,16 +505,14 @@ const GlobalMusicPlayerGate = () => {
 };
 
 // ═══════════════════════════════════════════════════════════════
-// APP CONTENT — the real shell
+// APP CONTENT
 // ═══════════════════════════════════════════════════════════════
 const AppContent = () => {
   const { user, loading } = useAuth();
   const [forceLogout, setForceLogout] = useState(false);
 
-  // Referral overlay — fires anywhere, mounted once here
   const overlay = useReferralOverlayTrigger({ userId: user?.id ?? null });
 
-  // Security kick-out notice
   useEffect(() => {
     if (typeof window === "undefined") return;
     if (localStorage.getItem("kicked_out") === "true") {
@@ -643,7 +559,6 @@ const AppContent = () => {
     fetchUserProfile();
   }, [fetchUserProfile]);
 
-  // Preload sounds once
   useEffect(() => {
     const soundFiles: [string, string][] = [
       ["tap-correct", "/sounds/tap1.mp3"],
@@ -666,7 +581,6 @@ const AppContent = () => {
     initSound();
   }, []);
 
-  // Heartbeat — keeps profiles.last_seen fresh
   useEffect(() => {
     if (!user) return;
 
@@ -696,7 +610,6 @@ const AppContent = () => {
     };
   }, [user]);
 
-  // App badge — unresolved mistakes count
   useEffect(() => {
     if (!user || !("setAppBadge" in navigator)) return;
 
@@ -727,7 +640,6 @@ const AppContent = () => {
     return () => document.removeEventListener("visibilitychange", onVis);
   }, [user]);
 
-  // Preload route chunks once — Workbench excluded (lazy on first visit)
   useEffect(() => {
     preloadAllRoutes(400);
   }, []);
@@ -784,208 +696,207 @@ const AppContent = () => {
                       <RoutePrefetcher />
                       <MaintenanceNotice />
 
-                      <Routes>
-                        {/* ── Public ── */}
-                        <Route path="/go/:code" element={<RedirectHandler />} />
-                        <Route path="/" element={<LandingGate />} />
-                        <Route path="/for/student" element={<StudentLanding />} />
-                        <Route path="/for/staff" element={<StaffLanding />} />
-                        <Route path="/for/tutor" element={<TutorLanding />} />
-                        <Route path="/medrae-coins" element={<MedraeCoinsLanding />} />
-                        <Route path="/for/workbench" element={<WorkbenchLanding />} />
+                      <Suspense fallback={<PageFallback />}>
+                        <Routes>
+                          {/* ── Public ── */}
+                          <Route path="/go/:code" element={<RedirectHandler />} />
+                          <Route path="/" element={<LandingGate />} />
+                          <Route path="/for/student" element={<StudentLanding />} />
+                          <Route path="/for/staff" element={<StaffLanding />} />
+                          <Route path="/for/tutor" element={<TutorLanding />} />
+                          <Route path="/medrae-coins" element={<MedraeCoinsLanding />} />
+                          <Route path="/for/workbench" element={<WorkbenchLanding />} />
 
-                        {/* ── Auth ── */}
-                        <Route path="/login" element={<PublicOnlyRoute><Login /></PublicOnlyRoute>} />
-                        <Route path="/register" element={<PublicOnlyRoute><Register /></PublicOnlyRoute>} />
-                        <Route path="/redirect" element={<RedirectToRoleDashboard />} />
-                        <Route path="/reset-password" element={<ResetPassword />} />
-                        <Route path="/auth/callback" element={<AuthCallback />} />
+                          {/* ── Auth ── */}
+                          <Route path="/login" element={<PublicOnlyRoute><Login /></PublicOnlyRoute>} />
+                          <Route path="/register" element={<PublicOnlyRoute><Register /></PublicOnlyRoute>} />
+                          <Route path="/redirect" element={<RedirectToRoleDashboard />} />
+                          <Route path="/reset-password" element={<ResetPassword />} />
+                          <Route path="/auth/callback" element={<AuthCallback />} />
 
-                        {/* ── SEO ── */}
-                        <Route path="/nck-exam-revision" element={<NCKExamRevisionPage />} />
-                        <Route path="/nck-exam-questions" element={<NCKExamQuestionsPage />} />
-                        <Route path="/nck-past-papers" element={<NCKPastPapersPage />} />
-                        <Route path="/krchn-revision" element={<KRCHNRevisionPage />} />
-                        <Route path="/nck-exam-preparation" element={<NCKExamPreparationPage />} />
-                        <Route path="/nursing-revision-kenya" element={<NursingRevisionKenyaPage />} />
-                        <Route path="/medrae-nursing-merit-cup" element={<MedraeNursingMeritCupPage />} />
-                        <Route path="/admin/podcast-test" element={<AdminPodcastTest />} />
-                        <Route path="/dashboard" element={<RedirectToRoleDashboard />} />
+                          {/* ── SEO ── */}
+                          <Route path="/nck-exam-revision" element={<NCKExamRevisionPage />} />
+                          <Route path="/nck-exam-questions" element={<NCKExamQuestionsPage />} />
+                          <Route path="/nck-past-papers" element={<NCKPastPapersPage />} />
+                          <Route path="/krchn-revision" element={<KRCHNRevisionPage />} />
+                          <Route path="/nck-exam-preparation" element={<NCKExamPreparationPage />} />
+                          <Route path="/nursing-revision-kenya" element={<NursingRevisionKenyaPage />} />
+                          <Route path="/medrae-nursing-merit-cup" element={<MedraeNursingMeritCupPage />} />
+                          <Route path="/admin/podcast-test" element={<AdminPodcastTest />} />
+                          <Route path="/dashboard" element={<RedirectToRoleDashboard />} />
 
-                        {/* ── Persistent Dashboard Layout ── */}
-                        <Route element={<PrivateRoute><DashboardLayout /></PrivateRoute>}>
-                          <Route path="/dashboard/student" element={null} />
-                          <Route path="/dashboard/tutor" element={<TutorDashboard />} />
-                          <Route path="/dashboard/staff" element={<StaffDashboard />} />
-                          <Route path="/analytics" element={<StudentAnalyticsPage />} />
+                          {/* ── Persistent Dashboard Layout ── */}
+                          <Route element={<PrivateRoute><DashboardLayout /></PrivateRoute>}>
+                            <Route path="/dashboard/student" element={null} />
+                            <Route path="/dashboard/tutor" element={<TutorDashboard />} />
+                            <Route path="/dashboard/staff" element={<StaffDashboard />} />
+                            <Route path="/analytics" element={<StudentAnalyticsPage />} />
 
-                          {/* /listen — full-screen podcast page, its own route */}
+                            <Route
+                              path="/listen"
+                              element={
+                                <Suspense
+                                  fallback={<div className="fixed inset-0 bg-[#0d1117]" />}
+                                >
+                                  <ListenPage />
+                                </Suspense>
+                              }
+                            />
+
+                            <Route path="/menu" element={<MenuPage />} />
+                            <Route path="/ai-assistant" element={<AIAssistant />} />
+                            <Route path="/calendar" element={<Calendar />} />
+                            <Route path="/feed" element={null} />
+                            <Route path="/streak/restore" element={<StreakRestore />} />
+                            <Route path="/guide" element={<Guide />} />
+                          </Route>
+
+                          {/* ── Survival Hub ── */}
                           <Route
-                            path="/listen"
-                            element={
-                              <Suspense
-                                fallback={
-                                  <div className="fixed inset-0 bg-[#0d1117]" />
-                                }
-                              >
-                                <ListenPage />
-                              </Suspense>
-                            }
-                          />
+                            path="/survival-hub"
+                            element={<PrivateRoute><SurvivalLayout /></PrivateRoute>}
+                          >
+                            <Route index element={<SurvivalHubDashboard />} />
+                            <Route path="exam-centers" element={<ExamCenters />} />
+                            <Route path="housing" element={<HousingPage />} />
+                            <Route path="hospitals" element={<HospitalsPage />} />
+                            <Route path="placements" element={<PlacementsPage />} />
+                            <Route path="add-housing" element={<AddHousingPage />} />
+                            <Route path="reviews/:targetId" element={<ReviewsPage />} />
+                            <Route path="add-placement" element={<AddPlacementPage />} />
+                            <Route path="placements/:id" element={<PlacementDetailPage />} />
+                            <Route path="buddies" element={<ExamBuddiesPage />} />
+                          </Route>
 
-                          <Route path="/menu" element={<MenuPage />} />
-                          <Route path="/ai-assistant" element={<AIAssistant />} />
-                          <Route path="/calendar" element={<Calendar />} />
-                          <Route path="/feed" element={null} />
-                          <Route path="/streak/restore" element={<StreakRestore />} />
-                          <Route path="/guide" element={<Guide />} />
-                        </Route>
+                          {/* ── Workbench (independent shell) ── */}
+                          {workbenchRoutes}
 
-                        {/* ── Survival Hub ── */}
-                        <Route
-                          path="/survival-hub"
-                          element={<PrivateRoute><SurvivalLayout /></PrivateRoute>}
-                        >
-                          <Route index element={<SurvivalHubDashboard />} />
-                          <Route path="exam-centers" element={<ExamCenters />} />
-                          <Route path="housing" element={<HousingPage />} />
-                          <Route path="hospitals" element={<HospitalsPage />} />
-                          <Route path="placements" element={<PlacementsPage />} />
-                          <Route path="add-housing" element={<AddHousingPage />} />
-                          <Route path="reviews/:targetId" element={<ReviewsPage />} />
-                          <Route path="add-placement" element={<AddPlacementPage />} />
-                          <Route path="placements/:id" element={<PlacementDetailPage />} />
-                          <Route path="buddies" element={<ExamBuddiesPage />} />
-                        </Route>
+                          {/* ── Staff CPD module ── */}
+                          <Route path="/cpd" element={<StaffOnlyRoute><CpdDashboard /></StaffOnlyRoute>} />
+                          <Route path="/cpd/catalog" element={<StaffOnlyRoute><CpdCatalogPage /></StaffOnlyRoute>} />
+                          <Route path="/cpd/activity/:id" element={<StaffOnlyRoute><CpdActivityDetailPage /></StaffOnlyRoute>} />
+                          <Route path="/cpd/activity/:id/module/:moduleId" element={<StaffOnlyRoute><CpdPlayerPage /></StaffOnlyRoute>} />
+                          <Route path="/cpd/activity/:id/assessment" element={<StaffOnlyRoute><CpdAssessmentPage /></StaffOnlyRoute>} />
+                          <Route path="/cpd/activity/:id/assessment/:attemptId/results" element={<StaffOnlyRoute><CpdAssessmentResultsPage /></StaffOnlyRoute>} />
+                          <Route path="/cpd/progress" element={<StaffOnlyRoute><CpdMyProgressPage /></StaffOnlyRoute>} />
+                          <Route path="/cpd/certificates" element={<StaffOnlyRoute><CpdCertificatesPage /></StaffOnlyRoute>} />
+                          <Route path="/cpd/certificates/:id" element={<StaffOnlyRoute><CpdCertificateViewPage /></StaffOnlyRoute>} />
+                          <Route path="/cpd/verify/:code" element={<StaffOnlyRoute><CpdVerifyPage /></StaffOnlyRoute>} />
+                          <Route path="/cpd/apply" element={<PrivateRoute><ContributorApplyPage /></PrivateRoute>} />
+                          <Route path="/cpd/coins-policy" element={<PrivateRoute><MedraeCoinsPolicyPage /></PrivateRoute>} />
+                          <Route path="/cpd/redeem" element={<StaffOnlyRoute><CpdRedeemPage /></StaffOnlyRoute>} />
+                          <Route path="/cpd/bookmarks" element={<StaffOnlyRoute><CpdBookmarksPage /></StaffOnlyRoute>} />
+                          <Route path="/cpd/admin" element={<StaffOnlyRoute><AdminLayout /></StaffOnlyRoute>}>
+                            <Route index element={<AdminHomePage />} />
+                            <Route path="activities" element={<ActivitiesListPage />} />
+                            <Route path="activities/:id" element={<ActivityEditorPage />} />
+                            <Route path="contributors" element={<ContributorReviewsPage />} />
+                            <Route path="questions" element={<QuestionsPage />} />
+                            <Route path="completions" element={<CompletionsPage />} />
+                            <Route path="periods" element={<PeriodsPage />} />
+                            <Route path="redemptions" element={<RedemptionsPage />} />
+                            <Route path="coin-config" element={<CoinConfigPage />} />
+                          </Route>
 
-                        {/* ── Workbench (independent shell) ── */}
-                        {workbenchRoutes}
+                          {/* ── Full-screen independent pages ── */}
+                          <Route path="/medtube" element={<PrivateRoute><MedTube /></PrivateRoute>} />
+                          <Route path="/quiz" element={<PrivateRoute><QuizPage /></PrivateRoute>} />
+                          <Route path="/Medrae-quizzes" element={<PrivateRoute><MedraeQuizzes /></PrivateRoute>} />
+                          <Route path="/nsc/achievements" element={<PrivateRoute><NscAchievementsPage /></PrivateRoute>} />
+                          <Route path="/nsc" element={<PrivateRoute><NscDashboardPage /></PrivateRoute>} />
+                          <Route path="/nsc/onboarding" element={<PrivateRoute><NscOnboardingPage /></PrivateRoute>} />
+                          <Route path="/nsc/checklist" element={<PrivateRoute><NscChecklistPage /></PrivateRoute>} />
+                          <Route path="/nsc/performance" element={<PrivateRoute><NscPerformancePage /></PrivateRoute>} />
+                          <Route path="/nsc/wrapped" element={<PrivateRoute><NscWrappedPage /></PrivateRoute>} />
+                          <Route path="/wrapped" element={<PrivateRoute><WrappedPage /></PrivateRoute>} />
+                          <Route path="/simulation/candidate" element={<PrivateRoute><CandidateInfo /></PrivateRoute>} />
+                          <Route path="/quiz-simulation/candidate" element={<PrivateRoute><CandidateInfo /></PrivateRoute>} />
+                          <Route path="/quiz-simulation/instructions" element={<PrivateRoute><InstructionPage /></PrivateRoute>} />
+                          <Route path="/progress" element={<StudyProgress />} />
+                          <Route path="/challenge" element={<PrivateRoute><ChallengePage /></PrivateRoute>} />
 
-                        {/* ── Staff CPD module ── */}
-                        <Route path="/cpd" element={<StaffOnlyRoute><CpdDashboard /></StaffOnlyRoute>} />
-                        <Route path="/cpd/catalog" element={<StaffOnlyRoute><CpdCatalogPage /></StaffOnlyRoute>} />
-                        <Route path="/cpd/activity/:id" element={<StaffOnlyRoute><CpdActivityDetailPage /></StaffOnlyRoute>} />
-                        <Route path="/cpd/activity/:id/module/:moduleId" element={<StaffOnlyRoute><CpdPlayerPage /></StaffOnlyRoute>} />
-                        <Route path="/cpd/activity/:id/assessment" element={<StaffOnlyRoute><CpdAssessmentPage /></StaffOnlyRoute>} />
-                        <Route path="/cpd/activity/:id/assessment/:attemptId/results" element={<StaffOnlyRoute><CpdAssessmentResultsPage /></StaffOnlyRoute>} />
-                        <Route path="/cpd/progress" element={<StaffOnlyRoute><CpdMyProgressPage /></StaffOnlyRoute>} />
-                        <Route path="/cpd/certificates" element={<StaffOnlyRoute><CpdCertificatesPage /></StaffOnlyRoute>} />
-                        <Route path="/cpd/certificates/:id" element={<StaffOnlyRoute><CpdCertificateViewPage /></StaffOnlyRoute>} />
-                        <Route path="/cpd/verify/:code" element={<StaffOnlyRoute><CpdVerifyPage /></StaffOnlyRoute>} />
-                        <Route path="/cpd/apply" element={<PrivateRoute><ContributorApplyPage /></PrivateRoute>} />
-                        <Route path="/cpd/coins-policy" element={<PrivateRoute><MedraeCoinsPolicyPage /></PrivateRoute>} />
-                        <Route path="/cpd/redeem" element={<StaffOnlyRoute><CpdRedeemPage /></StaffOnlyRoute>} />
-                        <Route path="/cpd/bookmarks" element={<StaffOnlyRoute><CpdBookmarksPage /></StaffOnlyRoute>} />
-                        <Route path="/cpd/admin" element={<StaffOnlyRoute><AdminLayout /></StaffOnlyRoute>}>
-                          <Route index element={<AdminHomePage />} />
-                          <Route path="activities" element={<ActivitiesListPage />} />
-                          <Route path="activities/:id" element={<ActivityEditorPage />} />
-                          <Route path="contributors" element={<ContributorReviewsPage />} />
-                          <Route path="questions" element={<QuestionsPage />} />
-                          <Route path="completions" element={<CompletionsPage />} />
-                          <Route path="periods" element={<PeriodsPage />} />
-                          <Route path="redemptions" element={<RedemptionsPage />} />
-                          <Route path="coin-config" element={<CoinConfigPage />} />
-                        </Route>
+                          {/* ── Market ── */}
+                          <Route path="/market" element={<PrivateRoute><MarketFeed user={user} profile={profile} /></PrivateRoute>} />
+                          <Route path="/market/create" element={<PrivateRoute><CreateListingPage user={user} profile={profile} /></PrivateRoute>} />
+                          <Route path="/market/my-listings" element={<PrivateRoute><MyListings /></PrivateRoute>} />
+                          <Route path="/market/:id" element={<PrivateRoute><ListingDetail /></PrivateRoute>} />
 
-                        {/* ── Full-screen independent pages ── */}
-                        <Route path="/medtube" element={<PrivateRoute><MedTube /></PrivateRoute>} />
-                        <Route path="/quiz" element={<PrivateRoute><QuizPage /></PrivateRoute>} />
-                        <Route path="/Medrae-quizzes" element={<PrivateRoute><MedraeQuizzes /></PrivateRoute>} />
-                        <Route path="/nsc/achievements" element={<PrivateRoute><NscAchievementsPage /></PrivateRoute>} />
-                        <Route path="/nsc" element={<PrivateRoute><NscDashboardPage /></PrivateRoute>} />
-                        <Route path="/nsc/onboarding" element={<PrivateRoute><NscOnboardingPage /></PrivateRoute>} />
-                        <Route path="/nsc/checklist" element={<PrivateRoute><NscChecklistPage /></PrivateRoute>} />
-                        <Route path="/nsc/performance" element={<PrivateRoute><NscPerformancePage /></PrivateRoute>} />
-                        <Route path="/nsc/wrapped" element={<PrivateRoute><NscWrappedPage /></PrivateRoute>} />
-                        <Route path="/wrapped" element={<PrivateRoute><WrappedPage /></PrivateRoute>} />
-                        <Route path="/simulation/candidate" element={<PrivateRoute><CandidateInfo /></PrivateRoute>} />
-                        <Route path="/quiz-simulation/candidate" element={<PrivateRoute><CandidateInfo /></PrivateRoute>} />
-                        <Route path="/quiz-simulation/instructions" element={<PrivateRoute><InstructionPage /></PrivateRoute>} />
-                        <Route path="/progress" element={<StudyProgress />} />
-                        <Route path="/challenge" element={<PrivateRoute><ChallengePage /></PrivateRoute>} />
+                          {/* ── Assessments ── */}
+                          <Route path="/assessments" element={<PrivateRoute><AssessmentHome /></PrivateRoute>} />
+                          <Route path="/assessments/search" element={<PrivateRoute><AssessmentHome /></PrivateRoute>} />
+                          <Route path="/assessments/history" element={<PrivateRoute><AssessmentHistory /></PrivateRoute>} />
+                          <Route path="/assessments/:slug" element={<PrivateRoute><AssessmentQuestion /></PrivateRoute>} />
+                          <Route path="/assessments/:slug/results/:attemptId" element={<PrivateRoute><AssessmentResults /></PrivateRoute>} />
 
-                        {/* ── Market ── */}
-                        <Route path="/market" element={<PrivateRoute><MarketFeed user={user} profile={profile} /></PrivateRoute>} />
-                        <Route path="/market/create" element={<PrivateRoute><CreateListingPage user={user} profile={profile} /></PrivateRoute>} />
-                        <Route path="/market/my-listings" element={<PrivateRoute><MyListings /></PrivateRoute>} />
-                        <Route path="/market/:id" element={<PrivateRoute><ListingDetail /></PrivateRoute>} />
+                          {/* ── Nursing ── */}
+                          <Route path="/nursing" element={<PrivateRoute><NursingHome /></PrivateRoute>} />
+                          <Route path="/nursing/:yearId" element={<PrivateRoute><NursingSemester /></PrivateRoute>} />
+                          <Route path="/nursing/:yearId/:semId" element={<PrivateRoute><NursingModule /></PrivateRoute>} />
+                          <Route path="/nursing/:yearId/:semId/:moduleId" element={<PrivateRoute><NursingUnit /></PrivateRoute>} />
+                          <Route path="/nursing/quiz/:topicId" element={<PrivateRoute><NursingQuiz /></PrivateRoute>} />
+                          <Route path="/nursing/search" element={<PrivateRoute><TopicSearch /></PrivateRoute>} />
+                          <Route path="/nursing/progress" element={<PrivateRoute><ProgressPage /></PrivateRoute>} />
+                          <Route path="/nursing/unit-search" element={<PrivateRoute><UnitSearch /></PrivateRoute>} />
 
-                        {/* ── Assessments ── */}
-                        <Route path="/assessments" element={<PrivateRoute><AssessmentHome /></PrivateRoute>} />
-                        <Route path="/assessments/search" element={<PrivateRoute><AssessmentHome /></PrivateRoute>} />
-                        <Route path="/assessments/history" element={<PrivateRoute><AssessmentHistory /></PrivateRoute>} />
-                        <Route path="/assessments/:slug" element={<PrivateRoute><AssessmentQuestion /></PrivateRoute>} />
-                        <Route path="/assessments/:slug/results/:attemptId" element={<PrivateRoute><AssessmentResults /></PrivateRoute>} />
+                          {/* ── User pages ── */}
+                          <Route path="/my-mistakes" element={<PrivateRoute><MyMistakes /></PrivateRoute>} />
+                          <Route path="/switch-account" element={<PrivateRoute><SwitchAccount /></PrivateRoute>} />
+                          <Route path="/subscription" element={<PrivateRoute><Subscription /></PrivateRoute>} />
+                          <Route path="/feedback" element={<PrivateRoute><Feedback /></PrivateRoute>} />
+                          <Route path="/help" element={<PrivateRoute><HelpCenter /></PrivateRoute>} />
+                          <Route path="/profile" element={<PrivateRoute><Profile /></PrivateRoute>} />
+                          <Route path="/notifications" element={<PrivateRoute><Notifications /></PrivateRoute>} />
+                          <Route path="/wallet" element={<PrivateRoute><StudentCoinsPage /></PrivateRoute>} />
+                          <Route path="/wallet/admin" element={<PrivateRoute><CoinsAdminPage /></PrivateRoute>} />
+                          <Route path="/wallet/learn" element={<PrivateRoute><WalletLearnPage /></PrivateRoute>} />
+                          <Route path="/contribute" element={<PrivateRoute><ContributePage /></PrivateRoute>} />
+                          <Route path="/resources" element={<PrivateRoute><Resources /></PrivateRoute>} />
+                          <Route path="/announcements" element={<PrivateRoute><Announcements /></PrivateRoute>} />
+                          <Route path="/assessment-notes" element={<PrivateRoute><AssessmentNotes /></PrivateRoute>} />
+                          <Route path="/last-minute" element={<PrivateRoute><LastMinuteHome /></PrivateRoute>} />
+                          <Route path="/last-minute/:slug" element={<PrivateRoute><LastMinuteGate /></PrivateRoute>} />
+                          <Route path="/last-minute/:slug/read" element={<PrivateRoute><LastMinuteReader /></PrivateRoute>} />
 
-                        {/* ── Nursing ── */}
-                        <Route path="/nursing" element={<PrivateRoute><NursingHome /></PrivateRoute>} />
-                        <Route path="/nursing/:yearId" element={<PrivateRoute><NursingSemester /></PrivateRoute>} />
-                        <Route path="/nursing/:yearId/:semId" element={<PrivateRoute><NursingModule /></PrivateRoute>} />
-                        <Route path="/nursing/:yearId/:semId/:moduleId" element={<PrivateRoute><NursingUnit /></PrivateRoute>} />
-                        <Route path="/nursing/quiz/:topicId" element={<PrivateRoute><NursingQuiz /></PrivateRoute>} />
-                        <Route path="/nursing/search" element={<PrivateRoute><TopicSearch /></PrivateRoute>} />
-                        <Route path="/nursing/progress" element={<PrivateRoute><ProgressPage /></PrivateRoute>} />
-                        <Route path="/nursing/unit-search" element={<PrivateRoute><UnitSearch /></PrivateRoute>} />
+                          {/* ── GroupPay ── */}
+                          <Route path="/grouppay" element={<PrivateRoute><GroupPayHome /></PrivateRoute>} />
+                          <Route path="/grouppay/create" element={<PrivateRoute><CreateGroupPage /></PrivateRoute>} />
+                          <Route path="/grouppay/:id" element={<PrivateRoute><GroupDetailsPage /></PrivateRoute>} />
 
-                        {/* ── User pages ── */}
-                        <Route path="/my-mistakes" element={<PrivateRoute><MyMistakes /></PrivateRoute>} />
-                        <Route path="/switch-account" element={<PrivateRoute><SwitchAccount /></PrivateRoute>} />
-                        <Route path="/subscription" element={<PrivateRoute><Subscription /></PrivateRoute>} />
-                        <Route path="/feedback" element={<PrivateRoute><Feedback /></PrivateRoute>} />
-                        <Route path="/help" element={<PrivateRoute><HelpCenter /></PrivateRoute>} />
-                        <Route path="/profile" element={<PrivateRoute><Profile /></PrivateRoute>} />
-                        <Route path="/notifications" element={<PrivateRoute><Notifications /></PrivateRoute>} />
-                        <Route path="/wallet" element={<PrivateRoute><StudentCoinsPage /></PrivateRoute>} />
-                        <Route path="/wallet/admin" element={<PrivateRoute><CoinsAdminPage /></PrivateRoute>} />
-                        <Route path="/wallet/learn" element={<PrivateRoute><WalletLearnPage /></PrivateRoute>} />
-                        <Route path="/contribute" element={<PrivateRoute><ContributePage /></PrivateRoute>} />
-                        <Route path="/resources" element={<PrivateRoute><Resources /></PrivateRoute>} />
-                        <Route path="/announcements" element={<PrivateRoute><Announcements /></PrivateRoute>} />
-                        <Route path="/assessment-notes" element={<PrivateRoute><AssessmentNotes /></PrivateRoute>} />
-                        <Route path="/last-minute" element={<PrivateRoute><LastMinuteHome /></PrivateRoute>} />
-                        <Route path="/last-minute/:slug" element={<PrivateRoute><LastMinuteGate /></PrivateRoute>} />
-                        <Route path="/last-minute/:slug/read" element={<PrivateRoute><LastMinuteReader /></PrivateRoute>} />
+                          {/* ── Legal / settings ── */}
+                          <Route path="/settings" element={<PrivateRoute><Settings /></PrivateRoute>} />
+                          <Route path="/terms" element={<TermsPage />} />
+                          <Route path="/cookies" element={<CookiePolicyPage />} />
+                          <Route path="/privacy" element={<PrivacyPolicyPage />} />
 
-                        {/* ── GroupPay ── */}
-                        <Route path="/grouppay" element={<PrivateRoute><GroupPayHome /></PrivateRoute>} />
-                        <Route path="/grouppay/create" element={<PrivateRoute><CreateGroupPage /></PrivateRoute>} />
-                        <Route path="/grouppay/:id" element={<PrivateRoute><GroupDetailsPage /></PrivateRoute>} />
+                          {/* ── Simulation / Exam ── */}
+                          <Route path="/simulation/:paper_id" element={<SimulationPage />} />
+                          <Route path="/exam/access/:paper_id" element={<ExamAccessPage />} />
+                          <Route path="/neldes" element={<PrivateRoute><NeldesScrollScreen /></PrivateRoute>} />
+                          <Route path="/exam" element={<Navigate to="/exam/candidate" />} />
+                          <Route path="/exam/candidate" element={<PrivateRoute><ExamCandidateInfo /></PrivateRoute>} />
+                          <Route path="/exam/instructions/:paper_id" element={<PrivateRoute><ExamInstructions /></PrivateRoute>} />
+                          <Route path="/exam/access/:paper_id" element={<PrivateRoute><ExamAccessPage /></PrivateRoute>} />
+                          <Route path="/exam/:paper_id/results" element={<PrivateRoute><StudentResultsPage /></PrivateRoute>} />
+                          <Route path="/exam/results" element={<PrivateRoute><ResultsListPage /></PrivateRoute>} />
+                          <Route path="/share" element={<PrivateRoute><LinkGenerator /></PrivateRoute>} />
 
-                        {/* ── Legal / settings ── */}
-                        <Route path="/settings" element={<PrivateRoute><Settings /></PrivateRoute>} />
-                        <Route path="/terms" element={<TermsPage />} />
-                        <Route path="/cookies" element={<CookiePolicyPage />} />
-                        <Route path="/privacy" element={<PrivacyPolicyPage />} />
+                          {/* ── Tutor exam control ── */}
+                          <Route path="/tutor/exams" element={<PrivateRoute><TutorExamList /></PrivateRoute>} />
+                          <Route path="/tutor/exams/:paper_id" element={<PrivateRoute><TutorExamDetails /></PrivateRoute>} />
+                          <Route path="/tutor/exams/:paper_id/live" element={<PrivateRoute><TutorLiveMonitor /></PrivateRoute>} />
+                          <Route path="/tutor/exams/:paper_id/results" element={<PrivateRoute><TutorResultsPage /></PrivateRoute>} />
 
-                        {/* ── Simulation / Exam ── */}
-                        <Route path="/simulation/:paper_id" element={<SimulationPage />} />
-                        <Route path="/exam/access/:paper_id" element={<ExamAccessPage />} />
-                        <Route path="/neldes" element={<PrivateRoute><NeldesScrollScreen /></PrivateRoute>} />
-                        <Route path="/exam" element={<Navigate to="/exam/candidate" />} />
-                        <Route path="/exam/candidate" element={<PrivateRoute><ExamCandidateInfo /></PrivateRoute>} />
-                        <Route path="/exam/instructions/:paper_id" element={<PrivateRoute><ExamInstructions /></PrivateRoute>} />
-                        <Route path="/exam/access/:paper_id" element={<PrivateRoute><ExamAccessPage /></PrivateRoute>} />
-                        <Route path="/exam/:paper_id/results" element={<PrivateRoute><StudentResultsPage /></PrivateRoute>} />
-                        <Route path="/exam/results" element={<PrivateRoute><ResultsListPage /></PrivateRoute>} />
-                        <Route path="/share" element={<PrivateRoute><LinkGenerator /></PrivateRoute>} />
+                          {/* ── Live classes ── */}
+                          <Route path="/my-classes" element={<MyClasses />} />
+                          <Route path="/live-classes/:id" element={<ClassDetails />} />
+                          <Route path="/live-classes" element={<LiveClassesDashboard />} />
+                          <Route path="/live-classes/create" element={<CreateClass />} />
 
-                        {/* ── Tutor exam control ── */}
-                        <Route path="/tutor/exams" element={<PrivateRoute><TutorExamList /></PrivateRoute>} />
-                        <Route path="/tutor/exams/:paper_id" element={<PrivateRoute><TutorExamDetails /></PrivateRoute>} />
-                        <Route path="/tutor/exams/:paper_id/live" element={<PrivateRoute><TutorLiveMonitor /></PrivateRoute>} />
-                        <Route path="/tutor/exams/:paper_id/results" element={<PrivateRoute><TutorResultsPage /></PrivateRoute>} />
-
-                        {/* ── Live classes ── */}
-                        <Route path="/my-classes" element={<MyClasses />} />
-                        <Route path="/live-classes/:id" element={<ClassDetails />} />
-                        <Route path="/live-classes" element={<LiveClassesDashboard />} />
-                        <Route path="/live-classes/create" element={<CreateClass />} />
-
-                        {/* ── 404 ── */}
-                        <Route path="/404" element={<NotFound />} />
-                        <Route path="*" element={<Navigate to="/404" replace />} />
-                      </Routes>
+                          {/* ── 404 ── */}
+                          <Route path="/404" element={<NotFound />} />
+                          <Route path="*" element={<Navigate to="/404" replace />} />
+                        </Routes>
+                      </Suspense>
 
                       <GlobalMusicPlayerGate />
 
