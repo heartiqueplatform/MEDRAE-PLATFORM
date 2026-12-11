@@ -25,7 +25,7 @@ export default defineConfig(({ mode }) => {
           'favicon.ico',
           'apple-touch-icon.png',
           'pwa-192x192.png',
-          'pwaa-512x512.png',
+          'pwa-512x512.png',
           'maskable-icon.png'
         ],
         manifest: {
@@ -35,7 +35,7 @@ export default defineConfig(({ mode }) => {
           theme_color: "#4ade80",
           background_color: "#ffffff",
           display: "standalone",
-          orientation: "portrait-primary",
+          orientation: "portrait",
           scope: "/",
           start_url: "/",
           categories: ["education", "medical", "health", "reference"],
@@ -46,13 +46,13 @@ export default defineConfig(({ mode }) => {
               src: "pwa-192x192.png",
               sizes: "192x192",
               type: "image/png",
-              purpose: "any"
+              purpose: "any maskable"
             },
             {
-              src: "pwaa-512x512.png",
+              src: "pwa-512x512.png",
               sizes: "512x512",
               type: "image/png",
-              purpose: "any"
+              purpose: "any maskable"
             },
             {
               src: "maskable-icon.png",
@@ -77,9 +77,9 @@ export default defineConfig(({ mode }) => {
           ]
         },
         workbox: {
-          maximumFileSizeToCacheInBytes: 60 * 1024 * 1024,
+          maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           globPatterns: [
-            "**/*.{js,css,html,ico,png,svg,jpeg,jpg,woff2,woff,json,mp4,mp3,webm}"
+            "**/*.{js,css,html,ico,svg,woff2,woff}"
           ],
           cleanupOutdatedCaches: true,
           clientsClaim: true,
@@ -96,26 +96,43 @@ export default defineConfig(({ mode }) => {
           navigateFallbackAllowlist: [/^(?!\/__).*/],
           runtimeCaching: [
             {
-              // 🔑 Supabase — NEVER intercept.
-              //    Auth, rest, storage, realtime all go direct to network.
-              //    This is the fix for the "getUser timeout" / "signIn hangs" bug.
               urlPattern: /^https:\/\/[^/]+\.supabase\.co\/.*/i,
               handler: 'NetworkOnly',
             },
             {
-              // Images & Fonts
-              urlPattern: /\.(?:png|jpg|jpeg|svg|gif|woff2|webp)$/,
+              urlPattern: /\.(?:png|jpg|jpeg|gif|webp|svg)$/i,
               handler: 'CacheFirst',
               options: {
-                cacheName: 'medrae-static-assets',
+                cacheName: 'medrae-images',
                 expiration: {
-                  maxEntries: 200,
+                  maxEntries: 100,
                   maxAgeSeconds: 60 * 60 * 24 * 30,
                 },
               },
             },
             {
-              // API calls — network first for fresh data
+              urlPattern: /\.(?:mp4|mp3|webm)$/i,
+              handler: 'NetworkFirst',
+              options: {
+                cacheName: 'medrae-media',
+                expiration: {
+                  maxEntries: 10,
+                  maxAgeSeconds: 60 * 60 * 24 * 7,
+                },
+              },
+            },
+            {
+              urlPattern: /\.(?:woff2|woff|ttf|otf)$/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'medrae-fonts',
+                expiration: {
+                  maxEntries: 20,
+                  maxAgeSeconds: 60 * 60 * 24 * 365,
+                },
+              },
+            },
+            {
               urlPattern: /^\/api\/.*/,
               handler: 'NetworkFirst',
               options: {
@@ -141,9 +158,7 @@ export default defineConfig(({ mode }) => {
     build: {
       sourcemap: true,
       rollupOptions: {
-        output: {
-
-        }
+        output: {}
       }
     }
   };

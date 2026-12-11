@@ -70,7 +70,7 @@ function DuelOverlay({
                     <Button
                         variant="outline"
                         onClick={onIgnore}
-                        className="flex-1 h-11 rounded-xl"
+                        className="flex-1 h-11 rounded-xl border-0 shadow-0"
                     >
                         Not Now
                     </Button>

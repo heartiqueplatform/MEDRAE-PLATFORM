@@ -1,23 +1,4 @@
 /* ========================================
-   FONT FACES
-   ======================================== */
-@font-face {
-  font-family: 'Kunst Grotesk';
-  src: url('/fonts/Kunst-Grotesk-Regular.woff2') format('woff2');
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: 'Kunst Grotesk';
-  src: url('/fonts/Kunst-Grotesk-Medium.woff2') format('woff2');
-  font-weight: 500;
-  font-style: normal;
-  font-display: swap;
-}
-
-/* ========================================
    TAILWIND
    ======================================== */
 @tailwind base;
