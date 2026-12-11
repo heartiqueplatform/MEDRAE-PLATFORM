@@ -77,7 +77,7 @@ export default defineConfig(({ mode }) => {
           ]
         },
         workbox: {
-          maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+          maximumFileSizeToCacheInBytes: 15 * 1024 * 1024,
           globPatterns: [
             "**/*.{js,css,html,ico,svg,woff2,woff}"
           ],
@@ -157,9 +157,18 @@ export default defineConfig(({ mode }) => {
     },
     build: {
       sourcemap: true,
+      chunkSizeWarningLimit: 12000,
       rollupOptions: {
-        output: {}
-      }
+        output: {
+          manualChunks: {
+            'pdfjs': ['pdfjs-dist'],
+            'lottie': ['lottie-web'],
+            'supabase': ['@supabase/supabase-js'],
+            'charts': ['recharts'],
+            'react-vendor': ['react', 'react-dom', 'react-router-dom'],
+          },
+        },
+      },
     }
   };
 });
