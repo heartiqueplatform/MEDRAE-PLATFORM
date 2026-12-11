@@ -33,7 +33,7 @@ import SuccessLottie from "@/components/lottie/SuccessLottie";
 // ============================================
 // ⚡ TEST TOGGLE — flip to false before shipping
 // ============================================
-const TEST_MODE_ALWAYS_SHOW_WELCOME = false;
+const TEST_MODE_ALWAYS_SHOW_WELCOME = true;
 
 // ============================================
 // CACHE CONFIG — aggressive caching to save egress
@@ -855,7 +855,7 @@ const EmotionPostModal = memo(
                 hideHeader
                 maxWidthClass="max-w-md"
                 maxHeight="90vh"
-                fullBleedTop
+
             >
                 <div className="px-5 pb-5">
                     {!isOnline && (
@@ -873,7 +873,7 @@ const EmotionPostModal = memo(
                                 key={key}
                                 onClick={() => setSelectedEmotion(key)}
                                 className={`p-2 rounded-xl text-center transition-all ${selectedEmotion === key
-                                    ? "bg-amber-50 dark:bg-amber-950/30 ring-2 ring-amber-500"
+                                    ? "bg-amber-50 dark:bg-amber-950/30 border-2 border-amber-500"
                                     : "hover:bg-slate-50 dark:hover:bg-slate-800"
                                     }`}
                             >
