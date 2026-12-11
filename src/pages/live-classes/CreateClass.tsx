@@ -317,7 +317,7 @@ export const CreateClass = () => {
             style={{ WebkitTapHighlightColor: "transparent" }}
         >
             {/* ── HEADER ── */}
-            <header className="shrink-0 bg-white dark:bg-[#0d1117] border-b border-slate-200/70 dark:border-white/[0.06] z-30">
+            <header className="shrink-0 bg-white dark:bg-[#0d1117] border-0 z-30">
                 <div className="flex items-center gap-2 px-2 h-14">
                     <button
                         onClick={handleBack}

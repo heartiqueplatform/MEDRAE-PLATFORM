@@ -107,7 +107,7 @@ export default function AdminLayout() {
             </header>
 
             {/* Tab strip */}
-            <div className="shrink-0 px-2 py-2 border-b border-slate-200/70 dark:border-white/[0.06]
+            <div className="shrink-0 px-2 py-2 border-0
                             bg-white dark:bg-[#0d1117] overflow-x-auto no-scrollbar">
                 <div className="flex items-center gap-1 min-w-max">
                     {visibleNav.map((item) => {

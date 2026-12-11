@@ -150,7 +150,7 @@ const TutorExamDetails = () => {
                     {/* Editor card */}
                     <section className="rounded-2xl bg-white dark:bg-[#161b22] overflow-hidden">
                         {/* Toolbar */}
-                        <div className="px-4 py-3 border-b border-slate-200/70 dark:border-white/[0.06]
+                        <div className="px-4 py-3 border-0
                                         flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                             <div className="flex items-center gap-2">
                                 <PenTool className="h-3.5 w-3.5 text-slate-400 dark:text-slate-500" />

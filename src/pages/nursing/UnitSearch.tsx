@@ -209,7 +209,7 @@ export default function UnitSearch() {
             style={{ WebkitTapHighlightColor: "transparent" }}
         >
             {/* ── HEADER ── */}
-            <header className="shrink-0 bg-white dark:bg-[#0d1117] border-b border-slate-200/70 dark:border-white/[0.06] z-30">
+            <header className="shrink-0 bg-white dark:bg-[#0d1117] border-0 z-30">
                 {/* Row 1 — back + search + clear */}
                 <div className="flex items-center gap-1.5 px-2 h-14">
                     <button

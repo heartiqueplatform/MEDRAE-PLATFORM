@@ -163,7 +163,7 @@ export default function SurvivalLayout() {
 
     return (
         <div className="h-[100dvh] w-full flex bg-slate-50 dark:bg-[#0d1117] overflow-hidden">
-            {/* ── Desktop sidebar — always collapsed, hover expands ───── */}
+
             {/* ── Desktop sidebar — never rendered below md ───── */}
             <div className="hidden md:flex shrink-0">
                 <motion.aside
@@ -171,7 +171,7 @@ export default function SurvivalLayout() {
                     onMouseLeave={() => setHovered(false)}
                     className="flex shrink-0 flex-col
                                bg-white dark:bg-[#0d1117]
-                               border-r border-slate-200/70 dark:border-white/[0.06]
+                               border-0
                                overflow-hidden relative z-20"
                     animate={{ width: asideWidth }}
                     transition={{ type: "spring", damping: 30, stiffness: 320 }}

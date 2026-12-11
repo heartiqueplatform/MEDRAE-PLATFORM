@@ -497,7 +497,7 @@ export default function ProgressPage() {
     if (isLoading && !hasLoadedFromCache) {
         return (
             <div className="fixed inset-0 flex flex-col bg-slate-50 dark:bg-[#0d1117] text-slate-900 dark:text-white">
-                <header className="shrink-0 h-14 border-b border-slate-200/70 dark:border-white/[0.06] bg-white dark:bg-[#0d1117] flex items-center px-2">
+                <header className="shrink-0 h-14 border-0 bg-white dark:bg-[#0d1117] flex items-center px-2">
                     <div className="h-10 w-10 rounded-full bg-slate-200 dark:bg-white/[0.06] animate-pulse" />
                     <div className="ml-2 h-5 w-32 rounded bg-slate-200 dark:bg-white/[0.06] animate-pulse" />
                 </header>
@@ -512,7 +512,7 @@ export default function ProgressPage() {
     if (error && !hasLoadedFromCache && !summary) {
         return (
             <div className="fixed inset-0 flex flex-col bg-slate-50 dark:bg-[#0d1117] text-slate-900 dark:text-white">
-                <header className="shrink-0 h-14 border-b border-slate-200/70 dark:border-white/[0.06] bg-white dark:bg-[#0d1117] flex items-center px-2">
+                <header className="shrink-0 h-14 border-0 bg-white dark:bg-[#0d1117] flex items-center px-2">
                     <button
                         onClick={handleBack}
                         aria-label="Back"
@@ -564,7 +564,7 @@ export default function ProgressPage() {
             style={{ WebkitTapHighlightColor: "transparent" }}
         >
             {/* ── HEADER ── */}
-            <header className="shrink-0 bg-white dark:bg-[#0d1117] border-b border-slate-200/70 dark:border-white/[0.06] z-30">
+            <header className="shrink-0 bg-white dark:bg-[#0d1117] border-0 z-30">
                 <div className="flex items-center gap-2 px-2 h-14">
                     <button
                         onClick={handleBack}
