@@ -495,7 +495,7 @@ export function Register() {
             Empowering the next <br />
             <span>
               <span className="text-red-500">
-                MedRae
+                Medrae
               </span>
               <span className="text-white font-bold"> Nursing</span>
             </span>
