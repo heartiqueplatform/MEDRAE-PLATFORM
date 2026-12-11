@@ -19,6 +19,7 @@ import { supabase } from "@/lib/supabaseClient";
 import { institutions, counties } from "@/components/forms/institutions.data";
 import { Separator } from "@/components/ui/separator";
 import ExitOverlay from "@/components/ExitOverlay";
+import SignupSplash from "@/components/lottie/SignupSplash";
 
 // ==========================================
 // 🔒 DEVICE LIMIT POLICY
@@ -409,76 +410,10 @@ export function Register() {
         </span>
         <ArrowUpRight className="h-3 w-3 opacity-60 group-hover:opacity-100 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all" />
       </a>
-
+      {/* SPLASH — Lottie pops in, plays once, then fades away */}
+      <SignupSplash duration={4000} />
       <ExitOverlay isOpen={showExitOverlay} onExit={finalExitAction} />
-      {/* MOBILE ONLY: fanned-card hero banner above the form */}
-      <div className="md:hidden relative w-full overflow-hidden bg-white px-4 pt-4 pb-2 no-scrollbar">
-        {/* soft glows — same as the desktop hero */}
-        <div className="absolute inset-0 pointer-events-none">
-          <div className="absolute -top-16 -left-16 h-40 w-40 rounded-full bg-slate-200/60 blur-3xl" />
-          <div className="absolute bottom-0 right-0 h-36 w-36 rounded-full bg-blue-100/70 blur-3xl" />
-        </div>
 
-        {/* fanned cards — tap anywhere on the fan to advance */}
-        <button
-          type="button"
-          onClick={() => setBgIndex((i) => (i + 1) % backgroundImages.length)}
-          aria-label="Next image"
-          className="relative block mx-auto aspect-[3/4] bg-transparent p-0"
-          style={{ width: "min(220px, 30vh)", touchAction: "manipulation" }}
-        >
-          {backgroundImages.map((img, index) => {
-            const total = backgroundImages.length;
-            const mid = (total - 1) / 2;
-            const offset = index - mid;        // -2.5 … +2.5
-            const angle = offset * 9;
-            const tx = offset * 22;            // tighter spread for phone
-            const ty = Math.abs(offset) * 8;
-            const isActive = index === bgIndex;
-            const z = isActive ? 50 : 10 + index;
-
-            return (
-              <div
-                key={index}
-                className="absolute inset-0 rounded-xl overflow-hidden
-                     transition-all duration-700 ease-out
-                     will-change-transform"
-                style={{
-                  backgroundImage: `url(/${img})`,
-                  backgroundSize: "cover",
-                  backgroundPosition: "center",
-                  transform: `translate(${tx}px, ${ty}px) rotate(${angle}deg)
-                        scale(${isActive ? 1 : 0.94})`,
-                  zIndex: z,
-                  opacity: isActive ? 1 : 0.92,
-                  filter: isActive ? "none" : "brightness(0.72) saturate(0.9)",
-                }}
-              />
-            );
-          })}
-
-          {/* flat sheen on active card — no ring, no shadow */}
-          <div
-            className="pointer-events-none absolute inset-0 rounded-xl
-                 bg-gradient-to-br from-white/15 via-transparent to-slate-900/15"
-            style={{ zIndex: 60 }}
-          />
-        </button>
-
-        {/* progress dots */}
-        <div className="mt-3 flex items-center justify-center gap-1.5">
-          {backgroundImages.map((_, i) => (
-            <button
-              key={i}
-              type="button"
-              onClick={() => setBgIndex(i)}
-              aria-label={`Go to image ${i + 1}`}
-              className={`h-1.5 rounded-full transition-all duration-500 ease-out
-          ${i === bgIndex ? "w-6 bg-slate-800" : "w-1.5 bg-slate-300 hover:bg-slate-400"}`}
-            />
-          ))}
-        </div>
-      </div>
 
       {/* LEFT: hero (desktop only) — fanned poker-card image stack on white */}
       <div className="hidden md:block md:w-1/2 relative overflow-hidden h-screen sticky top-0 bg-white">
@@ -578,18 +513,36 @@ export function Register() {
         <div className="w-full md:max-w-2xl md:animate-in md:fade-in md:slide-in-from-right-4 md:duration-700">
           <Card className="w-full bg-white text-gray-900 border border-slate-100 shadow-sm rounded-xl md:border md:shadow-[0_8px_30px_rgb(0,0,0,0.04)] md:rounded-xl overflow-hidden flex flex-col">
             <CardHeader className="space-y-4 md:space-y-6 pt-6 md:pt-10 px-4 md:px-8 pb-3 md:pb-4">
-              <div className="flex justify-between items-center">
-                <div className="flex items-center space-x-2.5 md:space-x-3 min-w-0">
-                  <img
-                    src="/pwa-192x192.jpeg"
-                    alt="MedRae Nursing logo"
-                    className="w-9 h-9 md:w-11 md:h-11 rounded-lg md:rounded-xl object-contain shrink-0"
-                  />
-                  <CardTitle className="text-base md:text-2xl tracking-tight text-slate-800 leading-snug">
-                    Hello! Love seeing you get started
-                  </CardTitle>
+
+              <div className="flex flex-col items-center text-center space-y-3 md:space-y-4">
+                {/* Logo — centered */}
+                <img
+                  src="/pwa-192x192.jpeg"
+                  alt="MedRae Nursing logo"
+                  className="w-14 h-14 md:w-16 md:h-16 rounded-2xl object-contain shadow-sm ring-1 ring-slate-100"
+                />
+
+                {/* Brand lockup */}
+                <CardTitle className="text-xl md:text-3xl font-extrabold tracking-tight leading-none">
+                  <span className="text-red-500">MedRae</span>{" "}
+                  <span className="text-slate-900">Nursing</span>
+                </CardTitle>
+
+                {/* Subtle divider */}
+                <div className="h-px w-10 bg-slate-200" />
+
+                {/* Professional greeting */}
+                <div className="space-y-1">
+                  <p className="text-sm md:text-base font-semibold text-slate-700">
+                    We're glad you're here
+                  </p>
+                  <p className="text-[11px] md:text-xs text-slate-500">
+                    Create your account to get started
+                  </p>
                 </div>
               </div>
+
+
               <Link
                 to="/login"
                 className="text-blue-600 hover:text-blue-700 font-bold text-xs md:text-sm bg-blue-50 px-2 md:px-1 py-1.5 md:py-2 rounded-full transition-colors inline-block text-center"
@@ -700,7 +653,7 @@ export function Register() {
           </Card>
         </div>
       </div>
-    </div>
+    </div >
   );
 }
 export default Register;
