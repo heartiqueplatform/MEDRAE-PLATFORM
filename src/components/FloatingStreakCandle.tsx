@@ -33,7 +33,7 @@ import SuccessLottie from "@/components/lottie/SuccessLottie";
 // ============================================
 // ⚡ TEST TOGGLE — flip to false before shipping
 // ============================================
-const TEST_MODE_ALWAYS_SHOW_WELCOME = true;
+const TEST_MODE_ALWAYS_SHOW_WELCOME = false;
 
 // ============================================
 // CACHE CONFIG — aggressive caching to save egress
