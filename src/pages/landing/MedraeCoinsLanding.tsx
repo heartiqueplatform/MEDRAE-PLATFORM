@@ -33,6 +33,7 @@ import {
 import SiteFooter from "@/components/index/SiteFooter";
 import { FloatingWhatsApp } from "@/components/index/FloatingWhatsApp";
 
+
 /* ------------------------------------------------------------------ */
 /*  Types                                                             */
 /* ------------------------------------------------------------------ */
@@ -231,9 +232,17 @@ export default function MedraeCoinsLanding() {
     return (
         <div className="min-h-screen w-full bg-slate-50 text-slate-900">
             <MedraeCoinsTopNav />
-            <MedraeCoinsSidebarMobileTrigger onOpen={() => setDrawerOpen(true)} />
-            <MedraeCoinsSidebarDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)} />
 
+            <MedraeCoinsSidebarMobileTrigger
+                onOpen={() => setDrawerOpen(true)}
+                hidden={drawerOpen}                        // 👈 hides floating button while drawer is open
+            />
+
+            <MedraeCoinsSidebarDrawer
+                open={drawerOpen}
+                onClose={() => setDrawerOpen(false)}
+                onOpen={() => setDrawerOpen(true)}         // 👈 enables edge-swipe to open
+            />
             {/* Spacer for the fixed 64px top bar (desktop only) */}
             <div className="hidden lg:block h-16" aria-hidden />
 

@@ -3,7 +3,7 @@
 import {
     Home, Sparkles, Headphones, Users, Trophy, Stethoscope, BookOpen,
     Brain, Info, Mail, GraduationCap, FileText, HelpCircle, ClipboardList, Award,
-    Coins,          // 👈 ADD
+    Coins,
 } from "lucide-react";
 import { BaseTopNav } from "./BaseTopNav";
 import { BaseSidebarMobileTrigger, BaseSidebarDrawer } from "./BaseSidebar";
@@ -11,7 +11,7 @@ import { BaseSidebarMobileTrigger, BaseSidebarDrawer } from "./BaseSidebar";
 const SECTIONS = [
     { id: "home", label: "Home", icon: Home },
     { id: "features", label: "Features", icon: Sparkles },
-    { id: "coins", label: "Medrae Coins", icon: Coins },          // 👈 ADD — right after Features
+    { id: "coins", label: "Medrae Coins", icon: Coins },
     { id: "podcasts", label: "Podcasts", icon: Headphones },
     { id: "grouppay", label: "GroupPay", icon: Users },
     { id: "merit-cup", label: "Merit Cup", icon: Trophy },
@@ -44,10 +44,31 @@ export function StudentTopNav() {
     return <BaseTopNav {...baseProps} />;
 }
 
-export function StudentSidebarMobileTrigger({ onOpen }: { onOpen: () => void }) {
-    return <BaseSidebarMobileTrigger onOpen={onOpen} />;
+export function StudentSidebarMobileTrigger({
+    onOpen,
+    hidden = false,
+}: {
+    onOpen: () => void;
+    hidden?: boolean;
+}) {
+    return <BaseSidebarMobileTrigger onOpen={onOpen} hidden={hidden} />;
 }
 
-export function StudentSidebarDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
-    return <BaseSidebarDrawer {...baseProps} open={open} onClose={onClose} />;
+export function StudentSidebarDrawer({
+    open,
+    onClose,
+    onOpen,      // 👈 new
+}: {
+    open: boolean;
+    onClose: () => void;
+    onOpen?: () => void;  // 👈 new — enables edge-swipe to open
+}) {
+    return (
+        <BaseSidebarDrawer
+            {...baseProps}
+            open={open}
+            onClose={onClose}
+            onOpen={onOpen}
+        />
+    );
 }

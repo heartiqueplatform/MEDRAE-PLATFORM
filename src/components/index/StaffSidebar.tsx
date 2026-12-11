@@ -36,10 +36,31 @@ export function StaffTopNav() {
     return <BaseTopNav {...baseProps} />;
 }
 
-export function StaffSidebarMobileTrigger({ onOpen }: { onOpen: () => void }) {
-    return <BaseSidebarMobileTrigger onOpen={onOpen} />;
+export function StaffSidebarMobileTrigger({
+    onOpen,
+    hidden = false,
+}: {
+    onOpen: () => void;
+    hidden?: boolean;
+}) {
+    return <BaseSidebarMobileTrigger onOpen={onOpen} hidden={hidden} />;
 }
 
-export function StaffSidebarDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
-    return <BaseSidebarDrawer {...baseProps} open={open} onClose={onClose} />;
+export function StaffSidebarDrawer({
+    open,
+    onClose,
+    onOpen,      // 👈 new
+}: {
+    open: boolean;
+    onClose: () => void;
+    onOpen?: () => void;  // 👈 new — enables edge-swipe to open
+}) {
+    return (
+        <BaseSidebarDrawer
+            {...baseProps}
+            open={open}
+            onClose={onClose}
+            onOpen={onOpen}
+        />
+    );
 }

@@ -35,10 +35,31 @@ export function TutorTopNav() {
     return <BaseTopNav {...baseProps} />;
 }
 
-export function TutorSidebarMobileTrigger({ onOpen }: { onOpen: () => void }) {
-    return <BaseSidebarMobileTrigger onOpen={onOpen} />;
+export function TutorSidebarMobileTrigger({
+    onOpen,
+    hidden = false,
+}: {
+    onOpen: () => void;
+    hidden?: boolean;
+}) {
+    return <BaseSidebarMobileTrigger onOpen={onOpen} hidden={hidden} />;
 }
 
-export function TutorSidebarDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
-    return <BaseSidebarDrawer {...baseProps} open={open} onClose={onClose} />;
+export function TutorSidebarDrawer({
+    open,
+    onClose,
+    onOpen,      // 👈 new
+}: {
+    open: boolean;
+    onClose: () => void;
+    onOpen?: () => void;  // 👈 new — enables edge-swipe to open
+}) {
+    return (
+        <BaseSidebarDrawer
+            {...baseProps}
+            open={open}
+            onClose={onClose}
+            onOpen={onOpen}
+        />
+    );
 }
