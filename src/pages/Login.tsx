@@ -25,7 +25,7 @@ import {
   ArrowUpRight,
   Globe
 } from 'lucide-react';
-
+import LoginSplash from "@/components/lottie/LoginSplash";
 // ==========================================
 // 🔒 DEVICE LIMIT POLICY
 // Maximum concurrent devices allowed per user.
@@ -355,74 +355,7 @@ export function Login() {
 
       <ExitOverlay isOpen={showExitOverlay} onExit={finalExitAction} />
 
-      {/* MOBILE ONLY: fanned-card hero banner above the form */}
-      <div className="md:hidden relative w-full overflow-hidden bg-transparent px-4 pt-4 pb-2">
-        {/* soft glows — same as the desktop hero behind the logo */}
-        <div className="absolute inset-0 pointer-events-none">
-          <div className="absolute -top-16 -left-16 h-40 w-40 rounded-full bg-slate-200/60 blur-3xl" />
-          <div className="absolute bottom-0 right-0 h-36 w-36 rounded-full bg-blue-100/70 blur-3xl" />
-        </div>
-
-        {/* fanned cards — tap anywhere to advance */}
-        <button
-          type="button"
-          onClick={() => setBgIndex((i) => (i + 1) % backgroundImages.length)}
-          aria-label="Next image"
-          className="relative block mx-auto aspect-[3/4] bg-transparent p-0"
-          style={{ width: "min(220px, 30vh)", touchAction: "manipulation" }}
-        >
-          {backgroundImages.map((img, index) => {
-            const total = backgroundImages.length;
-            const mid = (total - 1) / 2;
-            const offset = index - mid;        // -2.5 … +2.5
-            const angle = offset * 9;
-            const tx = offset * 22;            // tighter spread for phone
-            const ty = Math.abs(offset) * 8;
-            const isActive = index === bgIndex;
-            const z = isActive ? 50 : 10 + index;
-
-            return (
-              <div
-                key={index}
-                className="absolute inset-0 rounded-xl overflow-hidden
-               transition-all duration-700 ease-out
-               will-change-transform"
-                style={{
-                  backgroundImage: `url(/${img})`,
-                  backgroundSize: "cover",
-                  backgroundPosition: "center",
-                  transform: `translate(${tx}px, ${ty}px) rotate(${angle}deg)
-                  scale(${isActive ? 1 : 0.94})`,
-                  zIndex: z,
-                  opacity: isActive ? 1 : 0.92,
-                  filter: isActive ? "none" : "brightness(0.72) saturate(0.9)",
-                }}
-              />
-            );
-          })}
-
-          {/* flat sheen on active card — no border, no shadow */}
-          <div
-            className="pointer-events-none absolute inset-0 rounded-xl
-           bg-gradient-to-br from-white/15 via-transparent to-slate-900/15"
-            style={{ zIndex: 60 }}
-          />
-        </button>
-
-        {/* optional progress dots */}
-        <div className="mt-3 flex items-center justify-center gap-1.5">
-          {backgroundImages.map((_, i) => (
-            <button
-              key={i}
-              type="button"
-              onClick={() => setBgIndex(i)}
-              aria-label={`Go to image ${i + 1}`}
-              className={`h-1.5 rounded-full transition-all duration-500 ease-out
-          ${i === bgIndex ? "w-6 bg-slate-800" : "w-1.5 bg-slate-300 hover:bg-slate-400"}`}
-            />
-          ))}
-        </div>
-      </div>
+      <LoginSplash duration={4000} />
       {/* LEFT: hero (desktop only) — fanned poker-card image stack on white */}
       <div className="hidden md:block md:w-1/2 relative overflow-hidden h-screen sticky top-0 bg-white">
         {/* Soft neutral glows so the white panel isn't flat */}
