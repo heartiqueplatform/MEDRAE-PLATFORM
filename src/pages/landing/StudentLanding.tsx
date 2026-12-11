@@ -456,7 +456,7 @@ export default function StudentLanding() {
                                         className="inline-flex items-center justify-center
                        px-6 md:px-7 py-3.5 md:py-4 rounded-lg
                        bg-transparent hover:bg-slate-100
-                       border border-slate-300 hover:border-slate-400
+                       border-0
                        text-slate-700 font-semibold text-[14px] md:text-[15px]
                        active:scale-[0.98] transition-all"
                                         style={{ touchAction: "manipulation" }}

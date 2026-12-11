@@ -347,7 +347,7 @@ export function StudentCoinsSection() {
                                 className="flex-1 inline-flex items-center justify-center gap-2
                min-h-[52px] py-3.5 px-5 rounded-xl
                bg-transparent hover:bg-slate-100
-               border border-slate-300 hover:border-slate-400
+               border-0
                text-slate-700 text-[14px] font-semibold
                active:scale-[0.98] transition-all"
                                 style={{ touchAction: "manipulation" }}

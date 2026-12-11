@@ -1,5 +1,5 @@
 "use client";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useLocation } from "react-router-dom";
 import { useEffect, useState, useCallback, memo, useRef } from "react";
 import { supabase } from "@/lib/supabaseClient";
 import { useUser } from "@supabase/auth-helpers-react";
@@ -930,11 +930,34 @@ EmotionPostModal.displayName = "EmotionPostModal";
 // ============================================
 // 🏠 MAIN COMPONENT
 // ============================================
+// Routes where the welcome modal must NEVER appear (public / auth pages)
+const BLOCKED_ROUTES = [
+    "/",
+    "/login",
+    "/register",
+    "/signup",
+    "/reset-password",
+    "/forgot-password",
+    "/privacy",
+    "/terms",
+    "/auth",
+];
+
 export default function StreakCandleWelcome() {
     const user = useUser();
     const isOnline = useOnlineStatus();
     const navigate = useNavigate();
+    const location = useLocation();
 
+    // 🔒 Guard: never show on public / auth pages
+    const isBlockedRoute = BLOCKED_ROUTES.some((route) =>
+        route === "/"
+            ? location.pathname === "/"
+            : location.pathname === route || location.pathname.startsWith(route + "/")
+    );
+
+    // 🔒 Guard: never show if there is no authenticated user
+    const hasUser = !!user?.id;
     const [firstName, setFirstName] = useState<string>("Nurse");
 
     useEffect(() => {
@@ -1483,6 +1506,12 @@ export default function StreakCandleWelcome() {
     useEffect(() => {
         if (!isReady) return;
 
+        // 🚫 Don't trigger on login / register / landing / any public page
+        if (isBlockedRoute) return;
+
+        // 🚫 Don't trigger if no user is signed in
+        if (!hasUser) return;
+
         const dailyKey = `streak_welcome_shown_${todayStr()}`;
 
         if (!TEST_MODE_ALWAYS_SHOW_WELCOME) {
@@ -1499,8 +1528,16 @@ export default function StreakCandleWelcome() {
         }, TEST_MODE_ALWAYS_SHOW_WELCOME ? 300 : 500);
 
         return () => clearTimeout(timer);
-    }, [isReady, fetchMessages]);
-
+    }, [isReady, fetchMessages, isBlockedRoute, hasUser]);
+    // If the user navigates to a public page while the modal is open,
+    // close every modal so it doesn't sit on top of the login screen.
+    useEffect(() => {
+        if (!isBlockedRoute && hasUser) return;
+        if (showWelcome) setShowWelcome(false);
+        if (showCommunity) setShowCommunity(false);
+        if (showPostModal) setShowPostModal(false);
+        if (showReferralModal) setShowReferralModal(false);
+    }, [isBlockedRoute, hasUser, showWelcome, showCommunity, showPostModal, showReferralModal]);
     const handleOpenResuscitation = useCallback(() => {
         setShowWelcome(false);
         navigate("/streak/restore");
@@ -1523,6 +1560,9 @@ export default function StreakCandleWelcome() {
         setShowReferralModal(true);
     }, []);
     const handleCloseReferral = useCallback(() => setShowReferralModal(false), []);
+
+    // 🚫 Never render any modal on public / auth pages or when logged out
+    if (isBlockedRoute || !hasUser) return null;
 
     return (
         <>

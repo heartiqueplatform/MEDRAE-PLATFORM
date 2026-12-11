@@ -1,6 +1,5 @@
 import { Menu, Transition } from "@headlessui/react";
 import { Fragment, ReactNode } from "react";
-import { ChevronDown } from "lucide-react";
 
 export function NavMenu({
     label,
@@ -20,19 +19,10 @@ export function NavMenu({
             {({ open }) => (
                 <>
                     <Menu.Button
-                        className={`flex items-center gap-1.5 px-3 h-10 rounded-lg text-sm font-semibold
-                        transition-colors
-                        ${open
-                                ? "bg-slate-100 text-slate-900"
-                                : "text-slate-700 hover:bg-slate-100 hover:text-slate-900"}`}
+                        className="flex items-center gap-1.5 h-12 px-0 text-[13px] font-bold text-slate-700 hover:text-slate-900 transition-colors focus:outline-none"
+                        style={{ touchAction: "manipulation" }}
                     >
                         {icon ?? activeLabel ?? label}
-                        {!icon && (
-                            <ChevronDown
-                                className={`w-4 h-4 transition-transform ${open ? "rotate-180" : ""}`}
-                                strokeWidth={2.2}
-                            />
-                        )}
                     </Menu.Button>
 
                     <Transition

@@ -21,18 +21,21 @@ export function BaseSidebarMobileTrigger({ onOpen }: { onOpen: () => void }) {
     return (
         <button
             onClick={onOpen}
-            className="lg:hidden fixed bottom-3 left-3 z-[9999]
-                 flex items-center gap-2 h-11 pl-2 pr-3 rounded-xl
-                 bg-white/95 backdrop-blur-md shadow-lg
-                 active:scale-95 transition-transform"
+            className="lg:hidden fixed bottom-20 right-4 z-[60]
+                 flex items-center justify-center
+                 h-12 w-12 md:h-13 md:w-13
+                 rounded-full bg-white/95 backdrop-blur-md
+                 shadow-lg shadow-slate-900/10 hover:shadow-slate-900/20
+                 hover:scale-[1.03] active:scale-[0.97]
+                 transition-all duration-200"
             style={{ touchAction: "manipulation" }}
             aria-label="Open menu"
         >
-            <img src="/pwa-192x192.jpeg" alt="" className="h-7 w-7 rounded-lg" />
-            <Menu className="w-5 h-5 text-slate-700" />
-            <span className="text-[13px] font-semibold text-slate-700 whitespace-nowrap">
-                Menu
-            </span>
+            <img
+                src="/pwa-192x192.jpeg"
+                alt=""
+                className="h-7 w-7 md:h-8 md:w-8 rounded-full shrink-0"
+            />
         </button>
     );
 }
@@ -114,11 +117,11 @@ export function BaseSidebarDrawer({
                     <Link to={homeRoute} className="flex items-center gap-2">
                         <img src="/pwa-192x192.jpeg" alt="" className="h-8 w-8 rounded-lg" />
                         <div>
-                            <p className="text-[13px] font-bold leading-tight">
-                                <span className="text-red-600">MEDRAE</span>{" "}
-                                <span className="text-slate-800">NURSING</span>
+                            <p className="text-[20px] font-bold leading-tight">
+                                <span className="text-red-600">Medrae</span>{" "}
+                                <span className="text-slate-800">Nursing</span>
                             </p>
-                            <p className="text-[9px] font-bold uppercase tracking-wider text-slate-400">
+                            <p className="text-[9px] font-bold  tracking-wider text-slate-400">
                                 {roleLabel}
                             </p>
                         </div>
@@ -135,7 +138,7 @@ export function BaseSidebarDrawer({
 
                 <div className="flex-1 overflow-y-auto no-scrollbar">
                     <div className="p-3">
-                        <p className="px-3 py-2 text-[9px] font-bold uppercase tracking-[0.2em] text-slate-400">
+                        <p className="px-3 py-2 text-[9px] font-bold  tracking-[0.2em] text-slate-400">
                             {exploreLabel}
                         </p>
                         <div className="space-y-0.5">
@@ -162,7 +165,7 @@ export function BaseSidebarDrawer({
                     </div>
 
                     <div className="p-3 mt-2">
-                        <p className="px-3 py-2 text-[9px] font-bold uppercase tracking-[0.2em] text-slate-400">
+                        <p className="px-3 py-2 text-[9px] font-bold tracking-[0.2em] text-slate-400">
                             {guidesLabel}
                         </p>
                         <div className="space-y-0.5">
@@ -209,7 +212,7 @@ export function BaseSidebarDrawer({
                     >
                         <UserPlus className="w-3.5 h-3.5" />
                         Get Started
-                        <ArrowRight className="w-3.5 h-3.5" />
+
                     </button>
                     <button
                         onClick={() => { onClose(); handleExitSystem(); }}
@@ -218,7 +221,6 @@ export function BaseSidebarDrawer({
                        active:bg-red-50 active:text-red-600 text-[12px] font-bold"
                         style={{ touchAction: "manipulation" }}
                     >
-                        <LogOut className="w-3.5 h-3.5" />
                         Exit System
                     </button>
                     <Link

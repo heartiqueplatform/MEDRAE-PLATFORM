@@ -68,14 +68,14 @@ export function BaseTopNav({
                         <img
                             src="/pwa-192x192.jpeg"
                             alt="Medrae"
-                            className="h-8 w-8 rounded-xl group-hover:scale-105 transition-transform duration-300"
+                            className="h-10 w-10 rounded-xl group-hover:scale-105 transition-transform duration-300"
                         />
                         <div className="leading-tight">
-                            <p className="text-[13px] font-bold">
-                                <span className="text-red-600">MEDRAE</span>{" "}
-                                <span className="text-slate-800">NURSING</span>
+                            <p className="text-[18px] font-bold">
+                                <span className="text-red-600">Medrae</span>{" "}
+                                <span className="text-slate-800">Nursing</span>
                             </p>
-                            <p className="text-[9px] font-bold uppercase tracking-[0.2em] text-slate-400">
+                            <p className="text-[9px] font-bold tracking-[0.2em] text-slate-400">
                                 {roleLabel}
                             </p>
                         </div>
@@ -83,7 +83,7 @@ export function BaseTopNav({
 
                     <span className={`hidden xl:inline-flex items-center
                   px-2.5 py-1 rounded-full
-                  text-[10px] font-bold uppercase tracking-wider
+                  text-[10px] font-bold  tracking-wider
                   ${A.activeBg} ${A.activeText}`}>
                         {roleLabel} Portal
                     </span>
@@ -156,7 +156,7 @@ export function BaseTopNav({
                     >
                         <UserPlus className="w-4 h-4" strokeWidth={2.2} />
                         Get Started
-                        <ArrowRight className="w-4 h-4" strokeWidth={2.2} />
+
                     </button>
 
                     <NavMenu label="" icon={<MoreHorizontal className="w-5 h-5" strokeWidth={2.2} />}>
@@ -168,7 +168,6 @@ export function BaseTopNav({
                                            hover:bg-red-50 hover:text-red-600
                                            transition-colors text-left"
                             >
-                                <LogOut className="w-4 h-4" strokeWidth={2.2} />
                                 Exit System
                             </button>
                             <Link
@@ -181,13 +180,12 @@ export function BaseTopNav({
                                            text-sm font-semibold text-slate-700
                                            hover:bg-slate-100 transition-colors"
                             >
-                                ← Switch role
+                                Switch role
                             </Link>
                         </div>
                     </NavMenu>
                 </div>
             </header>
-
             <SearchCommand
                 open={searchOpen}
                 onClose={() => setSearchOpen(false)}

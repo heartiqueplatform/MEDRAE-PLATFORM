@@ -141,7 +141,7 @@ export default function GroupPayLandingSection() {
                             </ul>
                             <button
                                 onClick={handleJoinClick}
-                                className="mt-5 w-full h-11 rounded-xl border border-slate-300 hover:border-slate-400 bg-transparent hover:bg-slate-50 text-slate-700 text-[13px] font-semibold active:scale-[0.98] transition-all"
+                                className="mt-5 w-full h-11 rounded-xl border-0 bg-transparent hover:bg-slate-50 text-slate-700 text-[13px] font-semibold active:scale-[0.98] transition-all"
                                 style={{ touchAction: "manipulation" }}
                             >
                                 Choose individual
@@ -218,7 +218,7 @@ export default function GroupPayLandingSection() {
                             </ul>
                             <button
                                 onClick={handleJoinClick}
-                                className="mt-5 w-full h-11 rounded-xl border border-slate-300 hover:border-slate-400 bg-transparent hover:bg-slate-50 text-slate-700 text-[13px] font-semibold active:scale-[0.98] transition-all"
+                                className="mt-5 w-full h-11 rounded-xl border-0 bg-transparent hover:bg-slate-50 text-slate-700 text-[13px] font-semibold active:scale-[0.98] transition-all"
                                 style={{ touchAction: "manipulation" }}
                             >
                                 Try a single paper
