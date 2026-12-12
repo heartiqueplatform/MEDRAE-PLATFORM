@@ -515,7 +515,7 @@ function Header({
     subtitle: string;
 }) {
     return (
-        <header className="shrink-0 bg-transparent backdrop-blur-xl border-b border-slate-200/70 dark:border-white/[0.06] z-30">
+        <header className="shrink-0 bg-transparent backdrop-blur-xl border-0 z-30">
             <div className="flex items-center gap-2 px-2 h-14 max-w-3xl mx-auto">
                 <button
                     onClick={onBack}

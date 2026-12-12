@@ -1,14 +1,5 @@
 /// <reference lib="webworker" />
 // src/sw.ts
-//
-// injectManifest SW. vite-plugin-pwa injects ALL JS chunks into
-// __WB_MANIFEST (66 entries, 11 MB). We filter at SW startup to keep
-// only css/html/ico/svg/woff2/woff/png/webmanifest, and drop JS.
-// JS is runtime-cached instead.
-//
-// CONSTRAINT: self.__WB_MANIFEST may appear EXACTLY ONCE in this file —
-// workbox-build asserts on multiple occurrences. It's read once below
-// into `injectedManifest`; the filter runs on that copy.
 
 import { precacheAndRoute } from "workbox-precaching";
 import { registerRoute } from "workbox-routing";
@@ -24,9 +15,6 @@ declare const self: ServiceWorkerGlobalScope & {
 self.skipWaiting();
 clientsClaim();
 
-// ── SINGLE REFERENCE to __WB_MANIFEST ────────────────────────────────
-// workbox-build requires exactly one match. Everything below uses
-// `injectedManifest`, never `self.__WB_MANIFEST` again.
 const injectedManifest = self.__WB_MANIFEST;
 
 const PRECACHE_ALLOW = /\.(css|html|ico|svg|woff2?|png|webmanifest)$/i;
@@ -36,7 +24,6 @@ const filteredManifest = injectedManifest.filter((entry) => {
     return PRECACHE_ALLOW.test(url);
 });
 
-// eslint-disable-next-line no-console
 console.log(
     "[sw] manifest entries: kept",
     filteredManifest.length,
@@ -55,12 +42,29 @@ registerRoute(
 );
 
 // Hashed JS chunks: cache-first.
+// Matches ANY hash length (Vite varies from 8–12 chars).
 registerRoute(
-    ({ url }) => /\/assets\/.*-[A-Za-z0-9_]{8}\.js$/i.test(url.pathname),
+    ({ url, request }) =>
+        request.destination === "script" &&
+        /\/assets\/.+\.[A-Za-z0-9_-]+\.js$/i.test(url.pathname),
     new CacheFirst({
         cacheName: "medrae-route-chunks",
         plugins: [
-            new ExpirationPlugin({ maxEntries: 200, maxAgeSeconds: 60 * 60 * 24 * 30 }),
+            new ExpirationPlugin({ maxEntries: 300, maxAgeSeconds: 60 * 60 * 24 * 30 }),
+            new CacheableResponsePlugin({ statuses: [0, 200] }),
+        ],
+    }),
+);
+
+// CSS chunks: cache-first.
+registerRoute(
+    ({ url, request }) =>
+        request.destination === "style" &&
+        /\/assets\/.+\.css$/i.test(url.pathname),
+    new CacheFirst({
+        cacheName: "medrae-css-chunks",
+        plugins: [
+            new ExpirationPlugin({ maxEntries: 50, maxAgeSeconds: 60 * 60 * 24 * 30 }),
             new CacheableResponsePlugin({ statuses: [0, 200] }),
         ],
     }),

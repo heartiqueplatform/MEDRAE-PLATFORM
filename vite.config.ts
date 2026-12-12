@@ -60,13 +60,10 @@ export default defineConfig(({ mode }) => {
           ],
         },
         injectManifest: {
-          // Only CSS, HTML, icons, fonts get precached.
-          // JS is NEVER precached — it's runtime-cached instead.
-          // This runs in our hand-written sw.ts, so no plugin bug.
           globPatterns: [
             "**/*.{css,html,ico,svg,woff2,woff,png,webmanifest}",
           ],
-          maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
+          maximumFileSizeToCacheInBytes: 15 * 1024 * 1024,
         },
         devOptions: {
           enabled: true,
