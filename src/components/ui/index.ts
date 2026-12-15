@@ -2,7 +2,7 @@ export * from './accordion';
 export * from './alert-dialog';
 export * from './alert';
 export * from './aspect-ratio';
-export * from './avatar';
+export * from './Avatar';
 export * from './badge';
 export * from './BottomBar';
 export * from './breadcrumb';

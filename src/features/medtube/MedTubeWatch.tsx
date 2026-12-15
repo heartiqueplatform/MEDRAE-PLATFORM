@@ -1,6 +1,6 @@
 // src/features/medtube/MedTubeWatch.tsx
 import { Button } from "@/components/ui/button";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/Avatar";
 import { Heart, Loader2 } from "lucide-react";
 import { VideoPlayer, CommentsPanel } from "./MedTubePlayer";
 import { formatViews, formatDate } from "./constants";

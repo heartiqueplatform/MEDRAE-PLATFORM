@@ -1,7 +1,7 @@
 // components/tutor/CohortStudentRow.tsx
 import { useState } from "react";
 import { MoreHorizontal, Trash2 } from "lucide-react";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Avatar, AvatarFallback } from "@/components/ui/Avatar";
 import { tap } from "@/lib/tutor/tap";
 
 export interface CohortStudent {
