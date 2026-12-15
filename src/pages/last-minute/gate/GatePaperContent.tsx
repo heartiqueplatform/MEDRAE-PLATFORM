@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { playSound } from "@/lib/soundManager";
-import { UserAvatar } from "@/components/ui/Avatar";
+import { UserAvatar } from "@/components/ui/avatar";
 import type { Paper, Access, Creator } from "./gateTypes";
 import { fmt } from "./gateTypes";
 

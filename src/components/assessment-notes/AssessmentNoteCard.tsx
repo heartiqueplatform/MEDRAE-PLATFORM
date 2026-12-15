@@ -8,7 +8,7 @@
 import React from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { UserAvatar } from "@/components/ui/Avatar";
+import { UserAvatar } from "@/components/ui/avatar";
 import {
     Calendar,
     CloudCheck,

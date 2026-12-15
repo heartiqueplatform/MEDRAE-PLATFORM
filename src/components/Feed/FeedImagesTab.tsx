@@ -4,7 +4,7 @@ import { ImagePlus } from "lucide-react";
 import FeedImagesGrid from "@/components/Feed/FeedImagesGrid";
 import FeedImagePostModal from "@/components/Feed/FeedImagePostModal";
 import FeedMediaPanel from "@/components/Feed/FeedMediaPanel";
-import { UserAvatar } from "@/components/ui/Avatar";
+import { UserAvatar } from "@/components/ui/avatar";
 import { playSound } from "@/lib/soundManager";
 
 interface Props {

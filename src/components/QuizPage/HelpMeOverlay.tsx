@@ -14,7 +14,7 @@ import {
 import { useState, useCallback, useRef, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { playSound } from "@/lib/soundManager";
-import { UserAvatar } from "@/components/ui/Avatar";
+import { UserAvatar } from "@/components/ui/avatar";
 
 /* ------------------------------------------------------------------ */
 /*  Tap helper                                                        */

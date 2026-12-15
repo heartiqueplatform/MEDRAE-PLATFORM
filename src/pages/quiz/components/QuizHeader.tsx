@@ -5,7 +5,7 @@
 import { ChevronLeft, ChevronRight, Timer, CheckCircle2 } from "lucide-react";
 import Countdown from "react-countdown";
 import { cn } from "@/lib/utils";
-import { UserAvatar } from "@/components/ui/Avatar";
+import { UserAvatar } from "@/components/ui/avatar";
 import { MyQuestionsButton } from "./MyQuestionsButton";
 import type { Question } from "../types";
 import { TIMER_DURATION } from "../types";

@@ -6,7 +6,7 @@ import ShareButtonsGroup from "@/components/Share/ShareButtonsGroup";
 import FeedMediaPanel from "@/components/Feed/FeedMediaPanel";
 import { playSound } from "@/lib/soundManager";
 import { UserProfileModal } from "@/components/UserProfileModal";
-import { UserAvatar } from "@/components/ui/Avatar";
+import { UserAvatar } from "@/components/ui/avatar";
 import { motion, AnimatePresence } from "framer-motion";
 import { useConnectivity } from "@/context/ConnectivityContext";
 import OfflineLottie from "@/components/OfflineLottie";

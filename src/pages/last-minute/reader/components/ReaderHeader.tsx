@@ -3,7 +3,7 @@
 import { ChevronLeft, Timer, ChevronRight } from "lucide-react";
 import { playSound } from "@/lib/soundManager";
 import { cn } from "@/lib/utils";
-import { UserAvatar } from "@/components/ui/Avatar";
+import { UserAvatar } from "@/components/ui/avatar";
 import { ReaderQuestionStrip } from "./ReaderQuestionStrip";
 import type { Q, Reveal } from "../readerTypes";
 

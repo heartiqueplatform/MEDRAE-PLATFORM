@@ -1,7 +1,7 @@
 import { memo } from "react";
 import { Trophy } from "lucide-react";
 import { useRecentWins } from "@/hooks/useRecentWins";
-import { UserAvatar } from "@/components/ui/Avatar";
+import { UserAvatar } from "@/components/ui/avatar";
 
 function relTime(iso: string): string {
     const diff = Date.now() - new Date(iso).getTime();

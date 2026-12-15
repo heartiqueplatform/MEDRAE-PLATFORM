@@ -10,7 +10,7 @@ import { supabase } from "@/lib/supabaseClient";
 import { playSound } from "@/lib/soundManager";
 import MicroCaseComments from "./MicroCaseComments";
 import { WardCase, getTemplateDef } from "./wardCaseTypes";
-import { UserAvatar } from "@/components/ui/Avatar";
+import { UserAvatar } from "@/components/ui/avatar";
 
 const SECTION_BG = {
     light: "bg-slate-50",

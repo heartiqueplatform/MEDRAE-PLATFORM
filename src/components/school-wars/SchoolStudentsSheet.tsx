@@ -5,7 +5,7 @@ import { useEffect, useState, useCallback, useRef } from "react";
 import { Loader2, ChevronRight, UserX, Star, Trophy } from "lucide-react";
 import { CenteredModal } from "@/components/ui/CenteredModal";
 import { supabase } from "@/lib/supabaseClient";
-import { UserAvatar } from "@/components/ui/Avatar";
+import { UserAvatar } from "@/components/ui/avatar";
 import {
     prettyLabel,
     readStudentsCache,

@@ -1,7 +1,7 @@
 // src/components/challenge/tabs/CompletedTab.tsx
 
 import { History, Trophy, Flame } from "lucide-react";
-import { UserAvatar } from "@/components/ui/Avatar";
+import { UserAvatar } from "@/components/ui/avatar";
 
 interface CompletedTabProps {
     completed: any[];

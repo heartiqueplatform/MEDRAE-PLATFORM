@@ -22,7 +22,7 @@ import {
 
 import { BottomSheet } from "@/components/ui/BottomSheet";
 import { supabase } from "@/lib/supabaseClient";
-import { UserAvatar } from "@/components/ui/Avatar";
+import { UserAvatar } from "@/components/ui/avatar";
 
 // ═══════════════════════════════════════════════════════════════
 // TYPES

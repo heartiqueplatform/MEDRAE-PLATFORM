@@ -15,7 +15,7 @@ import {
 import { GlobalLoader } from "@/components/GlobalLoader";
 import CommentsModal from "@/components/Feed/CommentsModal";
 import { CenteredModal } from "@/components/ui/CenteredModal";
-import { UserAvatar } from "@/components/ui/Avatar";
+import { UserAvatar } from "@/components/ui/avatar";
 import { playSound } from "@/lib/soundManager";
 import { uploadProgressStore, type UploadSnapshot } from "@/lib/uploadProgressStore";
 /* ------------------------------------------------------------------ */

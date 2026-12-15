@@ -2,7 +2,7 @@
 
 import { Inbox, Swords, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { UserAvatar } from "@/components/ui/Avatar";
+import { UserAvatar } from "@/components/ui/avatar";
 
 interface IncomingTabProps {
     incoming: any[];

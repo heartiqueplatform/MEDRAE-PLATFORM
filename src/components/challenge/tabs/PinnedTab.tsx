@@ -2,7 +2,7 @@
 
 import { Star, StarOff, Swords } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { UserAvatar } from "@/components/ui/Avatar";
+import { UserAvatar } from "@/components/ui/avatar";
 
 interface PinnedTabProps {
     pinnedUsers: any[];

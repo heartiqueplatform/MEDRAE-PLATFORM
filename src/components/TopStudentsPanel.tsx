@@ -14,7 +14,7 @@ import { useToast } from "@/components/ui/use-toast";
 import HeroLottie from "@/components/HeroLottie";
 import OfflineLottie from "./OfflineLottie";
 import PlanLottie from "@/components/PlanLottie";
-import { UserAvatar } from "@/components/ui/Avatar";
+import { UserAvatar } from "@/components/ui/avatar";
 
 interface TriviaQuestion {
     id: string;

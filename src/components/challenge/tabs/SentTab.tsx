@@ -2,7 +2,7 @@
 
 import { Send, Clock, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { UserAvatar } from "@/components/ui/Avatar";
+import { UserAvatar } from "@/components/ui/avatar";
 
 interface SentTabProps {
     outgoing: any[];

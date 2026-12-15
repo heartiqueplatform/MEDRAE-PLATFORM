@@ -6,7 +6,7 @@ import {
     Send, Trash2, CornerDownRight, Loader2, BookOpen,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { UserAvatar } from "@/components/ui/Avatar";
+import { UserAvatar } from "@/components/ui/avatar";
 import { REASON_OPTIONS } from "../readerTypes";
 import type { Comment, Q, Reveal } from "../readerTypes";
 

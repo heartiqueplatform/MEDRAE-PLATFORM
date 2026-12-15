@@ -25,7 +25,7 @@ import {
 import { motion, AnimatePresence } from "framer-motion";
 import { useNavigate } from "react-router-dom";
 import { UserProfileModal } from "./UserProfileModal";
-import { UserAvatar } from "@/components/ui/Avatar";
+import { UserAvatar } from "@/components/ui/avatar";
 import { createPortal } from "react-dom";
 /* ------------------------------------------------------------------ */
 /*  Types                                                              */

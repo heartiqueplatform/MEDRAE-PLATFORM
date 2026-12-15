@@ -4,7 +4,7 @@
 // Board chips use UserAvatar (was a dead /pwaa-512x512.png reference).
 
 import { Search, X } from "lucide-react";
-import { UserAvatar } from "@/components/ui/Avatar";
+import { UserAvatar } from "@/components/ui/avatar";
 import { playSound } from "@/lib/soundManager";
 import { BOARDS, type BoardFilter } from "./lastMinuteTypes";
 

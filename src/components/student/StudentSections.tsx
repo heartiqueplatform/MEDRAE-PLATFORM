@@ -19,7 +19,7 @@ import { DeferredMount } from "@/components/DeferredMount";
 import { SkeletonLeaderboard } from "./SkeletonLeaderboard";
 import StudentSimulationPapers from "./StudentSimulationPapers";
 import { AlgorithmCard } from "../Algorithm/AlgorithmCard";
-import { UserAvatar } from "@/components/ui/Avatar";
+import { UserAvatar } from "@/components/ui/avatar";
 
 
 type Props = {

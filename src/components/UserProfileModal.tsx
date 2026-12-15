@@ -30,7 +30,7 @@ import { CenteredModal } from "@/components/ui/CenteredModal";
 import { useFollow } from "@/hooks/useFollow";
 import { FollowButton } from "@/components/FollowButton";
 import { useAuth } from "@/context/AuthProvider";
-import { UserAvatar } from "@/components/ui/Avatar";
+import { UserAvatar } from "@/components/ui/avatar";
 
 /* ------------------------------------------------------------------ */
 /*  Types                                                             */

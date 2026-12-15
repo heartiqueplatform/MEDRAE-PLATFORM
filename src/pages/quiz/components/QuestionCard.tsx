@@ -8,7 +8,7 @@ import {
     ChevronLeft, ChevronRight, Sparkles
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { UserAvatar } from "@/components/ui/Avatar";
+import { UserAvatar } from "@/components/ui/avatar";
 import { AuthorActions } from "./AuthorActions";
 import type { Question, QuestionCreator } from "../types";
 
