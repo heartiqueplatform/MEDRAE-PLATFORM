@@ -1,5 +1,4 @@
-"use client";
-
+import { useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { X } from "lucide-react";
 import { MedraeFace, type MedraeFaceName } from "@/components/MedraeFace";
@@ -53,16 +52,19 @@ export function ReflectionSheet({
 }: Props) {
     const isDesktop = useMediaQuery("(min-width: 640px)");
 
-    const handleSelect = (reason: string) => {
-        tap();
-        onReasonSelect(reason);
-        onClose();
-    };
+    const handleSelect = useCallback(
+        (reason: string) => {
+            tap();
+            onReasonSelect(reason);
+            onClose();
+        },
+        [onReasonSelect, onClose]
+    );
 
-    const handleSkip = () => {
+    const handleSkip = useCallback(() => {
         tap();
         onClose();
-    };
+    }, [onClose]);
 
     return (
         <AnimatePresence>

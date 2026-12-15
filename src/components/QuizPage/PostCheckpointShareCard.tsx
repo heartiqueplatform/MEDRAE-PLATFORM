@@ -1,7 +1,6 @@
 // src/components/PostCheckpointShareCard.tsx
-"use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
     X, Gift, Share2, Send, Copy, Check, Users, Clock, BookOpen, Flame,
@@ -36,16 +35,45 @@ const buildShareMessage = (code: string): string =>
     `👉 https://medrae.vercel.app/?ref=${code}\n\n` +
     `You get 1 day free. I get 2. Everyone wins 💚`;
 
-const loadShareImageFile = async (): Promise<File | null> => {
+/* Per-session cache: the share image is fetched at most once per page load. */
+let shareImagePromise: Promise<File | null> | null = null;
+
+const loadShareImageFile = (): Promise<File | null> => {
+    if (shareImagePromise) return shareImagePromise;
+    shareImagePromise = (async () => {
+        try {
+            const res = await fetch(SHARE_IMAGE_PATH);
+            if (!res.ok) return null;
+            const blob = await res.blob();
+            return new File([blob], "medrae.jpeg", {
+                type: blob.type || "image/jpeg",
+            });
+        } catch {
+            return null;
+        }
+    })();
+    return shareImagePromise;
+};
+
+const openExternal = (url: string) => {
+    window.open(url, "_blank", "noopener,noreferrer");
+};
+
+const copyTextFallback = (text: string): boolean => {
     try {
-        const res = await fetch(SHARE_IMAGE_PATH);
-        if (!res.ok) return null;
-        const blob = await res.blob();
-        return new File([blob], "medrae.jpeg", {
-            type: blob.type || "image/jpeg",
-        });
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.top = "-1000px";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand("copy");
+        document.body.removeChild(ta);
+        return ok;
     } catch {
-        return null;
+        return false;
     }
 };
 
@@ -71,10 +99,20 @@ export default function PostCheckpointShareCard({
     referralStats,
 }: Props) {
     const [copied, setCopied] = useState(false);
+    const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     useEffect(() => {
         if (visible) setCopied(false);
     }, [visible]);
+
+    useEffect(() => {
+        return () => {
+            if (copiedTimerRef.current) {
+                clearTimeout(copiedTimerRef.current);
+                copiedTimerRef.current = null;
+            }
+        };
+    }, []);
 
     const shareUrl = referralCode ? `https://medrae.vercel.app/?ref=${referralCode}` : "";
     const shareMessage = referralCode ? buildShareMessage(referralCode) : "";
@@ -87,35 +125,42 @@ export default function PostCheckpointShareCard({
     const handleShareWhatsApp = useCallback(() => {
         if (!referralCode) return;
         tap("success");
-        window.open(
-            `https://wa.me/?text=${encodeURIComponent(shareMessage)}`,
-            "_blank"
-        );
+        openExternal(`https://wa.me/?text=${encodeURIComponent(shareMessage)}`);
     }, [referralCode, shareMessage]);
 
     const handleShareTelegram = useCallback(() => {
         if (!referralCode) return;
         tap();
-        window.open(
+        openExternal(
             `https://t.me/share/url?url=${encodeURIComponent(
                 shareUrl
             )}&text=${encodeURIComponent(
                 "🎓 Study smarter with Medrae Nursing — join through my link and we both unlock FREE Premium access!"
-            )}`,
-            "_blank"
+            )}`
         );
     }, [referralCode, shareUrl]);
 
     const handleCopy = useCallback(async () => {
         if (!referralCode) return;
+        let ok = false;
         try {
-            await navigator.clipboard.writeText(shareMessage);
-            tap("success");
-            setCopied(true);
-            setTimeout(() => setCopied(false), 2000);
+            if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+                await navigator.clipboard.writeText(shareMessage);
+                ok = true;
+            }
         } catch {
-            /* ignore */
+            /* fall through to fallback */
         }
+        if (!ok) ok = copyTextFallback(shareMessage);
+        if (!ok) return;
+
+        tap("success");
+        setCopied(true);
+        if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+        copiedTimerRef.current = setTimeout(() => {
+            setCopied(false);
+            copiedTimerRef.current = null;
+        }, 2000);
     }, [referralCode, shareMessage]);
 
     const handleShareNative = useCallback(async () => {
@@ -123,27 +168,29 @@ export default function PostCheckpointShareCard({
         tap();
         const text = "🎓 Use my link and we BOTH get FREE Premium:";
 
-        if (navigator.canShare) {
-            const file = await loadShareImageFile();
-            if (file && navigator.canShare({ files: [file] })) {
+        if (typeof navigator !== "undefined") {
+            if (navigator.canShare) {
+                const file = await loadShareImageFile();
+                if (file && navigator.canShare({ files: [file] })) {
+                    try {
+                        await navigator.share({
+                            files: [file],
+                            title: "Medrae Nursing — Your smarter companion for nursing education.",
+                            text: `${text}\n${shareUrl}`,
+                        });
+                        return;
+                    } catch {
+                        /* cancelled */
+                    }
+                }
+            }
+            if (navigator.share) {
                 try {
-                    await navigator.share({
-                        files: [file],
-                        title: "Medrae Nursing — Your smarter companion for nursing education.",
-                        text: `${text}\n${shareUrl}`,
-                    });
+                    await navigator.share({ title: "Medrae", text, url: shareUrl });
                     return;
                 } catch {
                     /* cancelled */
                 }
-            }
-        }
-        if (navigator.share) {
-            try {
-                await navigator.share({ title: "Medrae", text, url: shareUrl });
-                return;
-            } catch {
-                /* cancelled */
             }
         }
         handleCopy();

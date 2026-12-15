@@ -1,7 +1,5 @@
-"use client";
-
+import { useCallback, useMemo } from "react";
 import { CheckCircle2 } from "lucide-react";
-import { useCallback } from "react";
 import { playSound } from "@/lib/soundManager";
 
 /* ------------------------------------------------------------------ */
@@ -41,7 +39,10 @@ export function SubmitQuizButton({
     questions,
     handleSubmit,
 }: SubmitQuizButtonProps) {
-    const allAnswered = Object.keys(answers).length === questions.length;
+    const allAnswered = useMemo(
+        () => Object.keys(answers).length === questions.length,
+        [answers, questions.length]
+    );
 
     const onSubmit = useCallback(() => {
         tap("success");

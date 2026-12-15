@@ -30,6 +30,7 @@ import { CenteredModal } from "@/components/ui/CenteredModal";
 import { useFollow } from "@/hooks/useFollow";
 import { FollowButton } from "@/components/FollowButton";
 import { useAuth } from "@/context/AuthProvider";
+import { UserAvatar } from "@/components/ui/Avatar";
 
 /* ------------------------------------------------------------------ */
 /*  Types                                                             */
@@ -133,6 +134,85 @@ const INITIAL_USER_DATA: UserDataState = {
     isLoading: true,
     isPaperTitlesLoaded: false,
 };
+
+/* ------------------------------------------------------------------ */
+/*  Session cache — per-user, 60s TTL                                 */
+/*                                                                    */
+/*  sessionStorage (not localStorage) because:                        */
+/*   - This is another user's profile — should not persist across    */
+/*     app restarts (privacy).                                        */
+/*   - Session-scope is enough to catch the "open, close, reopen"     */
+/*     pattern that is the real egress leak.                          */
+/*                                                                    */
+/*  Keyed by userId so switching users never shows stale data.        */
+/* ------------------------------------------------------------------ */
+
+const PROFILE_CACHE_PREFIX = "user_profile_modal_v1";
+const PROFILE_CACHE_TTL = 60 * 1000;
+
+type CachedSnapshot = {
+    profile: Profile | null;
+    quizResults: QuizResult[];
+    simulationResults: SimulationResult[];
+    triviaResults: TriviaResult[];
+    authoredQuizzes: AuthoredQuiz[];
+    totalFeedSeen: number;
+    currentStreak: number;
+    bestStreak: number;
+    duelStats: DuelStats;
+    isPaperTitlesLoaded: boolean;
+};
+
+type CacheEntry = { d: CachedSnapshot; t: number };
+
+function profileCacheKey(userId: string) {
+    return `${PROFILE_CACHE_PREFIX}_${userId}`;
+}
+
+function readProfileCache(userId: string): CacheEntry | null {
+    if (typeof window === "undefined") return null;
+    try {
+        const raw = sessionStorage.getItem(profileCacheKey(userId));
+        if (!raw) return null;
+        return JSON.parse(raw) as CacheEntry;
+    } catch {
+        return null;
+    }
+}
+
+function isProfileCacheFresh(entry: CacheEntry | null): boolean {
+    if (!entry) return false;
+    return Date.now() - entry.t < PROFILE_CACHE_TTL;
+}
+
+function writeProfileCache(userId: string, snapshot: CachedSnapshot) {
+    if (typeof window === "undefined") return;
+    try {
+        sessionStorage.setItem(
+            profileCacheKey(userId),
+            JSON.stringify({ d: snapshot, t: Date.now() })
+        );
+    } catch {
+        /* quota or disabled — cache just won't help next time */
+    }
+}
+
+/** True when the error is a network-class failure. */
+function isOfflineClassError(err: unknown): boolean {
+    if (!err) return false;
+    const name = (err as any)?.name;
+    const message = String((err as any)?.message ?? "");
+    if (name === "OfflineError" || name === "TimeoutError") return true;
+    if (name === "AbortError") return true;
+    if (
+        message.includes("Failed to fetch") ||
+        message.includes("NetworkError") ||
+        message.includes("Load failed")
+    ) {
+        return true;
+    }
+    return false;
+}
 
 /* ------------------------------------------------------------------ */
 /*  Helpers                                                           */
@@ -247,6 +327,7 @@ export const UserProfileModal = ({ userId, onClose }: Props) => {
     const isMounted = useRef(true);
     const abortControllerRef = useRef<AbortController | null>(null);
     const paperTitlesLoadedRef = useRef(false);
+    const inFlightRef = useRef<AbortController | null>(null);
     const [, startTransition] = useTransition();
 
     const { status: followStatus } = useFollow(userId);
@@ -255,14 +336,33 @@ export const UserProfileModal = ({ userId, onClose }: Props) => {
 
     /* ---------------- Fetch ---------------- */
 
+    /**
+     * Fetch the profile snapshot for the current `userId`.
+     *
+     * @param bypassCache - when true, ignore the session cache and
+     *   always hit Supabase. Set by the manual Refresh button.
+     * @param silent      - when true, do not show `isRefreshing`
+     *   state (background refresh that shouldn't flicker the UI).
+     */
     const fetchUserData = useCallback(
-        async () => {
+        async (opts?: { bypassCache?: boolean; silent?: boolean }) => {
+            const bypassCache = !!opts?.bypassCache;
+            const silent = !!opts?.silent;
             if (!userId) return;
 
-            if (abortControllerRef.current) abortControllerRef.current.abort();
-            abortControllerRef.current = new AbortController();
+            // If a fetch for the same user is already in flight, don't
+            // start another. Prevents double-fire on rapid Refresh taps
+            // and on mount-while-cached.
+            if (inFlightRef.current) {
+                inFlightRef.current.abort();
+            }
+            const controller = new AbortController();
+            inFlightRef.current = controller;
 
-            setIsRefreshing(true);
+            if (abortControllerRef.current) abortControllerRef.current.abort();
+            abortControllerRef.current = controller;
+
+            if (!silent) setIsRefreshing(true);
 
             try {
                 const [
@@ -315,7 +415,6 @@ export const UserProfileModal = ({ userId, onClose }: Props) => {
                     supabase
                         .rpc("get_user_duel_stats", { p_user_id: userId })
                         .maybeSingle(),
-                    // 🆕 Quizzes authored by this user
                     supabase
                         .from("quizzes")
                         .select(
@@ -326,6 +425,12 @@ export const UserProfileModal = ({ userId, onClose }: Props) => {
                         .order("created_at", { ascending: false })
                         .limit(8),
                 ]);
+
+                // Stale-response guard: if this controller was aborted
+                // (because the user switched profiles or a new fetch
+                // started), do not touch state. Prevents profile A's
+                // data overwriting profile B's view.
+                if (controller.signal.aborted) return;
 
                 const profileData = profileResult.data as Profile | null;
                 const [quizData, simData, triviaData] = activityResult;
@@ -363,6 +468,22 @@ export const UserProfileModal = ({ userId, onClose }: Props) => {
                     }));
                 });
 
+                // Persist the snapshot now (before paper titles load)
+                // so the next open at least shows everything but paper
+                // names. Paper titles update the cache again below.
+                writeProfileCache(userId, {
+                    profile: profileData,
+                    quizResults: quizList,
+                    simulationResults: simList,
+                    triviaResults: triviaList,
+                    authoredQuizzes: authoredList,
+                    totalFeedSeen: feedResult.count || 0,
+                    currentStreak: latestStreak,
+                    bestStreak: maxStreak,
+                    duelStats,
+                    isPaperTitlesLoaded: false,
+                });
+
                 if (simList.length > 0 && !paperTitlesLoadedRef.current) {
                     const paperIds = simList.map((r) => r.paper_id).filter(Boolean);
                     if (paperIds.length > 0) {
@@ -371,61 +492,148 @@ export const UserProfileModal = ({ userId, onClose }: Props) => {
                             .select("id, title")
                             .in("id", paperIds as string[]);
 
+                        if (controller.signal.aborted) return;
+
                         if (papers && isMounted.current) {
                             paperTitlesLoadedRef.current = true;
-                            setUserData((prev) => ({
-                                ...prev,
-                                simulationResults: prev.simulationResults.map((r) => ({
+                            setUserData((prev) => {
+                                const nextSim = prev.simulationResults.map((r) => ({
                                     ...r,
                                     paper_name:
                                         papers.find((p) => p.id === r.paper_id)?.title ||
                                         "Paper",
-                                })),
-                                isPaperTitlesLoaded: true,
-                            }));
+                                }));
+
+                                // Write the upgraded snapshot with paper
+                                // titles so the next open skips even the
+                                // paper query.
+                                writeProfileCache(userId, {
+                                    profile: prev.profile,
+                                    quizResults: prev.quizResults,
+                                    simulationResults: nextSim,
+                                    triviaResults: prev.triviaResults,
+                                    authoredQuizzes: prev.authoredQuizzes,
+                                    totalFeedSeen: prev.totalFeedSeen,
+                                    currentStreak: prev.currentStreak,
+                                    bestStreak: prev.bestStreak,
+                                    duelStats: prev.duelStats,
+                                    isPaperTitlesLoaded: true,
+                                });
+
+                                return {
+                                    ...prev,
+                                    simulationResults: nextSim,
+                                    isPaperTitlesLoaded: true,
+                                };
+                            });
                         }
                     } else {
                         paperTitlesLoadedRef.current = true;
                     }
                 }
             } catch (err) {
-                if (!(err instanceof DOMException && err.name === "AbortError")) {
+                if (
+                    !(err instanceof DOMException && err.name === "AbortError") &&
+                    !isOfflineClassError(err)
+                ) {
                     console.error("Error loading user activity:", err);
                 }
+                // Do NOT wipe any cached data on failure. If we had a
+                // cache seed, leave it on screen. Just clear the loading
+                // flag if this was the first load.
                 if (isMounted.current) {
-                    setUserData((prev) => ({ ...prev, isLoading: false }));
+                    setUserData((prev) =>
+                        prev.profile ? { ...prev, isLoading: false } : { ...prev, isLoading: false }
+                    );
                 }
             } finally {
-                abortControllerRef.current = null;
-                setIsRefreshing(false);
+                if (abortControllerRef.current === controller) {
+                    abortControllerRef.current = null;
+                }
+                if (inFlightRef.current === controller) {
+                    inFlightRef.current = null;
+                }
+                if (isMounted.current && !silent) {
+                    setIsRefreshing(false);
+                }
             }
         },
         [userId]
     );
 
     const handleRefresh = useCallback(() => {
-        if (!isRefreshing) {
-            paperTitlesLoadedRef.current = false;
-            fetchUserData();
-        }
-    }, [fetchUserData, isRefreshing]);
+        // Manual refresh always bypasses cache and shows the spinner.
+        paperTitlesLoadedRef.current = false;
+        fetchUserData({ bypassCache: true, silent: false });
+    }, [fetchUserData]);
 
     /* ---------------- Effects ---------------- */
 
+    /**
+     * When `userId` changes (open different profile, or close):
+     *   1. Reset state to INITIAL
+     *   2. Try to seed from cache. If cache is fresh, paint immediately,
+     *      DO NOT fetch. If cache is stale or missing, fetch with
+     *      `silent: true` when a stale entry exists (so the cached
+     *      content stays visible while refreshing) or `silent: false`
+     *      when there is nothing to show.
+     *   3. Clean up on unmount / switch.
+     */
     useEffect(() => {
         isMounted.current = true;
         paperTitlesLoadedRef.current = false;
-        setUserData(INITIAL_USER_DATA);
+
+        if (!userId) {
+            setUserData(INITIAL_USER_DATA);
+            return () => {
+                isMounted.current = false;
+                if (abortControllerRef.current) abortControllerRef.current.abort();
+                abortControllerRef.current = null;
+                if (inFlightRef.current) inFlightRef.current.abort();
+                inFlightRef.current = null;
+            };
+        }
+
+        const entry = readProfileCache(userId);
+        const fresh = isProfileCacheFresh(entry);
+
+        if (entry?.d) {
+            // Seed from cache — paint instantly.
+            setUserData({
+                profile: entry.d.profile,
+                quizResults: entry.d.quizResults,
+                simulationResults: entry.d.simulationResults,
+                triviaResults: entry.d.triviaResults,
+                authoredQuizzes: entry.d.authoredQuizzes,
+                totalFeedSeen: entry.d.totalFeedSeen,
+                currentStreak: entry.d.currentStreak,
+                bestStreak: entry.d.bestStreak,
+                duelStats: entry.d.duelStats,
+                isLoading: false,
+                isPaperTitlesLoaded: entry.d.isPaperTitlesLoaded,
+            });
+            paperTitlesLoadedRef.current = entry.d.isPaperTitlesLoaded;
+
+            if (!fresh) {
+                // Stale cache → background refresh, keep content visible.
+                fetchUserData({ silent: true });
+            }
+            // Fresh cache → no fetch. Zero egress.
+        } else {
+            // No cache → full fetch with skeleton.
+            setUserData(INITIAL_USER_DATA);
+            fetchUserData({ silent: false });
+        }
 
         return () => {
             isMounted.current = false;
             if (abortControllerRef.current) abortControllerRef.current.abort();
+            abortControllerRef.current = null;
+            if (inFlightRef.current) inFlightRef.current.abort();
+            inFlightRef.current = null;
         };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [userId]);
-
-    useEffect(() => {
-        if (userId) fetchUserData();
-    }, [userId, fetchUserData]);
 
     /* ---------------- Memo ---------------- */
 
@@ -589,16 +797,21 @@ export const UserProfileModal = ({ userId, onClose }: Props) => {
                                 {/* Identity */}
                                 <div className="flex flex-col items-center text-center mb-6">
                                     <div className="relative">
-                                        <img
-                                            src={userData.profile.avatar_url || "/UsersAvatar.jpg"}
+                                        <button
+                                            type="button"
                                             onClick={handleAvatarOpen}
-                                            className="cursor-pointer w-20 h-20 rounded-full object-cover
-                                                       bg-slate-100 dark:bg-white/[0.06]
-                                                       active:scale-[0.97] transition-transform"
+                                            className="cursor-pointer active:scale-[0.97] transition-transform block rounded-full"
                                             style={{ touchAction: "manipulation" }}
-                                            loading="eager"
-                                            alt="User avatar"
-                                        />
+                                            aria-label="View avatar"
+                                        >
+                                            <UserAvatar
+                                                src={userData.profile.avatar_url}
+                                                name={userData.profile.name}
+                                                size="lg"
+                                                priority
+                                                alt="User avatar"
+                                            />
+                                        </button>
                                         {userData.profile.is_online && (
                                             <span className="absolute bottom-0.5 right-0.5 w-4 h-4
                                                              bg-emerald-500 rounded-full
@@ -952,7 +1165,8 @@ export const UserProfileModal = ({ userId, onClose }: Props) => {
                 </div>
             </CenteredModal>
 
-            {/* Avatar zoom — unchanged behavior, GitHub palette */}
+            {/* Avatar zoom — now constrained so a large source image
+                cannot render at intrinsic size. */}
             <AnimatePresence>
                 {isAvatarOpen && (
                     <motion.div
@@ -962,16 +1176,22 @@ export const UserProfileModal = ({ userId, onClose }: Props) => {
                         exit={{ opacity: 0 }}
                         onClick={handleAvatarClose}
                     >
-                        <motion.img
-                            src={userData.profile?.avatar_url || "/UsersAvatar.jpg"}
-                            className="max-h-[80vh] max-w-full rounded-2xl"
+                        <motion.div
+                            className="max-h-[80vh] max-w-[80vw]"
                             initial={{ scale: 0.9 }}
                             animate={{ scale: 1 }}
                             exit={{ scale: 0.9 }}
                             transition={{ type: "tween", duration: 0.2 }}
                             onClick={(e) => e.stopPropagation()}
-                            alt="User avatar enlarged"
-                        />
+                        >
+                            <UserAvatar
+                                src={userData.profile?.avatar_url}
+                                name={userData.profile?.name}
+                                size="xl"
+                                priority
+                                alt="User avatar enlarged"
+                            />
+                        </motion.div>
                     </motion.div>
                 )}
             </AnimatePresence>

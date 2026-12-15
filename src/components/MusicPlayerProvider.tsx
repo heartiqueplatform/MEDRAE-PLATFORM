@@ -1,4 +1,4 @@
-"use client";
+// src/components/MusicPlayerProvider.tsx
 
 import React, {
     createContext,
@@ -10,10 +10,9 @@ import React, {
     ReactNode,
 } from "react";
 import { toast } from "sonner";
-import { supabase, isReallyOnline } from "@/lib/supabaseClient";
+import { supabase } from "@/lib/supabaseClient";
 import { getAudioBlob } from "@/lib/studifyDb";
 import {
-    studifyDb,
     putEpisodes,
     getLatestEpisodes,
     getEpisodesForShow,
@@ -214,15 +213,14 @@ function dbToTrack(e: DbEpisode): Track {
     };
 }
 
+const isBrowserOffline = () =>
+    typeof navigator !== "undefined" && navigator.onLine === false;
+
 export const MusicPlayerProvider = ({ children }: { children: ReactNode }) => {
     const snapshot = typeof window !== "undefined" ? readSnapshot() : null;
     const [tracks, setTracks] = useState<Track[]>(() => sortTracks(snapshot ?? []));
-    // ✅ loading = TRUE only when we have literally nothing to show.
-    //    If we painted from snapshot, we are NOT loading.
     const [loading, setLoading] = useState<boolean>(() => {
         if (typeof window === "undefined") return true;
-        // Only show skeleton if we truly have no snapshot. Even then,
-        // a timer below clears it after 800ms so the UI is never blank.
         return (snapshot?.length ?? 0) === 0;
     });
     const [currentIndex, setCurrentIndex] = useState(0);
@@ -243,17 +241,11 @@ export const MusicPlayerProvider = ({ children }: { children: ReactNode }) => {
     const audioRef = useRef<HTMLAudioElement | null>(null);
     const lastRefreshRef = useRef<number>(0);
 
-    // Requested source and successfully loaded source are tracked separately.
     const currentSrcRef = useRef<string | undefined>(undefined);
     const loadedSrcRef = useRef<string | undefined>(undefined);
-
-    // Prevent outdated asynchronous requests from changing playback.
     const playbackRequestRef = useRef(0);
-
-    // Track temporary downloaded audio URLs so they can be released.
     const blobUrlRef = useRef<string | null>(null);
 
-    // ── Server-side episode pagination ──
     const nextEpisodeOffsetRef = useRef<number>(MAIN_FETCH_LIMIT);
     const loadingMoreEpisodesRef = useRef(false);
     const [hasMoreEpisodes, setHasMoreEpisodes] = useState(true);
@@ -267,10 +259,7 @@ export const MusicPlayerProvider = ({ children }: { children: ReactNode }) => {
         if (tracks.length === 0) return;
         writeSnapshot(tracks);
     }, [tracks]);
-    // 🚨 SAFETY NET: never let loading block the UI for more than 800ms.
-    //    If the network probe (isReallyOnline) or the Supabase fetch hangs,
-    //    the player still renders with whatever tracks it has (possibly 0).
-    //    A skeleton for half a second is acceptable — forever is not.
+
     useEffect(() => {
         if (!loading) return;
         const t = setTimeout(() => {
@@ -278,7 +267,7 @@ export const MusicPlayerProvider = ({ children }: { children: ReactNode }) => {
         }, 800);
         return () => clearTimeout(t);
     }, [loading]);
-    // ── 1. Hydrate from Dexie ──
+
     useEffect(() => {
         let cancelled = false;
         (async () => {
@@ -295,13 +284,10 @@ export const MusicPlayerProvider = ({ children }: { children: ReactNode }) => {
                     setLoading(false);
                     lastRefreshRef.current = cached[0].cachedAt;
                 } else if (snapshot === null) {
-                    // No snapshot, no Dexie → genuinely nothing. Keep loading=true
-                    // so the skeleton shows while Supabase fetches.
                     setLoading(true);
                 }
             } catch (e) {
                 console.error("Dexie hydrate failed:", e);
-                // ✅ Still clear loading so we never hang on a broken IndexedDB
                 if (snapshot === null) setLoading(false);
             }
         })();
@@ -310,7 +296,6 @@ export const MusicPlayerProvider = ({ children }: { children: ReactNode }) => {
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
-
 
     const loadMoreEpisodes = useCallback(async (): Promise<void> => {
         if (loadingMoreEpisodesRef.current || !hasMoreEpisodesRef.current) {
@@ -321,14 +306,7 @@ export const MusicPlayerProvider = ({ children }: { children: ReactNode }) => {
         setIsLoadingMoreEpisodes(true);
 
         try {
-            const online = await isReallyOnline().catch(() => false);
-
-            if (
-                !online ||
-                (typeof navigator !== "undefined" && navigator.onLine === false)
-            ) {
-                return;
-            }
+            if (isBrowserOffline()) return;
 
             const from = nextEpisodeOffsetRef.current;
             const to = from + MAIN_FETCH_LIMIT - 1;
@@ -388,7 +366,6 @@ export const MusicPlayerProvider = ({ children }: { children: ReactNode }) => {
         }
     }, []);
 
-    // ── 2. Fetch from Supabase ──
     const refreshEpisodes = useCallback(async (opts?: { silent?: boolean }) => {
         const silent = opts?.silent ?? false;
         const now = Date.now();
@@ -396,33 +373,17 @@ export const MusicPlayerProvider = ({ children }: { children: ReactNode }) => {
 
         if (silent && !stale) return;
 
-        // ✅ Only show skeleton if we truly have nothing to show.
-        //    Never flip loading=true when we already painted from cache.
         let showedSkeleton = false;
         if (!silent) {
             setLoading((prev) => {
-                // We only set true if tracks is currently empty. We read
-                // tracks via a ref trick — but here we can just check
-                // using the closure's current `tracks` snapshot.
                 return prev && tracks.length > 0 ? false : prev;
             });
-            // Instead, decide based on the tracks we have RIGHT NOW:
             showedSkeleton = tracks.length === 0;
             if (showedSkeleton) setLoading(true);
         }
 
         try {
-            // ✅ Short-circuit offline: no network, no skeleton, no waiting.
-            // ✅ Try the fetch regardless. isReallyOnline can be wrong on
-            //    iOS Safari (adblock, low-power mode, flaky probes). If the
-            //    fetch fails, we fall through to the catch and keep cache.
-            const online = await isReallyOnline().catch(() => true);
-            if (
-                !online &&
-                typeof navigator !== "undefined" &&
-                navigator.onLine === false
-            ) {
-                // Only skip when the browser itself says offline.
+            if (isBrowserOffline()) {
                 if (tracks.length > 0) setLoading(false);
                 if (showedSkeleton) setLoading(false);
                 return;
@@ -443,7 +404,7 @@ export const MusicPlayerProvider = ({ children }: { children: ReactNode }) => {
 
             if (epErr) {
                 console.error("Failed to load episodes:", epErr);
-                return; // finally will clear loading
+                return;
             }
 
             await putEpisodes((epRows ?? []).map(rowToDbEpisode));
@@ -453,7 +414,6 @@ export const MusicPlayerProvider = ({ children }: { children: ReactNode }) => {
             );
             setTracks(episodeTracks);
 
-            // The next request must start after the first batch.
             nextEpisodeOffsetRef.current = (epRows ?? []).length;
             hasMoreEpisodesRef.current = (epRows ?? []).length === MAIN_FETCH_LIMIT;
             setHasMoreEpisodes((epRows ?? []).length === MAIN_FETCH_LIMIT);
@@ -463,7 +423,6 @@ export const MusicPlayerProvider = ({ children }: { children: ReactNode }) => {
         } catch (err) {
             console.error("refreshEpisodes threw:", err);
         } finally {
-            // ✅ ALWAYS clears. This is the bug that used to hang offline.
             setLoading(false);
         }
     }, [tracks.length]);
@@ -481,7 +440,6 @@ export const MusicPlayerProvider = ({ children }: { children: ReactNode }) => {
         return () => sub.subscription.unsubscribe();
     }, [refreshEpisodes]);
 
-    // ── Prefetch ──
     const prefetchAudio = useCallback((src: string, priority = 0) => {
         if (import.meta.env.DEV) return;
         if (!src) return;
@@ -534,12 +492,10 @@ export const MusicPlayerProvider = ({ children }: { children: ReactNode }) => {
         }
     }, [tracks, currentIndex, prefetchAudio]);
 
-    // ── Fetch a specific show's episodes ──
     const fetchShowEpisodes = useCallback(
         async (showId: string): Promise<Track[]> => {
-            // ✅ Offline → return Dexie cache immediately.
-            const online = await isReallyOnline();
-            if (!online) {
+            // Offline → return Dexie cache immediately (no probe, no network).
+            if (isBrowserOffline()) {
                 const cached = await getEpisodesForShow(showId);
                 return sortTracks(cached.map(dbToTrack));
             }
@@ -574,8 +530,7 @@ export const MusicPlayerProvider = ({ children }: { children: ReactNode }) => {
         const q = query.trim();
         if (q.length < 2) return [];
 
-        const online = await isReallyOnline();
-        if (!online) return [];
+        if (isBrowserOffline()) return [];
 
         const pattern = `%${q}%`;
         const { data, error } = await supabase
@@ -599,12 +554,11 @@ export const MusicPlayerProvider = ({ children }: { children: ReactNode }) => {
         return sortTracks(dbEps.map(dbToTrack));
     }, []);
 
-    // AFTER
     useEffect(() => {
         refreshEpisodes({ silent: tracks.length > 0 });
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []);   // ← mount only
-    // ── Centralized audio progress tracking ──
+    }, []);
+
     useEffect(() => {
         const audio = audioRef.current;
         if (!audio) return;
@@ -649,7 +603,6 @@ export const MusicPlayerProvider = ({ children }: { children: ReactNode }) => {
             audio.removeEventListener("emptied", resetProgress);
         };
     }, []);
-    // ── History recording ──
 
     useEffect(() => {
         const audio = audioRef.current;
@@ -688,8 +641,6 @@ export const MusicPlayerProvider = ({ children }: { children: ReactNode }) => {
         return () => audio.removeEventListener("timeupdate", onTime);
     }, [tracks, currentIndex]);
 
-    // ── PLAY / PAUSE / VOLUME (with offline guard + blob playback) ──
-    // ── PLAYBACK ENGINE: safe source switching + offline blob playback ──
     useEffect(() => {
         const audio = audioRef.current;
         if (!audio) return;
@@ -697,7 +648,6 @@ export const MusicPlayerProvider = ({ children }: { children: ReactNode }) => {
         const track = tracks[currentIndex];
         const next = track?.src;
 
-        // Invalidate any previous asynchronous playback request.
         const requestId = ++playbackRequestRef.current;
 
         if (!next) {
@@ -725,15 +675,12 @@ export const MusicPlayerProvider = ({ children }: { children: ReactNode }) => {
 
         const sourceChanged = loadedSrcRef.current !== next;
 
-        // Stop the old episode immediately, before fetching the new source.
         if (sourceChanged) {
             audio.pause();
 
             try {
                 audio.currentTime = 0;
-            } catch {
-                // The previous source may not have loaded metadata.
-            }
+            } catch { }
 
             setCurrentTime(0);
             setTotalDuration(track.duration ?? 0);
@@ -750,7 +697,6 @@ export const MusicPlayerProvider = ({ children }: { children: ReactNode }) => {
                 let sourceToUse = next;
                 let newBlobUrl: string | null = null;
 
-                // Prefer downloaded audio when available.
                 if (track.id) {
                     try {
                         const row = await getAudioBlob(track.id);
@@ -761,9 +707,7 @@ export const MusicPlayerProvider = ({ children }: { children: ReactNode }) => {
                             newBlobUrl = URL.createObjectURL(row.blob);
                             sourceToUse = newBlobUrl;
                         }
-                    } catch {
-                        // Use the remote source if local audio is unavailable.
-                    }
+                    } catch { }
                 }
 
                 if (!isLatestRequest()) {
@@ -771,7 +715,6 @@ export const MusicPlayerProvider = ({ children }: { children: ReactNode }) => {
                     return;
                 }
 
-                // Release the previous downloaded audio URL.
                 if (blobUrlRef.current) {
                     URL.revokeObjectURL(blobUrlRef.current);
                     blobUrlRef.current = null;
@@ -792,11 +735,7 @@ export const MusicPlayerProvider = ({ children }: { children: ReactNode }) => {
             audio.muted = muted;
 
             if (isPlaying) {
-                const offline =
-                    typeof navigator !== "undefined" &&
-                    navigator.onLine === false;
-
-                if (offline) {
+                if (isBrowserOffline()) {
                     const isBlob = audio.src.startsWith("blob:");
                     const buffered = audio.readyState >= 2;
 
@@ -839,7 +778,7 @@ export const MusicPlayerProvider = ({ children }: { children: ReactNode }) => {
             cancelled = true;
         };
     }, [tracks, currentIndex, isPlaying, volume, muted]);
-    // ── Prefetch next track at <10s remaining ──
+
     useEffect(() => {
         const audio = audioRef.current;
         if (!audio) return;
@@ -866,7 +805,6 @@ export const MusicPlayerProvider = ({ children }: { children: ReactNode }) => {
         return () => audio.removeEventListener("timeupdate", onTime);
     }, [tracks, currentIndex]);
 
-    // ── Actions ──
     const togglePlay = useCallback((force?: boolean) => {
         setIsPlaying((prev) => (force !== undefined ? force : !prev));
     }, []);
@@ -896,7 +834,7 @@ export const MusicPlayerProvider = ({ children }: { children: ReactNode }) => {
             if (safetyTimer) clearTimeout(safetyTimer);
         };
     }, []);
-    // ── Release temporary audio resources on provider unmount ──
+
     useEffect(() => {
         return () => {
             audioRef.current?.pause();
@@ -907,6 +845,7 @@ export const MusicPlayerProvider = ({ children }: { children: ReactNode }) => {
             }
         };
     }, []);
+
     const toggleMute = useCallback(() => setMuted((prev) => !prev), []);
     const toggleRepeat = useCallback(
         () =>

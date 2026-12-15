@@ -2,6 +2,7 @@
 
 import { Send, Clock, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { UserAvatar } from "@/components/ui/Avatar";
 
 interface SentTabProps {
     outgoing: any[];
@@ -29,20 +30,12 @@ export function SentTab({ outgoing, cancelChallenge }: SentTabProps) {
                                hover:bg-slate-50 dark:hover:bg-white/5"
                 >
                     <div className="relative shrink-0">
-                        <div className="w-16 h-16 rounded-full overflow-hidden bg-slate-100 dark:bg-slate-800">
-                            {challenge.to_user?.avatar_url ? (
-                                <img
-                                    src={challenge.to_user.avatar_url}
-                                    className="w-full h-full object-cover"
-                                    alt={challenge.to_user.name}
-                                    loading="lazy"
-                                />
-                            ) : (
-                                <div className="w-full h-full flex items-center justify-center text-slate-400 text-lg">
-                                    {challenge.to_user?.name?.[0]?.toUpperCase() || "?"}
-                                </div>
-                            )}
-                        </div>
+                        <UserAvatar
+                            src={challenge.to_user?.avatar_url}
+                            name={challenge.to_user?.name || challenge.to_user?.username || "Opponent"}
+                            size="lg"
+                            className="!w-16 !h-16"
+                        />
                         <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 bg-amber-500 rounded-full flex items-center justify-center border-2 border-white dark:border-slate-900">
                             <Clock size={8} className="text-white" />
                         </span>

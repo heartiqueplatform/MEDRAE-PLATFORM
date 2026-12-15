@@ -3,13 +3,13 @@
 import { useEffect, useState, useCallback, useRef, useMemo } from "react";
 import { supabase } from "@/lib/supabaseClient";
 import { Card, CardContent } from "@/components/ui/card";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
     Users, Loader2, ChevronRight, X, BookOpen,
     Flame, ChevronLeft, BarChart3, Zap, Clock, Sparkles,
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { formatDistanceToNow } from "date-fns";
+import { UserAvatar } from "@/components/ui/Avatar";
 
 // ═══════════════════════════════════════════════════════════════
 // CONFIG
@@ -17,6 +17,14 @@ import { formatDistanceToNow } from "date-fns";
 const CACHE_TTL = 1000 * 60 * 30; // 30 min
 const PAGE_SIZE = 12;
 const SENTINEL_ROOT_MARGIN = "300px";
+
+// ── student drill-down cache (per question) ───────────────
+const STUDENTS_CACHE_PREFIX = "top_mistakes_students_v1_";
+const STUDENTS_TTL_MS = 5 * 60 * 1000; // 5 min
+
+function isOffline(): boolean {
+    return typeof navigator !== "undefined" && navigator.onLine === false;
+}
 
 const CARD_BACKGROUNDS = [
     "https://images.unsplash.com/photo-1576091160399-112ba8d25d1d?w=400&h=700&fit=crop",
@@ -417,12 +425,12 @@ const DetailOverlay = ({
                                         key={i}
                                         className="flex items-center gap-3 p-3 bg-gray-50 dark:bg-[#161b22] rounded-xl"
                                     >
-                                        <Avatar className="h-9 w-9">
-                                            <AvatarImage src={s.profile?.avatar_url || "/UsersAvatar.jpg"} />
-                                            <AvatarFallback className="bg-gray-200 dark:bg-gray-700 text-gray-600 dark:text-gray-300 text-xs font-medium">
-                                                {s.profile?.name?.[0] || "?"}
-                                            </AvatarFallback>
-                                        </Avatar>
+                                        <UserAvatar
+                                            src={s.profile?.avatar_url}
+                                            name={s.profile?.name || "Anonymous"}
+                                            size="sm"
+                                            className="!w-9 !h-9"
+                                        />
                                         <div className="flex-1 min-w-0">
                                             <p className="text-sm font-medium text-gray-900 dark:text-white truncate">
                                                 {s.profile?.name || "Anonymous"}
@@ -497,6 +505,9 @@ export function MistakesCard({
     // ── Fetch one page ─────────────────────────────────────────
     const fetchPage = useCallback(
         async (offset: number): Promise<{ rows: TopMistake[]; hasMore: boolean }> => {
+            // Offline → no RPC. Return empty so caller keeps cache.
+            if (isOffline()) return { rows: [], hasMore: false };
+
             const { data, error } = await supabase.rpc("get_top_failed_questions", {
                 p_institution: scopedInstitution,
                 p_limit: PAGE_SIZE,
@@ -517,6 +528,10 @@ export function MistakesCard({
     );
 
     const fetchStats = useCallback(async (): Promise<GlobalStats> => {
+        // Offline → no RPC.
+        if (isOffline()) {
+            return { total_questions: 0, total_fails: 0, total_students: 0 };
+        }
         const { data, error } = await supabase.rpc("get_mistakes_global_stats", {
             p_institution: scopedInstitution,
         });
@@ -554,6 +569,12 @@ export function MistakesCard({
             /* ignore */
         }
 
+        // Offline → keep cache, don't hit network.
+        if (isOffline()) {
+            setLoading(false);
+            return;
+        }
+
         (async () => {
             try {
                 const [{ rows, hasMore: more }, s] = await Promise.all([
@@ -574,7 +595,9 @@ export function MistakesCard({
                     /* ignore */
                 }
             } catch (err) {
-                console.error("Error fetching mistakes:", err);
+                if (!isOffline()) {
+                    console.error("Error fetching mistakes:", err);
+                }
                 if (isMounted.current && myId === requestIdRef.current) setLoading(false);
             }
         })();
@@ -583,6 +606,7 @@ export function MistakesCard({
     // ── Load more (infinite horizontal scroll) ─────────────────
     const loadMore = useCallback(async () => {
         if (fetchGuardRef.current || loading || !hasMore) return;
+        if (isOffline()) return; // offline → don't try to append
         fetchGuardRef.current = true;
         setLoadingMore(true);
         const myId = requestIdRef.current;
@@ -608,7 +632,9 @@ export function MistakesCard({
             });
             setHasMore(more);
         } catch (err) {
-            console.error("Error loading more mistakes:", err);
+            if (!isOffline()) {
+                console.error("Error loading more mistakes:", err);
+            }
         } finally {
             if (isMounted.current && myId === requestIdRef.current) {
                 setLoadingMore(false);
@@ -636,11 +662,37 @@ export function MistakesCard({
     const fetchStudents = useCallback(
         async (questionId: string) => {
             const cacheId = `${scopedInstitution ?? "all"}:${questionId}`;
+
+            // 1) In-memory cache (this mount)
             const cached = studentsCache.current.get(cacheId);
             if (cached) {
                 setStudents(cached);
                 return;
             }
+
+            // 2) localStorage cache (per-scope + question, 5-min TTL)
+            try {
+                const lsKey = STUDENTS_CACHE_PREFIX + cacheId;
+                const raw = localStorage.getItem(lsKey);
+                if (raw) {
+                    const parsed = JSON.parse(raw) as { data: any[]; ts: number };
+                    if (
+                        parsed?.data &&
+                        Date.now() - parsed.ts < STUDENTS_TTL_MS
+                    ) {
+                        studentsCache.current.set(cacheId, parsed.data);
+                        setStudents(parsed.data);
+                        return;
+                    }
+                }
+            } catch { /* */ }
+
+            // 3) Offline → no query.
+            if (isOffline()) {
+                setStudents([]);
+                return;
+            }
+
             setLoadingStudents(true);
             setStudents([]);
             try {
@@ -669,9 +721,18 @@ export function MistakesCard({
                     }));
                     studentsCache.current.set(cacheId, mapped);
                     setStudents(mapped);
+                    // Write-through to localStorage
+                    try {
+                        localStorage.setItem(
+                            STUDENTS_CACHE_PREFIX + cacheId,
+                            JSON.stringify({ data: mapped, ts: Date.now() })
+                        );
+                    } catch { /* */ }
                 }
             } catch (err) {
-                console.error("Error fetching students:", err);
+                if (!isOffline()) {
+                    console.error("Error fetching students:", err);
+                }
             } finally {
                 if (isMounted.current) setLoadingStudents(false);
             }

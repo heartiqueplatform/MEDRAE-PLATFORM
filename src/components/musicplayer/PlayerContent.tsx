@@ -1,4 +1,5 @@
-"use client";
+// src/components/musicplayer/PlayerContent.tsx
+
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -12,6 +13,37 @@ import { fmtTime, fmtDate } from "./utils";
 const SWIPE_THRESHOLD_PX = 80;
 const SWIPE_VELOCITY_THRESHOLD = 400;
 
+const noop = () => { };
+
+/* ------------------------------------------------------------------ */
+/*  CSS equaliser bars — replaces 5 per-frame Framer Motion animations */
+/* ------------------------------------------------------------------ */
+
+const EQ_BARS_CSS = `
+  @keyframes pc-eq {
+    0%, 100% { height: 6px; opacity: 0.6; }
+    25% { height: 22px; opacity: 1; }
+    50% { height: 10px; opacity: 0.7; }
+    75% { height: 18px; opacity: 1; }
+  }
+  .pc-eq-bar {
+    animation: pc-eq 0.9s ease-in-out infinite;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .pc-eq-bar { animation: none; height: 10px; opacity: 1; }
+  }
+`;
+
+let eqStyleInjected = false;
+function ensureEqStyle() {
+    if (eqStyleInjected || typeof document === "undefined") return;
+    const el = document.createElement("style");
+    el.setAttribute("data-pc-eq", "");
+    el.textContent = EQ_BARS_CSS;
+    document.head.appendChild(el);
+    eqStyleInjected = true;
+}
+
 export const PlayerContent = React.memo(function PlayerContent(props: any) {
     const {
         artworkSrc, isPlaying, currentTrack, progress, currentTime, totalDuration,
@@ -23,10 +55,21 @@ export const PlayerContent = React.memo(function PlayerContent(props: any) {
         getDownloadState, getDownloadProgress, onDownload, onCancelDownload,
         downloadCount,
     } = props;
+
+    const [imgError, setImgError] = useState(false);
+    useEffect(() => {
+        setImgError(false);
+    }, [artworkSrc]);
+
     const showSkeleton = !currentTrack && (loading || (props?.visibleTracks?.length ?? 0) === 0);
+
     const [volOpen, setVolOpen] = useState(false);
     const volWrapRef = useRef<HTMLDivElement>(null);
     const hideTimerRef = useRef<number | null>(null);
+
+    useEffect(() => {
+        ensureEqStyle();
+    }, []);
 
     const openVol = useCallback(() => {
         if (hideTimerRef.current) {
@@ -65,7 +108,7 @@ export const PlayerContent = React.memo(function PlayerContent(props: any) {
     const effectiveVolume = muted ? 0 : volume;
     const volPct = Math.round(effectiveVolume * 100);
 
-    // ── Swipe on artwork → next / prev ──
+    // Swipe on artwork → next / prev
     const handleArtworkDragEnd = useCallback(
         (_e: unknown, info: { offset: { x: number; y: number }; velocity: { x: number; y: number } }) => {
             const { offset, velocity } = info;
@@ -73,12 +116,70 @@ export const PlayerContent = React.memo(function PlayerContent(props: any) {
                 Math.abs(offset.x) > SWIPE_THRESHOLD_PX ||
                 Math.abs(velocity.x) > SWIPE_VELOCITY_THRESHOLD;
             if (!swipeX) return;
-            // swipe left (negative x) → next ; swipe right (positive x) → prev
             if (offset.x < 0) onNext?.();
             else onPrev?.();
         },
         [onNext, onPrev]
     );
+
+    /* ── Per-row callback cache for the Up Next list ─────────────
+       EpisodeRow is React.memo'd. PlayerContent re-renders on every
+       progress tick (4-10x/sec while playing), so without stable
+       callbacks every Up Next row re-renders on every tick.
+       Cache keyed by row id; rebuilds only when the parent
+       callbacks change (essentially never). */
+    const rowCallbacksCache = useRef<Map<string, {
+        onSelect: () => void;
+        onHide: () => void;
+        onToggleReaction?: (kind: "like" | "love" | "save") => void;
+        onDownload?: () => void;
+        onCancelDownload?: () => void;
+    }>>(new Map());
+
+    const prevCallbacksRef = useRef([
+        onSelectTrack,
+        onToggleReaction,
+        onDownload,
+        onCancelDownload,
+    ]);
+    if (
+        prevCallbacksRef.current[0] !== onSelectTrack ||
+        prevCallbacksRef.current[1] !== onToggleReaction ||
+        prevCallbacksRef.current[2] !== onDownload ||
+        prevCallbacksRef.current[3] !== onCancelDownload
+    ) {
+        rowCallbacksCache.current.clear();
+        prevCallbacksRef.current = [
+            onSelectTrack,
+            onToggleReaction,
+            onDownload,
+            onCancelDownload,
+        ];
+    }
+
+    const getRowCallbacks = (t: any, index: number) => {
+        const key = t.id || t.src || `idx_${index}`;
+        let entry = rowCallbacksCache.current.get(key);
+        if (!entry) {
+            entry = {
+                onSelect: () => onSelectTrack?.(t),
+                onHide: noop,
+                onToggleReaction:
+                    t.id && onToggleReaction
+                        ? (kind: "like" | "love" | "save") =>
+                            onToggleReaction("episode", t.id, kind)
+                        : undefined,
+                onDownload:
+                    t.id && onDownload ? () => onDownload(t) : undefined,
+                onCancelDownload:
+                    t.id && onCancelDownload
+                        ? () => onCancelDownload(t.id)
+                        : undefined,
+            };
+            rowCallbacksCache.current.set(key, entry);
+        }
+        return entry;
+    };
 
     if (showSkeleton) {
         return (
@@ -102,6 +203,8 @@ export const PlayerContent = React.memo(function PlayerContent(props: any) {
         );
     }
 
+    const showArtwork = !!artworkSrc && !imgError;
+
     return (
         <div className="w-full flex flex-col px-4 md:px-0">
             {/* ── Artwork — centered card, swipeable ── */}
@@ -116,7 +219,7 @@ export const PlayerContent = React.memo(function PlayerContent(props: any) {
                     whileTap={{ cursor: "grabbing" }}
                     className="relative w-[78vw] max-w-[320px] md:max-w-[340px] aspect-square rounded-[2rem] overflow-hidden bg-slate-100 dark:bg-gh-card shadow-[0_20px_50px_-20px_rgba(0,0,0,0.25)] dark:shadow-[0_20px_50px_-20px_rgba(0,0,0,0.6)] touch-pan-y cursor-grab"
                 >
-                    {artworkSrc ? (
+                    {showArtwork ? (
                         <img
                             src={artworkSrc}
                             alt={currentTrack?.showTitle ?? "Artwork"}
@@ -124,6 +227,7 @@ export const PlayerContent = React.memo(function PlayerContent(props: any) {
                             decoding="async"
                             draggable={false}
                             className={`absolute inset-0 w-full h-full object-cover select-none pointer-events-none transition-transform duration-[6000ms] ease-out ${isPlaying ? "scale-105" : "scale-100"}`}
+                            onError={() => setImgError(true)}
                         />
                     ) : (
                         <div className="absolute inset-0 flex items-center justify-center">
@@ -132,12 +236,11 @@ export const PlayerContent = React.memo(function PlayerContent(props: any) {
                     )}
                     {isPlaying && (
                         <div className="absolute bottom-4 left-4 flex items-end gap-1 h-6">
-                            {[...Array(5)].map((_, i) => (
-                                <motion.span
+                            {[0, 1, 2, 3, 4].map((i) => (
+                                <span
                                     key={i}
-                                    animate={{ height: [6, 22, 10, 18, 6], opacity: [0.6, 1, 0.7, 1, 0.6] }}
-                                    transition={{ repeat: Infinity, duration: 0.9, delay: i * 0.08, ease: "easeInOut" }}
-                                    className="w-1 rounded-full bg-white shadow"
+                                    className="pc-eq-bar w-1 rounded-full bg-white shadow"
+                                    style={{ animationDelay: `${i * 0.08}s` }}
                                 />
                             ))}
                         </div>
@@ -328,6 +431,7 @@ export const PlayerContent = React.memo(function PlayerContent(props: any) {
                                 <div className="space-y-1.5 max-h-[45vh] overflow-y-auto custom-scrollbar pr-1">
                                     {visibleTracks.slice(0, 5).map((t: any, i: number) => {
                                         const isThisActive = currentTrackSrc === t.src;
+                                        const cbs = getRowCallbacks(t, i);
                                         return (
                                             <EpisodeRow
                                                 key={t.id || i}
@@ -337,20 +441,15 @@ export const PlayerContent = React.memo(function PlayerContent(props: any) {
                                                 isPlaying={isPlaying && isThisActive}
                                                 progress={isThisActive ? progress : 0}
                                                 downloaded={!!t.downloaded}
-                                                onSelect={() => onSelectTrack?.(t)}
+                                                onSelect={cbs.onSelect}
                                                 isAdmin={false}
-                                                onHide={() => { }}
+                                                onHide={cbs.onHide}
                                                 interaction={t.id ? getInteraction?.("episode", t.id) : undefined}
-                                                onToggleReaction={
-                                                    t.id && onToggleReaction
-                                                        ? (kind: "like" | "love" | "save") =>
-                                                            onToggleReaction("episode", t.id, kind)
-                                                        : undefined
-                                                }
+                                                onToggleReaction={cbs.onToggleReaction}
                                                 downloadState={t.id ? getDownloadState?.(t.id) : undefined}
                                                 downloadProgress={t.id ? getDownloadProgress?.(t.id) ?? 0 : 0}
-                                                onDownload={t.id && onDownload ? () => onDownload(t) : undefined}
-                                                onCancelDownload={t.id && onCancelDownload ? () => onCancelDownload(t.id) : undefined}
+                                                onDownload={cbs.onDownload}
+                                                onCancelDownload={cbs.onCancelDownload}
                                             />
                                         );
                                     })}

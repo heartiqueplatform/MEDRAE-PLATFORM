@@ -1,10 +1,28 @@
 "use client";
 
+import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 
 interface Props {
     message: string | null;
     onClose: () => void;
+}
+
+// Remote GIF with offline / broken-image fallback.
+// If the celebration GIF can't load (offline, CDN down, 404),
+// hide it and let the message text + inline emoji carry the moment.
+function CelebrationGif({ src, alt }: { src: string; alt: string }) {
+    const [failed, setFailed] = useState(false);
+    if (failed) return null;
+    return (
+        <img
+            src={src}
+            alt={alt}
+            width={110}
+            height={110}
+            onError={() => setFailed(true)}
+        />
+    );
 }
 
 export default function FeedFeedbackOverlay({ message, onClose }: Props) {
@@ -32,27 +50,21 @@ export default function FeedFeedbackOverlay({ message, onClose }: Props) {
                     >
                         <div className="w-full flex justify-center items-center">
                             {message.includes("🔥") && (
-                                <img
+                                <CelebrationGif
                                     src="https://em-content.zobj.net/source/animated-noto-color-emoji/356/fire_1f525.gif"
                                     alt="fire"
-                                    width={110}
-                                    height={110}
                                 />
                             )}
                             {message.includes("🏆") && (
-                                <img
+                                <CelebrationGif
                                     src="https://fonts.gstatic.com/s/e/notoemoji/latest/1f3c6/512.gif"
                                     alt="trophy"
-                                    width={110}
-                                    height={110}
                                 />
                             )}
                             {message.includes("💬") && (
-                                <img
+                                <CelebrationGif
                                     src="https://fonts.gstatic.com/s/e/notoemoji/latest/1f4a1/512.gif"
                                     alt="hint"
-                                    width={110}
-                                    height={110}
                                 />
                             )}
                         </div>

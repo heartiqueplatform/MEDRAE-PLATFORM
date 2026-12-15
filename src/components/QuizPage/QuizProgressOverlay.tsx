@@ -1,6 +1,4 @@
-"use client";
-
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { CheckCircle, XCircle } from "lucide-react";
 import { playSound } from "@/lib/soundManager";
 import { CenteredModal } from "@/components/ui/CenteredModal";
@@ -47,6 +45,20 @@ export function QuizProgressOverlay({
     circleRefs,
     setCurrentQuestionIndex,
 }: QuizProgressOverlayProps) {
+    const isMountedRef = useRef(true);
+    const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+    useEffect(() => {
+        isMountedRef.current = true;
+        return () => {
+            isMountedRef.current = false;
+            if (closeTimerRef.current) {
+                clearTimeout(closeTimerRef.current);
+                closeTimerRef.current = null;
+            }
+        };
+    }, []);
+
     const { answeredCount, progressPercentage, correctCount } = useMemo(() => {
         const answered = Object.keys(answers).length;
         const correct = questions.filter(
@@ -72,6 +84,7 @@ export function QuizProgressOverlay({
             tap();
             setCurrentQuestionIndex(index);
             requestAnimationFrame(() => {
+                if (!isMountedRef.current) return;
                 const el = circleRefs.current[index];
                 if (el) {
                     el.scrollIntoView({
@@ -80,10 +93,22 @@ export function QuizProgressOverlay({
                         inline: "center",
                     });
                 }
-                setTimeout(() => setProgressOpen(false), 120);
+                if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
+                closeTimerRef.current = setTimeout(() => {
+                    closeTimerRef.current = null;
+                    if (isMountedRef.current) setProgressOpen(false);
+                }, 120);
             });
         },
         [setCurrentQuestionIndex, setProgressOpen, circleRefs]
+    );
+
+    // Stable ref-setter factory — avoids detach/reattach of every cell on each render.
+    const setCircleRef = useCallback(
+        (index: number) => (el: HTMLDivElement | null) => {
+            circleRefs.current[index] = el;
+        },
+        [circleRefs]
     );
 
     return (
@@ -173,9 +198,7 @@ export function QuizProgressOverlay({
                             return (
                                 <button
                                     key={q.id}
-                                    ref={(el) => {
-                                        circleRefs.current[index] = el;
-                                    }}
+                                    ref={setCircleRef(index)}
                                     onClick={() => handleQuestionClick(index)}
                                     className={`relative aspect-square flex items-center justify-center
                                                 rounded-xl text-[13px] font-bold tabular-nums
@@ -214,19 +237,18 @@ export function QuizProgressOverlay({
                     </div>
                 </div>
 
-
-                {/* ── FOOTER (sticky to modal scroll bottom) ───────── */}
-                <footer className="sticky bottom-0 z-10 px-4 py-3 flex gap-2
-   border-0
-   bg-white dark:bg-[#161b22]
-   rounded-b-2xl">
+                {/* ── FOOTER (pinned at bottom) ───────── */}
+                <footer className="px-4 py-3 flex gap-2
+                                   border-0
+                                   bg-white dark:bg-[#161b22]
+                                   rounded-b-2xl">
                     <button
                         onClick={handleClose}
                         className="flex-1 h-9 rounded-lg
-                   bg-slate-100 dark:bg-white/[0.06]
-                   text-slate-700 dark:text-slate-200
-                   text-[12px] font-bold
-                   active:scale-[0.97] transition-transform"
+                                   bg-slate-100 dark:bg-white/[0.06]
+                                   text-slate-700 dark:text-slate-200
+                                   text-[12px] font-bold
+                                   active:scale-[0.97] transition-transform"
                         style={{ touchAction: "manipulation" }}
                     >
                         Close
@@ -234,9 +256,9 @@ export function QuizProgressOverlay({
                     <button
                         onClick={handleClose}
                         className="flex-1 h-9 rounded-lg
-                   bg-blue-600 text-white
-                   text-[12px] font-bold
-                   active:scale-[0.97] transition-transform"
+                                   bg-blue-600 text-white
+                                   text-[12px] font-bold
+                                   active:scale-[0.97] transition-transform"
                         style={{ touchAction: "manipulation" }}
                     >
                         Continue quiz

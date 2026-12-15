@@ -1,5 +1,6 @@
-"use client";
-import React, { useEffect, useMemo, useState } from "react";
+// src/components/musicplayer/EpisodesContent.tsx
+
+import React, { useEffect, useMemo, useRef, useState, Suspense, lazy } from "react";
 import { Headphones, Plus, ThumbsUp, Heart, Bookmark } from "lucide-react";
 import { EpisodeRow } from "./EpisodeRow";
 import { ContinueListeningRow } from "./ContinueListeningRow";
@@ -7,7 +8,8 @@ import { SkeletonList } from "./SkeletonList";
 import { AppleLogo } from "./AppleLogo";
 import { EndorseButton } from "./EndorseButton";
 import { FollowButton } from "./FollowButton";
-import HeroLottie from "@/components/HeroLottie";
+
+const HeroLottie = lazy(() => import("@/components/HeroLottie"));
 
 type ViewMode = "episodes" | "shows" | "saved";
 type SavedFilter = "liked" | "loved" | "bookmarked";
@@ -23,6 +25,44 @@ const SAVED_FILTERS: { key: SavedFilter; label: string; Icon: any }[] = [
     { key: "loved", label: "Loved", Icon: Heart },
     { key: "bookmarked", label: "Bookmarked", Icon: Bookmark },
 ];
+
+/* ------------------------------------------------------------------ */
+/*  Show artwork with dead-URL fallback to the show initial            */
+/* ------------------------------------------------------------------ */
+
+function ShowArtwork({
+    url,
+    initial,
+    className,
+}: {
+    url?: string | null;
+    initial: string;
+    className: string;
+}) {
+    const [error, setError] = useState(false);
+    useEffect(() => {
+        setError(false);
+    }, [url]);
+
+    const show = !!url && !error;
+    if (show) {
+        return (
+            <img
+                src={url as string}
+                alt=""
+                loading="lazy"
+                decoding="async"
+                className={className}
+                onError={() => setError(true)}
+            />
+        );
+    }
+    return (
+        <div className="w-full h-full flex items-center justify-center text-gh-l-muted dark:text-gh-muted">
+            {initial}
+        </div>
+    );
+}
 
 export const EpisodesContent = React.memo(function EpisodesContent(props: any) {
     const {
@@ -55,15 +95,8 @@ export const EpisodesContent = React.memo(function EpisodesContent(props: any) {
         (loading && visibleTracks.length === 0) ||
         (visibleTracks.length === 0 && parentLoading === true);
 
-    /* ── Reaction accessor ───────────────────────────────── */
     const getReaction = (id: string) => getInteraction?.("episode", id);
 
-    /* ── Split tracks once per change ─────────────────────── */
-    /* ── Split tracks — SNAPSHOT ──────────────────────────────
-       Frozen while the user stays in the current view so liking /
-       loving / bookmarking does NOT yank the row out of the list.
-       Rebuilds only on: mount, viewMode change, show change, or
-       when a new page of episodes loads (visibleTracks.length). */
     const splitKey = `${viewMode}|${selectedShowId ?? "all"}`;
     const snapshotRef = React.useRef<{
         key: string;
@@ -88,9 +121,8 @@ export const EpisodesContent = React.memo(function EpisodesContent(props: any) {
         snapshotRef.current = { key: splitKey, reacted, unreacted };
         return { reactedTracks: reacted, unreactedTracks: unreacted };
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [splitKey, visibleTracks.length]); // ← getInteraction intentionally NOT here
+    }, [splitKey, visibleTracks.length]);
 
-    /* ── Saved sub-filter list ────────────────────────────── */
     const savedFilteredTracks = useMemo(() => {
         if (viewMode !== "saved") return [];
         return reactedTracks.filter((t: any) => {
@@ -110,7 +142,67 @@ export const EpisodesContent = React.memo(function EpisodesContent(props: any) {
                 ? unreactedTracks
                 : [];
 
-    /* ── Continue listening ───────────────────────────────── */
+    /* ── Per-row callback cache ─────────────────────────────────
+       EpisodeRow is React.memo'd. To make that memo actually skip
+       rows whose props are unchanged, the callbacks passed to each
+       row must have stable identities across parent re-renders.
+       We build a map keyed by row id and only rebuild it when the
+       underlying parent callbacks change (i.e. almost never). */
+    const callbacksCacheKey = [
+        onSelectTrack,
+        onHideEpisode,
+        onToggleReaction,
+        onDownload,
+        onCancelDownload,
+    ];
+    const rowCallbacksCache = useRef<
+        Map<string, {
+            onSelect: () => void;
+            onHide: () => void;
+            onToggleReaction?: (kind: "like" | "love" | "save") => void;
+            onDownload?: () => void;
+            onCancelDownload?: () => void;
+        }>
+    >(new Map());
+
+    const prevCallbacksRef = useRef(callbacksCacheKey);
+    if (
+        prevCallbacksRef.current[0] !== onSelectTrack ||
+        prevCallbacksRef.current[1] !== onHideEpisode ||
+        prevCallbacksRef.current[2] !== onToggleReaction ||
+        prevCallbacksRef.current[3] !== onDownload ||
+        prevCallbacksRef.current[4] !== onCancelDownload
+    ) {
+        rowCallbacksCache.current.clear();
+        prevCallbacksRef.current = callbacksCacheKey;
+    }
+
+    const getRowCallbacks = (t: any, index: number) => {
+        const key = t.id || t.src || `idx_${index}`;
+        let entry = rowCallbacksCache.current.get(key);
+        if (!entry) {
+            entry = {
+                onSelect: () => onSelectTrack(t),
+                onHide: () => {
+                    if (t.id && onHideEpisode) onHideEpisode(t.id);
+                },
+                onToggleReaction:
+                    t.id && onToggleReaction
+                        ? (kind: "like" | "love" | "save") =>
+                            onToggleReaction("episode", t.id, kind)
+                        : undefined,
+                onDownload:
+                    t.id && onDownload ? () => onDownload(t) : undefined,
+                onCancelDownload:
+                    t.id && onCancelDownload
+                        ? () => onCancelDownload(t.id)
+                        : undefined,
+            };
+            rowCallbacksCache.current.set(key, entry);
+        }
+        return entry;
+    };
+
     const continueBlock = useMemo(() => {
         if (showSkeleton || !history || history.length === 0) return null;
         return (
@@ -133,15 +225,14 @@ export const EpisodesContent = React.memo(function EpisodesContent(props: any) {
                     <ContinueListeningRow
                         key={entry.id}
                         entry={entry}
-                        onResume={() => onResumeFromHistory(entry)}
-                        onRemove={() => onRemoveFromHistory(entry.id)}
+                        onResume={onResumeFromHistory}
+                        onRemove={onRemoveFromHistory}
                     />
                 ))}
             </div>
         );
     }, [history, showSkeleton, onResumeFromHistory, onRemoveFromHistory, onClearHistory]);
 
-    /* ── Chips skeleton ───────────────────────────────────── */
     const [chipsTimedOut, setChipsTimedOut] = useState(false);
     useEffect(() => {
         const t = setTimeout(() => setChipsTimedOut(true), 3000);
@@ -164,7 +255,6 @@ export const EpisodesContent = React.memo(function EpisodesContent(props: any) {
         );
     }, [shows.length, showSkeleton, chipsTimedOut]);
 
-    /* ── Show chip rail ───────────────────────────────────── */
     const handleSelectShow = (showId: string | null) => {
         onSelectShow(showId);
         if (viewMode !== "saved") setViewMode("episodes");
@@ -213,13 +303,11 @@ export const EpisodesContent = React.memo(function EpisodesContent(props: any) {
                                 >
                                     <div className={`relative w-28 h-28 md:w-32 md:h-32 rounded-xl p-[2px] transition-all ${active ? "bg-gradient-to-tr from-blue-500 via-blue-400 to-blue-600" : "bg-transparent"}`}>
                                         <div className="relative w-full h-full rounded-[14px] overflow-hidden bg-gh-l-hover dark:bg-gh-hover">
-                                            {s.artwork_url ? (
-                                                <img src={s.artwork_url} alt="" loading="lazy" decoding="async" className={`w-full h-full object-cover transition-transform ${active ? "scale-105" : "group-hover:scale-105"}`} />
-                                            ) : (
-                                                <div className="w-full h-full flex items-center justify-center text-lg text-gh-l-muted dark:text-gh-muted">
-                                                    {initial}
-                                                </div>
-                                            )}
+                                            <ShowArtwork
+                                                url={s.artwork_url}
+                                                initial={initial}
+                                                className={`w-full h-full object-cover transition-transform ${active ? "scale-105" : "group-hover:scale-105"}`}
+                                            />
                                             {!active && <div className="absolute inset-0 bg-black/10 group-hover:bg-black/0 transition-colors" />}
                                             {onToggleFollow && (
                                                 <button
@@ -270,7 +358,6 @@ export const EpisodesContent = React.memo(function EpisodesContent(props: any) {
         );
     }, [shows, selectedShowId, isAdmin, showSkeleton, onSelectShow, onManage, getFollow, onToggleFollow]);
 
-    /* ── Tab bar (3 tabs) ─────────────────────────────────── */
     const tabBar = useMemo(() => {
         if (showSkeleton) return null;
         return (
@@ -293,7 +380,6 @@ export const EpisodesContent = React.memo(function EpisodesContent(props: any) {
         );
     }, [viewMode, showSkeleton]);
 
-    /* ── Saved sub-filter bar (Liked / Loved / Bookmarked) ── */
     const savedFilterBar = useMemo(() => {
         if (viewMode !== "saved") return null;
         return (
@@ -320,7 +406,6 @@ export const EpisodesContent = React.memo(function EpisodesContent(props: any) {
         );
     }, [viewMode, savedFilter]);
 
-    /* ── Show cards grid (Shows tab only) ─────────────────── */
     const showCardsBlock = useMemo(() => {
         if (showSkeleton || viewMode !== "shows" || shows.length === 0) return null;
         return (
@@ -341,13 +426,11 @@ export const EpisodesContent = React.memo(function EpisodesContent(props: any) {
                                 className="group flex gap-3 p-3 rounded-2xl bg-gh-l-card dark:bg-gh-card cursor-pointer transition-colors hover:bg-gh-l-hover dark:hover:bg-gh-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                             >
                                 <div className="relative shrink-0 w-20 h-20 md:w-[88px] md:h-[88px] rounded-xl overflow-hidden bg-gh-l-hover dark:bg-gh-hover">
-                                    {s.artwork_url ? (
-                                        <img src={s.artwork_url} alt="" loading="lazy" decoding="async" className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105" />
-                                    ) : (
-                                        <div className="w-full h-full flex items-center justify-center text-2xl text-gh-l-muted dark:text-gh-muted">
-                                            {initial}
-                                        </div>
-                                    )}
+                                    <ShowArtwork
+                                        url={s.artwork_url}
+                                        initial={initial}
+                                        className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                                    />
                                 </div>
                                 <div className="min-w-0 flex-1 flex flex-col justify-between">
                                     <div className="min-w-0">
@@ -375,7 +458,6 @@ export const EpisodesContent = React.memo(function EpisodesContent(props: any) {
         );
     }, [shows, viewMode, showSkeleton, onToggleEndorse, getFollow, onToggleFollow]);
 
-    /* ── Infinite scroll (Episodes tab only) ──────────────── */
     const canLoadMoreFromServer =
         selectedShowId === null && hasMoreEpisodes && viewMode === "episodes";
     const hasMore = canLoadMoreFromServer;
@@ -404,7 +486,6 @@ export const EpisodesContent = React.memo(function EpisodesContent(props: any) {
         return () => observers.forEach((o) => o.disconnect());
     }, [canLoadMoreFromServer, showSkeleton, isLoadingMoreEpisodes, loadMoreEpisodes, visibleTracks.length]);
 
-    /* ── Episode list (Episodes + Saved) ──────────────────── */
     const episodeRows = useMemo(() => {
         if (viewMode === "shows") return null;
 
@@ -412,10 +493,10 @@ export const EpisodesContent = React.memo(function EpisodesContent(props: any) {
         const isEmpty = windowedTracks.length === 0;
         const emptyMessage = isSavedTab
             ? savedFilter === "liked"
-                ? "Nothing liked yet tap the thumbs-up on an episode."
+                ? "Nothing liked yet — tap the thumbs-up on an episode."
                 : savedFilter === "loved"
-                    ? "Nothing loved yet tap the heart on an episode."
-                    : "Nothing bookmarked yet tap the bookmark on an episode."
+                    ? "Nothing loved yet — tap the heart on an episode."
+                    : "Nothing bookmarked yet — tap the bookmark on an episode."
             : "You're all caught up. Check My Favourites for your reactions.";
         return (
             <>
@@ -425,7 +506,9 @@ export const EpisodesContent = React.memo(function EpisodesContent(props: any) {
                     isSavedTab ? (
                         <div className="w-full flex flex-col items-center text-center px-6 pt-6 pb-8">
                             <div className="w-full max-w-[140px] mx-auto">
-                                <HeroLottie />
+                                <Suspense fallback={<div className="w-full h-24" />}>
+                                    <HeroLottie />
+                                </Suspense>
                             </div>
                             <p className="mt-1 text-[12px] font-semibold text-gh-l-text dark:text-gh-text">
                                 Nothing here yet
@@ -443,6 +526,7 @@ export const EpisodesContent = React.memo(function EpisodesContent(props: any) {
 
                 {!showSkeleton && windowedTracks.map((t: any, i: number) => {
                     const isThisActive = currentTrackSrc === t.src;
+                    const cbs = getRowCallbacks(t, i);
                     return (
                         <EpisodeRow
                             key={t.id || t.src || i}
@@ -452,24 +536,15 @@ export const EpisodesContent = React.memo(function EpisodesContent(props: any) {
                             isPlaying={isPlaying && isThisActive}
                             progress={isThisActive ? progress : 0}
                             downloaded={!!t.downloaded}
-                            onSelect={() => onSelectTrack(t)}
+                            onSelect={cbs.onSelect}
                             isAdmin={isAdmin}
-                            onHide={() => t.id && onHideEpisode(t.id)}
+                            onHide={cbs.onHide}
                             interaction={t.id ? getReaction(t.id) : undefined}
-                            onToggleReaction={
-                                t.id && onToggleReaction
-                                    ? (kind: "like" | "love" | "save") =>
-                                        onToggleReaction("episode", t.id, kind)
-                                    : undefined
-                            }
+                            onToggleReaction={cbs.onToggleReaction}
                             downloadState={t.id ? getDownloadState?.(t.id) : undefined}
                             downloadProgress={t.id ? getDownloadProgress?.(t.id) ?? 0 : 0}
-                            onDownload={t.id && onDownload ? () => onDownload(t) : undefined}
-                            onCancelDownload={
-                                t.id && onCancelDownload
-                                    ? () => onCancelDownload(t.id)
-                                    : undefined
-                            }
+                            onDownload={cbs.onDownload}
+                            onCancelDownload={cbs.onCancelDownload}
                         />
                     );
                 })}
@@ -523,7 +598,6 @@ export const EpisodesContent = React.memo(function EpisodesContent(props: any) {
 
     return (
         <div className="h-full flex flex-col min-h-0">
-            {/* Mobile */}
             <div className="md:hidden h-full overflow-y-auto custom-scrollbar episodes-scroll-container">
                 {continueBlock}
                 {chipsBlock}
@@ -534,7 +608,6 @@ export const EpisodesContent = React.memo(function EpisodesContent(props: any) {
                 {episodeRows && <div className="pb-6">{episodeRows}</div>}
             </div>
 
-            {/* Desktop */}
             <div className="hidden md:block md:h-full md:min-h-0 md:overflow-y-auto custom-scrollbar episodes-scroll-container">
                 {continueBlock}
                 {chipsBlock}

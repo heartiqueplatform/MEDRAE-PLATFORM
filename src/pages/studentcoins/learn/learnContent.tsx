@@ -1,6 +1,6 @@
 // src/pages/studentcoins/learn/learnContent.tsx
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import {
     Coins,
     Sparkles,
@@ -40,16 +40,107 @@ type CoinState = {
     rules: Record<string, number>;
 };
 
+// ── cache config ───────────────────────────────────────────
+// Coin config + rules are admin-controlled — they change rarely.
+// 1 hour TTL is safe and cuts egress on every Learn-tab open.
+const CACHE_KEY = "medrae_stu_coin_learn_v1";
+const CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
+
+function isOffline(): boolean {
+    return typeof navigator !== "undefined" && navigator.onLine === false;
+}
+
+interface CoinCacheEnvelope {
+    config: CoinConfig | null;
+    rules: Record<string, number>;
+    ts: number;
+}
+
+function readCache(): CoinCacheEnvelope | null {
+    if (typeof window === "undefined") return null;
+    try {
+        const raw = localStorage.getItem(CACHE_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw) as CoinCacheEnvelope;
+        if (!parsed || typeof parsed !== "object") return null;
+        return parsed;
+    } catch {
+        return null;
+    }
+}
+
+function writeCache(envelope: Omit<CoinCacheEnvelope, "ts">) {
+    if (typeof window === "undefined") return;
+    try {
+        localStorage.setItem(
+            CACHE_KEY,
+            JSON.stringify({ ...envelope, ts: Date.now() })
+        );
+    } catch { /* quota */ }
+}
+
+function isFresh(ts: number): boolean {
+    return Date.now() - ts < CACHE_TTL_MS;
+}
+
 function useLiveCoinData(): CoinState {
+    // ✅ Cache-first initializer — paint rates immediately on mount
+    //    if we have cached data from a previous visit.
+    const initial = (() => {
+        if (typeof window === "undefined") return null;
+        return readCache();
+    })();
+
     const [state, setState] = useState<CoinState>({
-        loading: true,
-        loaded: false,
-        config: null,
-        rules: {},
+        loading: !initial,
+        loaded: !!initial,
+        config: initial?.config ?? null,
+        rules: initial?.rules ?? {},
     });
+
+    // ✅ In-flight guard — one pair of queries at a time.
+    const inFlightRef = useRef(false);
 
     useEffect(() => {
         let cancelled = false;
+
+        // 1) Cache-fresh → skip the network entirely.
+        const cached = readCache();
+        if (cached && isFresh(cached.ts)) {
+            // Already seeded from initializer. Just ensure state matches
+            // in case the cache was written between render and effect.
+            setState({
+                loading: false,
+                loaded: true,
+                config: cached.config,
+                rules: cached.rules,
+            });
+            return;
+        }
+
+        // 2) Offline → keep cache (even stale), skip the network.
+        if (isOffline()) {
+            if (cached) {
+                setState({
+                    loading: false,
+                    loaded: true,
+                    config: cached.config,
+                    rules: cached.rules,
+                });
+            } else {
+                setState({
+                    loading: false,
+                    loaded: false,
+                    config: null,
+                    rules: {},
+                });
+            }
+            return;
+        }
+
+        // 3) In-flight dedupe.
+        if (inFlightRef.current) return;
+        inFlightRef.current = true;
 
         (async () => {
             try {
@@ -94,16 +185,34 @@ function useLiveCoinData(): CoinState {
                     config: nextConfig,
                     rules: nextRules,
                 });
+
+                // Persist for next mount.
+                writeCache({ config: nextConfig, rules: nextRules });
             } catch (err) {
-                console.warn("[learnContent] coin data load failed:", err);
-                if (!cancelled) {
-                    setState({
-                        loading: false,
-                        loaded: false,
-                        config: null,
-                        rules: {},
-                    });
+                if (!isOffline()) {
+                    console.warn("[learnContent] coin data load failed:", err);
                 }
+                if (!cancelled) {
+                    // If we have stale cache, keep it — don't wipe rates
+                    // just because the refetch failed.
+                    if (cached) {
+                        setState({
+                            loading: false,
+                            loaded: true,
+                            config: cached.config,
+                            rules: cached.rules,
+                        });
+                    } else {
+                        setState({
+                            loading: false,
+                            loaded: false,
+                            config: null,
+                            rules: {},
+                        });
+                    }
+                }
+            } finally {
+                inFlightRef.current = false;
             }
         })();
 

@@ -1,5 +1,3 @@
-"use client";
-
 import { CheckCircle2, Phone, Users } from "lucide-react";
 import React from "react";
 
@@ -28,64 +26,18 @@ type NotesEvaluationPanelProps = {
     supabase: any;
 };
 
-const helpOthersCache = new Map();
-const pendingHelpOthersRequests = new Map();
-
-async function fetchHelpOthersWithCache(supabase: any, questionId: string) {
-    const cacheKey = `help_others_${questionId}`;
-
-    if (helpOthersCache.has(cacheKey)) {
-        const { data, timestamp } = helpOthersCache.get(cacheKey);
-        if (Date.now() - timestamp < 30000) {
-            return data;
-        }
-        helpOthersCache.delete(cacheKey);
-    }
-
-    if (pendingHelpOthersRequests.has(cacheKey)) {
-        return pendingHelpOthersRequests.get(cacheKey);
-    }
-
-    const promise = (async () => {
-        const { data } = await supabase
-            .from("question_notes")
-            .select(`id, help_others, profiles:user_id(name, avatar_url)`)
-            .eq("question_id", questionId)
-            .not("help_others", "eq", "none")
-            .limit(50);
-
-        const helpers =
-            data?.map((d: any) => ({
-                id: d.id,
-                whatsapp: d.help_others,
-                profiles: d.profiles,
-            })) || [];
-
-        helpOthersCache.set(cacheKey, { data: helpers, timestamp: Date.now() });
-
-        setTimeout(() => {
-            if (helpOthersCache.has(cacheKey)) {
-                helpOthersCache.delete(cacheKey);
-            }
-        }, 60000);
-
-        return helpers;
-    })();
-
-    pendingHelpOthersRequests.set(cacheKey, promise);
-    const result = await promise;
-    pendingHelpOthersRequests.delete(cacheKey);
-    return result;
-}
-
-let saveTimeout: NodeJS.Timeout | null = null;
+const ON_CONFLICT = "question_id,user_id";
 
 export function NotesEvaluationPanel(props: NotesEvaluationPanelProps) {
     const [helpModalOpen, setHelpModalOpen] = React.useState(false);
     const [phoneInput, setPhoneInput] = React.useState("");
     const [activeQuestionId, setActiveQuestionId] = React.useState<string | null>(null);
     const [isLoadingHelpers, setIsLoadingHelpers] = React.useState(false);
+
     const isMounted = React.useRef(true);
+    const saveTimeoutRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+    const helpOthersCacheRef = React.useRef<Map<string, { data: any[]; timestamp: number }>>(new Map());
+    const pendingHelpOthersRef = React.useRef<Map<string, Promise<any[]>>>(new Map());
 
     const {
         q,
@@ -116,20 +68,74 @@ export function NotesEvaluationPanel(props: NotesEvaluationPanelProps) {
         isMounted.current = true;
         return () => {
             isMounted.current = false;
-            if (saveTimeout) clearTimeout(saveTimeout);
+            if (saveTimeoutRef.current) {
+                clearTimeout(saveTimeoutRef.current);
+                saveTimeoutRef.current = null;
+            }
         };
     }, []);
+
+    const fetchHelpOthersWithCache = React.useCallback(
+        async (questionId: string) => {
+            if (!userId) return [];
+            const cacheKey = `${userId}_${questionId}`;
+            const cache = helpOthersCacheRef.current;
+
+            const cached = cache.get(cacheKey);
+            if (cached && Date.now() - cached.timestamp < 30000) {
+                return cached.data;
+            }
+            if (cached) cache.delete(cacheKey);
+
+            const pending = pendingHelpOthersRef.current;
+            const existing = pending.get(cacheKey);
+            if (existing) return existing;
+
+            const promise = (async () => {
+                const { data } = await supabase
+                    .from("question_notes")
+                    .select(`id, help_others, profiles:user_id(name, avatar_url)`)
+                    .eq("question_id", questionId)
+                    .not("help_others", "eq", "none")
+                    .limit(50);
+
+                const helpers =
+                    data?.map((d: any) => ({
+                        id: d.id,
+                        whatsapp: d.help_others,
+                        profiles: d.profiles,
+                    })) || [];
+
+                cache.set(cacheKey, { data: helpers, timestamp: Date.now() });
+
+                setTimeout(() => {
+                    const c = helpOthersCacheRef.current;
+                    if (c.has(cacheKey)) c.delete(cacheKey);
+                }, 60000);
+
+                return helpers;
+            })();
+
+            pending.set(cacheKey, promise);
+            try {
+                return await promise;
+            } finally {
+                pending.delete(cacheKey);
+            }
+        },
+        [userId, supabase]
+    );
 
     const syncStatus = React.useCallback(
         async (
             isUnderstood: boolean,
             isNotUnderstood: boolean,
-            customAttempts?: number
+            opts?: { attemptsOverride?: number; noteOverride?: string }
         ) => {
             if (!userId) return;
 
-            const currentAttempts = customAttempts ?? (attempts[q.id] || 0);
-            const currentNote = notes[q.id] || "";
+            const currentAttempts = opts?.attemptsOverride ?? (attempts[q.id] || 0);
+            const currentNote = opts?.noteOverride ?? (notes[q.id] || "");
 
             await Promise.all([
                 saveNoteOffline(q.id, currentNote),
@@ -140,9 +146,11 @@ export function NotesEvaluationPanel(props: NotesEvaluationPanelProps) {
                 }),
             ]);
 
-            if (saveTimeout) clearTimeout(saveTimeout);
+            if (saveTimeoutRef.current) {
+                clearTimeout(saveTimeoutRef.current);
+            }
 
-            saveTimeout = setTimeout(async () => {
+            saveTimeoutRef.current = setTimeout(async () => {
                 try {
                     await supabase.from("question_notes").upsert(
                         [
@@ -156,21 +164,31 @@ export function NotesEvaluationPanel(props: NotesEvaluationPanelProps) {
                                 help_others: helpOthersDisabled[q.id] ? "saved" : null,
                             },
                         ],
-                        { onConflict: "question_id, user_id" }
+                        { onConflict: ON_CONFLICT }
                     );
                 } catch (err) {
                     console.error("Sync Error:", err);
                 }
             }, 1000);
         },
-        [userId, q.id, attempts, notes, helpOthersDisabled, saveNoteOffline, saveAnswersOffline, supabase]
+        [
+            userId,
+            q.id,
+            attempts,
+            notes,
+            helpOthersDisabled,
+            saveNoteOffline,
+            saveAnswersOffline,
+            supabase,
+        ]
     );
 
     const handleFindHelp = React.useCallback(async () => {
         if (!userId) return;
+        if (!navigator.onLine) return;
         setIsLoadingHelpers(true);
         try {
-            const helpers = await fetchHelpOthersWithCache(supabase, q.id);
+            const helpers = await fetchHelpOthersWithCache(q.id);
             if (isMounted.current) {
                 setHelpMeHelpers(helpers);
                 setCurrentQuestionText(q.question_text);
@@ -179,12 +197,13 @@ export function NotesEvaluationPanel(props: NotesEvaluationPanelProps) {
         } catch (error) {
             console.error("Error fetching helpers:", error);
         } finally {
-            setIsLoadingHelpers(false);
+            if (isMounted.current) setIsLoadingHelpers(false);
         }
-    }, [userId, q.id, supabase, setHelpMeHelpers, setCurrentQuestionText, setHelpMeOverlayOpen]);
+    }, [userId, q.id, q.question_text, fetchHelpOthersWithCache, setHelpMeHelpers, setCurrentQuestionText, setHelpMeOverlayOpen]);
 
     const handleEnableHelp = React.useCallback(async () => {
         if (!phoneInput.trim() || !userId || !activeQuestionId) return;
+        if (!navigator.onLine) return;
         try {
             await supabase.from("question_notes").upsert(
                 [
@@ -194,7 +213,7 @@ export function NotesEvaluationPanel(props: NotesEvaluationPanelProps) {
                         help_others: phoneInput.trim(),
                     },
                 ],
-                { onConflict: "question_id, user_id" }
+                { onConflict: ON_CONFLICT }
             );
 
             setHelpOthersDisabled((prev) => ({ ...prev, [activeQuestionId]: true }));
@@ -202,8 +221,8 @@ export function NotesEvaluationPanel(props: NotesEvaluationPanelProps) {
             setPhoneInput("");
             setActiveQuestionId(null);
 
-            const cacheKey = `help_others_${activeQuestionId}`;
-            helpOthersCache.delete(cacheKey);
+            const cacheKey = `${userId}_${activeQuestionId}`;
+            helpOthersCacheRef.current.delete(cacheKey);
         } catch (error) {
             console.error("Error enabling help:", error);
         }
@@ -294,10 +313,12 @@ export function NotesEvaluationPanel(props: NotesEvaluationPanelProps) {
                                 </button>
                                 <button
                                     onClick={handleEnableHelp}
+                                    disabled={!navigator.onLine}
                                     className="h-11 rounded-xl bg-teal-600 text-white
                                                text-sm font-bold
                                                active:scale-[0.97] transition-transform
-                                               flex items-center justify-center gap-1.5"
+                                               flex items-center justify-center gap-1.5
+                                               disabled:opacity-50 disabled:cursor-not-allowed"
                                     style={{ touchAction: "manipulation" }}
                                 >
                                     <CheckCircle2 size={14} />
@@ -352,7 +373,9 @@ export function NotesEvaluationPanel(props: NotesEvaluationPanelProps) {
                             const val = e.target.value;
                             setNotes((prev) => ({ ...prev, [q.id]: val }));
                             saveNoteOffline(q.id, val).catch(console.error);
-                            syncStatus(!!understood[q.id], !!notUnderstood[q.id]);
+                            syncStatus(!!understood[q.id], !!notUnderstood[q.id], {
+                                noteOverride: val,
+                            });
                         }}
                         className="w-full flex-1 min-h-[160px] p-4 text-sm
                                    bg-transparent border-0
@@ -446,7 +469,9 @@ export function NotesEvaluationPanel(props: NotesEvaluationPanelProps) {
                         onClick={() => {
                             const nextVal = (attempts[q.id] || 0) + 1;
                             setAttempts((prev) => ({ ...prev, [q.id]: nextVal }));
-                            syncStatus(!!understood[q.id], !!notUnderstood[q.id], nextVal);
+                            syncStatus(!!understood[q.id], !!notUnderstood[q.id], {
+                                attemptsOverride: nextVal,
+                            });
                         }}
                         className="w-full flex items-center justify-between gap-2 px-3 h-10 rounded-lg
                                    text-[11px] font-bold
@@ -470,15 +495,16 @@ export function NotesEvaluationPanel(props: NotesEvaluationPanelProps) {
                     <div className="grid grid-cols-2 gap-1.5">
                         <button
                             onClick={() => {
-                                if (!userId || helpOthersDisabled[q.id]) return;
+                                if (!userId || helpOthersDisabled[q.id] || !navigator.onLine) return;
                                 setActiveQuestionId(q.id);
                                 setPhoneInput("");
                                 setHelpModalOpen(true);
                             }}
-                            disabled={helpOthersDisabled[q.id]}
+                            disabled={helpOthersDisabled[q.id] || !navigator.onLine}
                             className={`flex items-center justify-center gap-1.5 px-2 h-10 rounded-lg
                                         text-[11px] font-bold
                                         active:scale-[0.97] transition-transform
+                                        disabled:opacity-50 disabled:cursor-not-allowed
                                         ${helpOthersDisabled[q.id]
                                     ? "bg-blue-100 text-blue-700 dark:bg-blue-400/10 dark:text-blue-300"
                                     : "bg-slate-100 text-slate-600 dark:bg-white/[0.06] dark:text-slate-300"
@@ -506,7 +532,7 @@ export function NotesEvaluationPanel(props: NotesEvaluationPanelProps) {
 
                         <button
                             onClick={handleFindHelp}
-                            disabled={isLoadingHelpers}
+                            disabled={isLoadingHelpers || !navigator.onLine}
                             className="flex items-center justify-center gap-1.5 px-2 h-10 rounded-lg
                                        text-[11px] font-bold
                                        bg-slate-100 text-slate-600
@@ -553,7 +579,7 @@ export function NotesEvaluationPanel(props: NotesEvaluationPanelProps) {
                                             help_others: helpOthersDisabled[q.id] ? "saved" : null,
                                         },
                                     ],
-                                    { onConflict: ["question_id", "user_id"] }
+                                    { onConflict: ON_CONFLICT }
                                 );
                             } catch (e) {
                                 console.error(e);

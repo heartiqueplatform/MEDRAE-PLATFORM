@@ -27,6 +27,7 @@ import {
     CACHE_KEYS,
     readEnvelope,
     writeEnvelope,
+    isFresh,
     readCachedInstitution,
     clearMistakesCache,
 } from "@/lib/mistakes/mistakesCache";
@@ -63,16 +64,52 @@ export default function MyMistakes() {
     const [authReady, setAuthReady] = useState(false);
     const [institution, setInstitution] = useState<string | null>(() => readCachedInstitution());
 
-    const [openRows, setOpenRows] = useState<Mistake[]>([]);
-    const [resolvedRows, setResolvedRows] = useState<Mistake[]>([]);
-    const [openTotal, setOpenTotal] = useState(0);
-    const [resolvedTotal, setResolvedTotal] = useState(0);
-    const [openOffset, setOpenOffset] = useState(0);
-    const [resolvedOffset, setResolvedOffset] = useState(0);
-    const [openDone, setOpenDone] = useState(false);
-    const [resolvedDone, setResolvedDone] = useState(false);
+    // ✅ Cache-first paint: read both tab caches on mount so the page
+    //    shows content immediately without waiting for auth.
+    const [openRows, setOpenRows] = useState<Mistake[]>(() => {
+        if (typeof window === "undefined") return [];
+        const env = readEnvelope<Mistake[]>(CACHE_KEYS.open);
+        return env?.data ?? [];
+    });
+    const [resolvedRows, setResolvedRows] = useState<Mistake[]>(() => {
+        if (typeof window === "undefined") return [];
+        const env = readEnvelope<Mistake[]>(CACHE_KEYS.resolved);
+        return env?.data ?? [];
+    });
+    const [openTotal, setOpenTotal] = useState(() => {
+        if (typeof window === "undefined") return 0;
+        return readEnvelope<Mistake[]>(CACHE_KEYS.open)?.data.length ?? 0;
+    });
+    const [resolvedTotal, setResolvedTotal] = useState(() => {
+        if (typeof window === "undefined") return 0;
+        return readEnvelope<Mistake[]>(CACHE_KEYS.resolved)?.data.length ?? 0;
+    });
+    const [openOffset, setOpenOffset] = useState(() => {
+        if (typeof window === "undefined") return 0;
+        return readEnvelope<Mistake[]>(CACHE_KEYS.open)?.data.length ?? 0;
+    });
+    const [resolvedOffset, setResolvedOffset] = useState(() => {
+        if (typeof window === "undefined") return 0;
+        return readEnvelope<Mistake[]>(CACHE_KEYS.resolved)?.data.length ?? 0;
+    });
+    const [openDone, setOpenDone] = useState(() => {
+        if (typeof window === "undefined") return false;
+        const data = readEnvelope<Mistake[]>(CACHE_KEYS.open)?.data ?? [];
+        return data.length > 0 && data.length < BATCH_SIZE;
+    });
+    const [resolvedDone, setResolvedDone] = useState(() => {
+        if (typeof window === "undefined") return false;
+        const data = readEnvelope<Mistake[]>(CACHE_KEYS.resolved)?.data ?? [];
+        return data.length > 0 && data.length < BATCH_SIZE;
+    });
 
-    const [loading, setLoading] = useState(true);
+    // ✅ Initial loading: only skeleton if there's truly no cached data
+    //    for the active tab AND auth hasn't completed yet.
+    const [loading, setLoading] = useState(() => {
+        if (typeof window === "undefined") return true;
+        const env = readEnvelope<Mistake[]>(CACHE_KEYS.open);
+        return !(env?.data && env.data.length > 0);
+    });
     const [loadingMore, setLoadingMore] = useState(false);
     const [refreshing, setRefreshing] = useState(false);
     const [hardError, setHardError] = useState(false);
@@ -187,8 +224,12 @@ export default function MyMistakes() {
         const cached = readEnvelope<Mistake[]>(cacheKey);
 
         let hadCache = false;
+        let cacheIsFresh = false;
+
         if (cached && cached.institution === scope) {
             hadCache = true;
+            cacheIsFresh = isFresh(cached);
+
             if (activeTab === "needs-work") {
                 setOpenRows(cached.data);
                 setOpenTotal(cached.data.length);
@@ -219,6 +260,12 @@ export default function MyMistakes() {
         // 👇 OFFLINE: never leave spinner running
         if (!isOnline) {
             setLoading(false);
+            return;
+        }
+
+        // ✅ SMART REFRESH: skip network if cache is fresh (< 12h).
+        //    If stale → background refresh (silent) since we already painted.
+        if (hadCache && cacheIsFresh) {
             return;
         }
 
@@ -492,7 +539,7 @@ export default function MyMistakes() {
         openTotal === 0 &&
         resolvedTotal === 0;
 
-    // ─── 👇 OFFLINE: full-screen fallback (same pattern as challenge/last-minute) ───
+    // ─── 👇 OFFLINE: full-screen fallback ───
     if (!isOnline) {
         const hasCachedRows = openRows.length > 0 || resolvedRows.length > 0;
         if (!hasCachedRows) {
@@ -521,7 +568,10 @@ export default function MyMistakes() {
         // else: fall through — cached rows render normally with the amber banner below
     }
 
-    if ((!authReady && openRows.length === 0) || (loading && activeRows.length === 0)) {
+    // ✅ Skeleton gate: only when there's truly nothing painted yet.
+    //    (Cache-first initializer means this is rare — only on cold start.)
+    if ((!authReady && openRows.length === 0 && resolvedRows.length === 0) ||
+        (loading && activeRows.length === 0)) {
         return (
             <Shell copy={copy} onBack={back}>
                 <MistakesListSkeleton tabs headerCard />

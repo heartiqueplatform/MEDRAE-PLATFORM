@@ -1,5 +1,3 @@
-"use client";
-
 import { useCallback, useMemo, useState } from "react";
 import { CheckCircle, Trophy, History, Sparkles } from "lucide-react";
 import { CenteredModal } from "@/components/ui/CenteredModal";
@@ -21,6 +19,19 @@ const tap = (type: "light" | "success" | "warning" = "light") => {
     else if (type === "warning") vibrate(60);
     else vibrate(15);
 };
+
+/* ------------------------------------------------------------------ */
+/*  Date formatter (module-scoped — Intl.DateTimeFormat is expensive  */
+/*  to construct; build once, reuse per row)                          */
+/* ------------------------------------------------------------------ */
+
+const attemptDateFormatter = new Intl.DateTimeFormat("en-US", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+});
 
 /* ------------------------------------------------------------------ */
 /*  Types                                                             */
@@ -201,15 +212,8 @@ export function QuizResultsPanel({
                                     </span>
                                 </div>
                                 <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
-                                    {new Date(attempt.submitted_at).toLocaleString(
-                                        "en-US",
-                                        {
-                                            weekday: "short",
-                                            month: "short",
-                                            day: "numeric",
-                                            hour: "2-digit",
-                                            minute: "2-digit",
-                                        }
+                                    {attemptDateFormatter.format(
+                                        new Date(attempt.submitted_at)
                                     )}
                                 </p>
                             </div>

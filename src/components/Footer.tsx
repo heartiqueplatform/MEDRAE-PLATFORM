@@ -1,4 +1,4 @@
-"use client";
+// src/components/Footer.tsx
 
 import { useEffect, useState, useRef, useCallback, memo, Suspense, lazy } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
@@ -6,12 +6,14 @@ import { supabase } from "@/lib/supabaseClient";
 import { useAuth } from "@/context/AuthProvider";
 import { useUserRole } from "@/context/UserRoleContext";
 import { useSmartNavigate } from "@/navigation/useSmartNavigate";
+import { preloadRoute } from "@/navigation/routePreload";
 const MobileDrawer = lazy(() => import("@/components/MobileDrawer").then(module => ({ default: module.MobileDrawer })));
 
 const MISTAKE_COUNT_CACHE_KEY = "footer_mistake_count";
 const NELDES_HINT_SEEN_KEY = "neldes_hint_seen_v1";
 const NELDES_HINT_SIGNUP_KEY = "neldes_hint_signup_ts";
-const HINT_DURATION_MS = 3 * 24 * 60 * 60 * 1000; // 3 days
+const HINT_DURATION_MS = 3 * 24 * 60 * 60 * 1000;
+const MISTAKE_CACHE_TTL = 5 * 60 * 1000;
 
 const superFastTap = (type: "light" | "success" | "warning" = "light") => {
     requestAnimationFrame(() => {
@@ -22,6 +24,46 @@ const superFastTap = (type: "light" | "success" | "warning" = "light") => {
         }
     });
 };
+
+/* ── Hoisted footer styles (was inline <style> inside component) ── */
+const CHEVRON_CSS = `
+  .chevron-svg {
+    color: #60a5fa;
+    animation:
+      chevronPulse 1.8s cubic-bezier(0.34, 1.56, 0.64, 1) infinite,
+      chevronColorCycle 4s linear infinite;
+  }
+  @keyframes chevronPulse {
+    0%, 100% { transform: translateY(0) scale(1); }
+    50%      { transform: translateY(-2px) scale(1.06); }
+  }
+  @keyframes chevronColorCycle {
+    0%   { color: #60a5fa; }
+    33%  { color: #a78bfa; }
+    66%  { color: #22d3ee; }
+    100% { color: #60a5fa; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .chevron-svg { animation: none; }
+  }
+`;
+
+const NELDES_HINT_CSS = `
+  @keyframes neldesHintPulse {
+    0%, 100% { transform: translateX(-50%) translateY(0); opacity: 1; }
+    50% { transform: translateX(-50%) translateY(-3px); opacity: 0.85; }
+  }
+`;
+
+let footerStylesInjected = false;
+function ensureFooterStyles() {
+    if (footerStylesInjected || typeof document === "undefined") return;
+    const el = document.createElement("style");
+    el.setAttribute("data-footer-styles", "");
+    el.textContent = CHEVRON_CSS + NELDES_HINT_CSS;
+    document.head.appendChild(el);
+    footerStylesInjected = true;
+}
 
 /* ============================================================
    ICONS
@@ -60,7 +102,6 @@ const IconHeadphones = ({ active }: { active: boolean }) => (
     </svg>
 );
 
-/* ── TUTOR EXAMS — clipboard w/ tick ───────────────────────── */
 const IconTutorExams = ({ active }: { active: boolean }) => (
     <svg width="26" height="26" viewBox="0 0 26 26" fill="none" xmlns="http://www.w3.org/2000/svg">
         <path d="M9 4.25H7.5A2.25 2.25 0 0 0 5.25 6.5v14A2.25 2.25 0 0 0 7.5 22.75h11A2.25 2.25 0 0 0 20.75 20.5v-14A2.25 2.25 0 0 0 18.5 4.25H17" stroke="currentColor" strokeWidth={SW(active)} strokeLinecap="round" strokeLinejoin="round" fill={active ? "currentColor" : "none"} fillOpacity={active ? 0.22 : 0} />
@@ -69,7 +110,6 @@ const IconTutorExams = ({ active }: { active: boolean }) => (
     </svg>
 );
 
-/* ── CPD (staff) — award medal ─────────────────────────────── */
 const IconCpd = ({ active }: { active: boolean }) => (
     <svg width="26" height="26" viewBox="0 0 26 26" fill="none" xmlns="http://www.w3.org/2000/svg">
         <circle cx="13" cy="10" r="5.75" stroke="currentColor" strokeWidth={SW(active)} fill={active ? "currentColor" : "none"} fillOpacity={active ? 0.22 : 0} />
@@ -77,7 +117,6 @@ const IconCpd = ({ active }: { active: boolean }) => (
     </svg>
 );
 
-/* ── ANALYTICS (tutor) — bar chart ─────────────────────────── */
 const IconAnalytics = ({ active }: { active: boolean }) => (
     <svg width="26" height="26" viewBox="0 0 26 26" fill="none" xmlns="http://www.w3.org/2000/svg">
         <rect x="5.25" y="12" width="4" height="7.5" rx="1.25" stroke="currentColor" strokeWidth={SW(active)} fill={active ? "currentColor" : "none"} fillOpacity={active ? 0.22 : 0} />
@@ -86,7 +125,6 @@ const IconAnalytics = ({ active }: { active: boolean }) => (
     </svg>
 );
 
-/* ── CATALOG (staff) — open book ───────────────────────────── */
 const IconCatalog = ({ active }: { active: boolean }) => (
     <svg width="26" height="26" viewBox="0 0 26 26" fill="none" xmlns="http://www.w3.org/2000/svg">
         <path d="M4.25 5.5A2.25 2.25 0 0 1 6.5 3.25H19A2.25 2.25 0 0 1 21.25 5.5v15A2.25 2.25 0 0 1 19 22.75H6.5A2.25 2.25 0 0 1 4.25 20.5V5.5Z" stroke="currentColor" strokeWidth={SW(active)} strokeLinejoin="round" fill={active ? "currentColor" : "none"} fillOpacity={active ? 0.22 : 0} />
@@ -96,7 +134,6 @@ const IconCatalog = ({ active }: { active: boolean }) => (
     </svg>
 );
 
-/* ── CLASSES (tutor) — video camera ────────────────────────── */
 const IconClasses = ({ active }: { active: boolean }) => (
     <svg width="26" height="26" viewBox="0 0 26 26" fill="none" xmlns="http://www.w3.org/2000/svg">
         <rect x="3.25" y="7.5" width="14" height="11" rx="2.5" stroke="currentColor" strokeWidth={SW(active)} fill={active ? "currentColor" : "none"} fillOpacity={active ? 0.22 : 0} />
@@ -104,128 +141,45 @@ const IconClasses = ({ active }: { active: boolean }) => (
     </svg>
 );
 
-/* ── CERTIFICATES (staff) — trophy ─────────────────────────── */
 const IconCertificates = ({ active }: { active: boolean }) => (
     <svg width="26" height="26" viewBox="0 0 26 26" fill="none" xmlns="http://www.w3.org/2000/svg">
-        {/* cup body */}
-        <path
-            d="M8 4.25h10v4.5a5 5 0 0 1-10 0v-4.5Z"
-            stroke="currentColor"
-            strokeWidth={SW(active)}
-            strokeLinejoin="round"
-            fill={active ? "currentColor" : "none"}
-            fillOpacity={active ? 0.22 : 0}
-        />
-        {/* left handle */}
-        <path
-            d="M8 5.75H5.75A2.25 2.25 0 0 0 3.5 8v.75a3.25 3.25 0 0 0 3.25 3.25H8"
-            stroke="currentColor"
-            strokeWidth={SW(active)}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            fill="none"
-        />
-        {/* right handle */}
-        <path
-            d="M18 5.75h2.25A2.25 2.25 0 0 1 22.5 8v.75a3.25 3.25 0 0 1-3.25 3.25H18"
-            stroke="currentColor"
-            strokeWidth={SW(active)}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            fill="none"
-        />
-        {/* stem */}
-        <path
-            d="M13 13.75v4"
-            stroke="currentColor"
-            strokeWidth={SW(active)}
-            strokeLinecap="round"
-        />
-        {/* base */}
-        <path
-            d="M9 21.75h8"
-            stroke={active ? ACTIVE_DETAIL : "currentColor"}
-            strokeWidth={active ? 1.8 : SW(false)}
-            strokeLinecap="round"
-        />
-        <path
-            d="M10.25 21.75c0-2 1-4 2.75-4s2.75 2 2.75 4"
-            stroke={active ? ACTIVE_DETAIL : "currentColor"}
-            strokeWidth={active ? 1.8 : SW(false)}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            fill="none"
-        />
-        {/* star inside the cup */}
-        <path
-            d="m13 6.75.7 1.5 1.6.2-1.2 1.1.3 1.6-1.4-.8-1.4.8.3-1.6L10.7 8.45l1.6-.2.7-1.5Z"
-            fill={active ? ACTIVE_DETAIL : "currentColor"}
-            stroke="none"
-        />
+        <path d="M8 4.25h10v4.5a5 5 0 0 1-10 0v-4.5Z" stroke="currentColor" strokeWidth={SW(active)} strokeLinejoin="round" fill={active ? "currentColor" : "none"} fillOpacity={active ? 0.22 : 0} />
+        <path d="M8 5.75H5.75A2.25 2.25 0 0 0 3.5 8v.75a3.25 3.25 0 0 0 3.25 3.25H8" stroke="currentColor" strokeWidth={SW(active)} strokeLinecap="round" strokeLinejoin="round" fill="none" />
+        <path d="M18 5.75h2.25A2.25 2.25 0 0 1 22.5 8v.75a3.25 3.25 0 0 1-3.25 3.25H18" stroke="currentColor" strokeWidth={SW(active)} strokeLinecap="round" strokeLinejoin="round" fill="none" />
+        <path d="M13 13.75v4" stroke="currentColor" strokeWidth={SW(active)} strokeLinecap="round" />
+        <path d="M9 21.75h8" stroke={active ? ACTIVE_DETAIL : "currentColor"} strokeWidth={active ? 1.8 : SW(false)} strokeLinecap="round" />
+        <path d="M10.25 21.75c0-2 1-4 2.75-4s2.75 2 2.75 4" stroke={active ? ACTIVE_DETAIL : "currentColor"} strokeWidth={active ? 1.8 : SW(false)} strokeLinecap="round" strokeLinejoin="round" fill="none" />
+        <path d="m13 6.75.7 1.5 1.6.2-1.2 1.1.3 1.6-1.4-.8-1.4.8.3-1.6L10.7 8.45l1.6-.2.7-1.5Z" fill={active ? ACTIVE_DETAIL : "currentColor"} stroke="none" />
     </svg>
 );
-/* ── WORKBENCH — toolbox / grid ────────────────────────────── */
+
 const IconWorkbench = ({ active }: { active: boolean }) => (
     <svg width="26" height="26" viewBox="0 0 26 26" fill="none" xmlns="http://www.w3.org/2000/svg">
-        {/* outer rounded square (the "shell") */}
-        <rect
-            x="3.5" y="3.5" width="19" height="19" rx="4"
-            stroke="currentColor" strokeWidth={SW(active)}
-            fill={active ? "currentColor" : "none"} fillOpacity={active ? 0.22 : 0}
-        />
-        {/* 2x2 grid of tiles (the "workbench items") */}
-        <rect
-            x="7.25" y="7.25" width="4.5" height="4.5" rx="1.25"
-            stroke={active ? ACTIVE_DETAIL : "currentColor"}
-            strokeWidth={active ? 1.8 : SW(false)}
-            fill={active ? ACTIVE_DETAIL : "none"}
-        />
-        <rect
-            x="14.25" y="7.25" width="4.5" height="4.5" rx="1.25"
-            stroke={active ? ACTIVE_DETAIL : "currentColor"}
-            strokeWidth={active ? 1.8 : SW(false)}
-            fill={active ? ACTIVE_DETAIL : "none"}
-        />
-        <rect
-            x="7.25" y="14.25" width="4.5" height="4.5" rx="1.25"
-            stroke={active ? ACTIVE_DETAIL : "currentColor"}
-            strokeWidth={active ? 1.8 : SW(false)}
-            fill={active ? ACTIVE_DETAIL : "none"}
-        />
-        <rect
-            x="14.25" y="14.25" width="4.5" height="4.5" rx="1.25"
-            stroke={active ? ACTIVE_DETAIL : "currentColor"}
-            strokeWidth={active ? 1.8 : SW(false)}
-            fill={active ? ACTIVE_DETAIL : "none"}
-        />
+        <rect x="3.5" y="3.5" width="19" height="19" rx="4" stroke="currentColor" strokeWidth={SW(active)} fill={active ? "currentColor" : "none"} fillOpacity={active ? 0.22 : 0} />
+        <rect x="7.25" y="7.25" width="4.5" height="4.5" rx="1.25" stroke={active ? ACTIVE_DETAIL : "currentColor"} strokeWidth={active ? 1.8 : SW(false)} fill={active ? ACTIVE_DETAIL : "none"} />
+        <rect x="14.25" y="7.25" width="4.5" height="4.5" rx="1.25" stroke={active ? ACTIVE_DETAIL : "currentColor"} strokeWidth={active ? 1.8 : SW(false)} fill={active ? ACTIVE_DETAIL : "none"} />
+        <rect x="7.25" y="14.25" width="4.5" height="4.5" rx="1.25" stroke={active ? ACTIVE_DETAIL : "currentColor"} strokeWidth={active ? 1.8 : SW(false)} fill={active ? ACTIVE_DETAIL : "none"} />
+        <rect x="14.25" y="14.25" width="4.5" height="4.5" rx="1.25" stroke={active ? ACTIVE_DETAIL : "currentColor"} strokeWidth={active ? 1.8 : SW(false)} fill={active ? ACTIVE_DETAIL : "none"} />
     </svg>
 );
+
 const IconNeldes = ({ active }: { active: boolean }) => (
     <svg width="26" height="26" viewBox="0 0 26 26" fill="none" xmlns="http://www.w3.org/2000/svg">
         <defs>
             <mask id="neldes-v1">
                 <rect width="26" height="26" fill="white" />
-                {/* cross cutout (top-right, where a sun would be) */}
-                <path
-                    d="M17.2 7.2h1.3v-1.3a0.65 0.65 0 0 1 1.3 0v1.3h1.3a0.65 0.65 0 0 1 0 1.3h-1.3v1.3a0.65 0.65 0 0 1-1.3 0v-1.3h-1.3a0.65 0.65 0 0 1 0-1.3z"
-                    fill="black"
-                />
-                {/* mountain cutout (bottom) */}
-                <path
-                    d="M6.5 19.5l3.6-4.8a.9.9 0 0 1 1.5 0l1.6 2.2 1-1.4a.9.9 0 0 1 1.5 0l2.8 4H6.5z"
-                    fill="black"
-                />
+                <path d="M17.2 7.2h1.3v-1.3a0.65 0.65 0 0 1 1.3 0v1.3h1.3a0.65 0.65 0 0 1 0 1.3h-1.3v1.3a0.65 0.65 0 0 1-1.3 0v-1.3h-1.3a0.65 0.65 0 0 1 0-1.3z" fill="black" />
+                <path d="M6.5 19.5l3.6-4.8a.9.9 0 0 1 1.5 0l1.6 2.2 1-1.4a.9.9 0 0 1 1.5 0l2.8 4H6.5z" fill="black" />
             </mask>
         </defs>
-        <rect x="3" y="4" width="20" height="18" rx="4"
-            fill="currentColor" mask="url(#neldes-v1)" />
+        <rect x="3" y="4" width="20" height="18" rx="4" fill="currentColor" mask="url(#neldes-v1)" />
     </svg>
 );
 
 /* ============================================================
-   NAV ITEM — standard
+   NAV ITEM
    ============================================================ */
-const NavItem = memo(({ icon: Icon, label, isActive, onPress, isDark, badge, onLongPress }: {
+const NavItem = memo(({ icon: Icon, label, isActive, onPress, isDark, badge, onLongPress, onPrefetch }: {
     icon: (props: { active: boolean }) => JSX.Element;
     label: string;
     isActive: boolean;
@@ -233,6 +187,7 @@ const NavItem = memo(({ icon: Icon, label, isActive, onPress, isDark, badge, onL
     isDark: boolean;
     badge?: number;
     onLongPress?: () => void;
+    onPrefetch?: () => void;
 }) => {
     const [pressed, setPressed] = useState(false);
     const [pending, setPending] = useState(false);
@@ -245,7 +200,15 @@ const NavItem = memo(({ icon: Icon, label, isActive, onPress, isDark, badge, onL
         : (isDark ? "text-white/55" : "text-black/55");
 
     const longPressTimer = useRef<NodeJS.Timeout | null>(null);
+    const pendingTimer = useRef<NodeJS.Timeout | null>(null);
     const longPressFired = useRef(false);
+
+    useEffect(() => {
+        return () => {
+            if (longPressTimer.current) clearTimeout(longPressTimer.current);
+            if (pendingTimer.current) clearTimeout(pendingTimer.current);
+        };
+    }, []);
 
     const handlePointerDown = (e: React.PointerEvent) => {
         setPressed(true);
@@ -257,9 +220,14 @@ const NavItem = memo(({ icon: Icon, label, isActive, onPress, isDark, badge, onL
                 superFastTap("warning");
             }, 500);
         }
+        if (onPrefetch) onPrefetch();
         setPending(true);
         onPress(e);
-        setTimeout(() => setPending(false), 500);
+        if (pendingTimer.current) clearTimeout(pendingTimer.current);
+        pendingTimer.current = setTimeout(() => {
+            setPending(false);
+            pendingTimer.current = null;
+        }, 500);
     };
     const clear = () => {
         setPressed(false);
@@ -303,7 +271,7 @@ const NavItem = memo(({ icon: Icon, label, isActive, onPress, isDark, badge, onL
 NavItem.displayName = "NavItem";
 
 /* ============================================================
-   PRIMARY NAV ITEM — elevated center tile (Medspite)
+   PRIMARY NAV ITEM
    ============================================================ */
 const PrimaryNavItem = memo(({
     icon: Icon, label, isActive, onPress, isDark, hintVisible, onLongPress,
@@ -318,6 +286,12 @@ const PrimaryNavItem = memo(({
 }) => {
     const [pressed, setPressed] = useState(false);
     const longPressTimer = useRef<NodeJS.Timeout | null>(null);
+
+    useEffect(() => {
+        return () => {
+            if (longPressTimer.current) clearTimeout(longPressTimer.current);
+        };
+    }, []);
 
     const handlePointerDown = (e: React.PointerEvent) => {
         setPressed(true);
@@ -382,7 +356,7 @@ const PrimaryNavItem = memo(({
                             boxShadow: "0 4px 14px rgba(59,130,246,0.5)",
                         }}
                     >
-                        Try  Medspite ⬆
+                        Try  Medspite
                     </div>
                     <div
                         className="absolute left-1/2 -translate-x-1/2"
@@ -414,13 +388,6 @@ const PrimaryNavItem = memo(({
             <span className={`leading-none mt-1 transition-all duration-200 tracking-tight text-[9.5px] xs:text-[10.5px] ${isActive ? "font-bold" : "font-semibold"} ${labelColor}`}>
                 {label}
             </span>
-
-            <style>{`
-                @keyframes neldesHintPulse {
-                    0%, 100% { transform: translateX(-50%) translateY(0); opacity: 1; }
-                    50% { transform: translateX(-50%) translateY(-3px); opacity: 0.85; }
-                }
-            `}</style>
         </button>
     );
 });
@@ -459,10 +426,23 @@ export function Footer() {
         } catch { return 'light'; }
     });
 
+    useEffect(() => {
+        ensureFooterStyles();
+    }, []);
+
     const isMounted = useRef(true);
     const prefetchDone = useRef(false);
     const lastScrollY = useRef(0);
     const scrollTimeout = useRef<NodeJS.Timeout | null>(null);
+    const hintRevealTimer = useRef<NodeJS.Timeout | null>(null);
+
+    useEffect(() => {
+        isMounted.current = true;
+        return () => {
+            isMounted.current = false;
+            if (hintRevealTimer.current) clearTimeout(hintRevealTimer.current);
+        };
+    }, []);
 
     /* ── 3-day hint decision ───────────────────────────────────── */
     useEffect(() => {
@@ -495,22 +475,35 @@ export function Footer() {
     const revealHint = useCallback(() => {
         try { localStorage.removeItem(NELDES_HINT_SEEN_KEY); } catch { }
         setShowNeldesHint(true);
-        setTimeout(() => setShowNeldesHint(false), 5000);
+        if (hintRevealTimer.current) clearTimeout(hintRevealTimer.current);
+        hintRevealTimer.current = setTimeout(() => {
+            setShowNeldesHint(false);
+            hintRevealTimer.current = null;
+        }, 5000);
     }, []);
 
-    /* ── Mistake count ─────────────────────────────────────────── */
+    /* ── Mistake count — cache-first, only fetch if stale ──────── */
     useEffect(() => {
         const cached = localStorage.getItem(MISTAKE_COUNT_CACHE_KEY);
-        if (cached) {
-            try {
-                const { count, timestamp } = JSON.parse(cached);
-                if (Date.now() - timestamp < 5 * 60 * 1000) setMistakeCount(count);
-            } catch { }
-        }
+        if (!cached) return;
+        try {
+            const { count, timestamp } = JSON.parse(cached);
+            if (Date.now() - timestamp < MISTAKE_CACHE_TTL) {
+                setMistakeCount(count);
+            }
+        } catch { }
     }, []);
 
     const fetchMistakeCount = useCallback(async () => {
         if (!isStudent || !user?.id) return;
+        // Cache-first: skip the network if the cache is fresh.
+        try {
+            const cached = localStorage.getItem(MISTAKE_COUNT_CACHE_KEY);
+            if (cached) {
+                const { timestamp } = JSON.parse(cached);
+                if (Date.now() - timestamp < MISTAKE_CACHE_TTL) return;
+            }
+        } catch { }
         try {
             const { count, error } = await supabase
                 .from("user_mistakes")
@@ -526,7 +519,7 @@ export function Footer() {
 
     useEffect(() => { fetchMistakeCount(); }, [fetchMistakeCount]);
 
-    /* ── Theme listener ────────────────────────────────────────── */
+    /* ── Theme listener — deps [] (does not read `theme`) ──────── */
     useEffect(() => {
         const handleStorage = (e: StorageEvent) => {
             if (e.key === 'medrae_dark_mode') setTheme(e.newValue === 'true' ? 'dark' : 'light');
@@ -548,7 +541,7 @@ export function Footer() {
             window.removeEventListener('theme-changed', handleThemeChange as EventListener);
             mediaQuery.removeEventListener('change', handleSystemChange);
         };
-    }, [theme]);
+    }, []);
 
     const smartNav = useSmartNavigate();
 
@@ -558,7 +551,7 @@ export function Footer() {
         superFastTap("light");
     }, [smartNav]);
 
-    /* ── Drawer open (tap chevron, swipe-up, or hint) ─────────── */
+    /* ── Drawer open ───────────────────────────────────────────── */
     const drawerReadyRef = useRef(drawerReady);
     useEffect(() => { drawerReadyRef.current = drawerReady; }, [drawerReady]);
 
@@ -746,7 +739,6 @@ export function Footer() {
         <>
             {!chatOpen && (
                 <>
-                    {/* DRAWER CHEVRON — tap to open menu */}
                     <button
                         onClick={openDrawer}
                         onPointerDown={(e) => {
@@ -792,31 +784,6 @@ export function Footer() {
                         </svg>
                     </button>
 
-                    <style>{`
-  .chevron-svg {
-    color: #60a5fa;
-    animation:
-      chevronPulse 1.8s cubic-bezier(0.34, 1.56, 0.64, 1) infinite,
-      chevronColorCycle 4s linear infinite;
-  }
-
-  @keyframes chevronPulse {
-    0%, 100% { transform: translateY(0) scale(1); }
-    50%      { transform: translateY(-2px) scale(1.06); }
-  }
-
-  @keyframes chevronColorCycle {
-    0%   { color: #60a5fa; }
-    33%  { color: #a78bfa; }
-    66%  { color: #22d3ee; }
-    100% { color: #60a5fa; }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .chevron-svg { animation: none; }
-  }
-`}</style>
-                    {/* TAB BAR */}
                     <div
                         data-footer-bar
                         className={`fixed bottom-0 left-0 right-0 z-[100] md:hidden
@@ -833,7 +800,6 @@ export function Footer() {
                             backfaceVisibility: 'hidden',
                         }}
                     >
-                        {/* Slot 1 — Home (all roles) */}
                         <NavItem
                             icon={IconHome}
                             label="Home"
@@ -842,7 +808,6 @@ export function Footer() {
                             isDark={theme === 'dark'}
                         />
 
-                        {/* Slot 2 — Feed (student) / Exams (tutor) / CPD (staff) */}
                         {isStudent && (
                             <NavItem
                                 icon={IconFeed}
@@ -871,7 +836,6 @@ export function Footer() {
                             />
                         )}
 
-                        {/* Slot 3 — MEDSPITE (center, elevated, primary — all roles) */}
                         <PrimaryNavItem
                             icon={IconNeldes}
                             label=" Medspite"
@@ -882,7 +846,6 @@ export function Footer() {
                             onLongPress={revealHint}
                         />
 
-                        {/* Slot 4 — Quizzes +badge (student) / Analytics (tutor) / Catalog (staff) */}
                         {isStudent && (
                             <NavItem
                                 icon={IconQuizzes}
@@ -912,14 +875,13 @@ export function Footer() {
                             />
                         )}
 
-
-                        {/* Slot 5 — Listen (student) / Workbench (tutor & staff) */}
                         {isStudent && (
                             <NavItem
                                 icon={IconHeadphones}
                                 label="Listen"
                                 isActive={isActive("/listen")}
                                 onPress={(e) => handleNavigate(e, "/listen")}
+                                onPrefetch={() => preloadRoute("/listen")}
                                 isDark={theme === 'dark'}
                             />
                         )}

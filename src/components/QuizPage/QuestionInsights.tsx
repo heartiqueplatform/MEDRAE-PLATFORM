@@ -1,5 +1,3 @@
-"use client";
-
 import { useState } from "react";
 import { ChevronDown, Sparkles } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -117,6 +115,32 @@ const REASON_META: Record<string, { face: MedraeFaceName; note: string }> = {
 };
 
 /* ------------------------------------------------------------------ */
+/*  Drawer animation variants (module-scoped — stable reference)      */
+/* ------------------------------------------------------------------ */
+
+const drawerVariants = {
+    hidden: { height: 0, opacity: 0, marginTop: 0 },
+    visible: {
+        height: "auto",
+        opacity: 1,
+        marginTop: 4,
+        transition: {
+            height: { duration: 0.24, ease: "easeOut" as const },
+            opacity: { duration: 0.16, delay: 0.05 },
+        },
+    },
+    exit: {
+        height: 0,
+        opacity: 0,
+        marginTop: 0,
+        transition: {
+            height: { duration: 0.18, ease: "easeIn" as const },
+            opacity: { duration: 0.1 },
+        },
+    },
+};
+
+/* ------------------------------------------------------------------ */
 /*  Component                                                         */
 /* ------------------------------------------------------------------ */
 
@@ -130,29 +154,20 @@ export function QuestionInsights({
     const [confidenceOpen, setConfidenceOpen] = useState(true);
     const [reflectionOpen, setReflectionOpen] = useState(true);
 
-    const drawerVariants = {
-        hidden: { height: 0, opacity: 0, marginTop: 0 },
-        visible: {
-            height: "auto",
-            opacity: 1,
-            marginTop: 4,
-            transition: {
-                height: { duration: 0.24, ease: "easeOut" as const },
-                opacity: { duration: 0.16, delay: 0.05 },
-            },
-        },
-        exit: {
-            height: 0,
-            opacity: 0,
-            transition: {
-                height: { duration: 0.18, ease: "easeIn" as const },
-                opacity: { duration: 0.1 },
-            },
-        },
-    };
-
     const confidenceKey = confidenceLevel?.split(" ")[0] || "";
     const meta = CONFIDENCE_META[confidenceKey];
+
+    // Dev-only guard: catches formatting mismatches without breaking prod.
+    if (
+        import.meta.env.DEV &&
+        confidenceLevel &&
+        !meta
+    ) {
+        // eslint-disable-next-line no-console
+        console.warn(
+            `[QuestionInsights] Unknown confidenceLevel "${confidenceLevel}" — expected one of: ${Object.keys(CONFIDENCE_META).join(", ")}`
+        );
+    }
 
     const toggleConfidence = () => {
         tap();

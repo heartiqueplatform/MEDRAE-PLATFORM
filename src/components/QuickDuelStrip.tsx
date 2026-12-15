@@ -20,11 +20,12 @@ import {
     AlertCircle,
     Loader2,
     Search,
-    Users,          // ⬅️ NEW — for "Find a challenger"
+    Users,
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useNavigate } from "react-router-dom";
 import { UserProfileModal } from "./UserProfileModal";
+import { UserAvatar } from "@/components/ui/Avatar";
 import { createPortal } from "react-dom";
 /* ------------------------------------------------------------------ */
 /*  Types                                                              */
@@ -66,14 +67,29 @@ type ChallengeState =
     | { status: "error"; player: Player; message: string };
 
 /* ------------------------------------------------------------------ */
-/*  Cache — 60s TTL                                                    */
+/*  Cache — 60s TTL, scoped per user                                   */
 /* ------------------------------------------------------------------ */
 
-const HISTORY_KEY = "quick_duel_history_v3";
-const PLAYERS_KEY = "quick_duel_players_v3";
+// New per-user keys. The old v3 keys (quick_duel_history_v3 /
+// quick_duel_players_v3) are orphaned by this change and will be
+// cleaned up by `cleanupLegacyDuelCache()` on next mount.
+const HISTORY_KEY_PREFIX = "quick_duel_history_v4";
+const PLAYERS_KEY_PREFIX = "quick_duel_players_v4";
+const LEGACY_KEYS = ["quick_duel_history_v3", "quick_duel_players_v3"] as const;
+
 const CACHE_TTL = 60 * 1000;
 const POLL_INTERVAL = 60 * 1000;
 const SCHOOL_SLUG_KEY = "school_wars_current_institution_v1";
+
+const historyKey = (userId: string) => `${HISTORY_KEY_PREFIX}_${userId}`;
+const playersKey = (userId: string) => `${PLAYERS_KEY_PREFIX}_${userId}`;
+
+function cleanupLegacyDuelCache() {
+    if (typeof window === "undefined") return;
+    try {
+        LEGACY_KEYS.forEach((k) => localStorage.removeItem(k));
+    } catch { /* ignore */ }
+}
 
 function readCache<T>(key: string): T | null {
     if (typeof window === "undefined") return null;
@@ -118,29 +134,29 @@ function readSchoolSlug(): string | null {
     }
 }
 
-/* ------------------------------------------------------------------ */
-/*  Safe avatar                                                       */
-/* ------------------------------------------------------------------ */
-
-const FALLBACK = "/pwa-512x512.png";
-
-function SafeImg({
-    src,
-    fallback = FALLBACK,
-    alt,
-    ...rest
-}: React.ImgHTMLAttributes<HTMLImageElement> & { fallback?: string }) {
-    const [current, setCurrent] = useState(src || fallback);
-    useEffect(() => { setCurrent(src || fallback); }, [src, fallback]);
+/** True when either cache is stale (expired or missing). */
+function isCacheStale(userId: string): boolean {
     return (
-        <img
-            {...rest}
-            src={current}
-            alt={alt}
-            referrerPolicy="no-referrer"
-            onError={() => { if (current !== fallback) setCurrent(fallback); }}
-        />
+        readCache<Duel[]>(historyKey(userId)) === null &&
+        readCache<Player[]>(playersKey(userId)) === null
     );
+}
+
+/** True when the error is a network-class failure (offline / timeout). */
+function isOfflineClassError(err: unknown): boolean {
+    if (!err) return false;
+    const name = (err as any)?.name;
+    const message = String((err as any)?.message ?? "");
+    if (name === "OfflineError" || name === "TimeoutError") return true;
+    if (name === "AbortError") return true;
+    if (
+        message.includes("Failed to fetch") ||
+        message.includes("NetworkError") ||
+        message.includes("Load failed")
+    ) {
+        return true;
+    }
+    return false;
 }
 
 /* ------------------------------------------------------------------ */
@@ -150,8 +166,22 @@ function SafeImg({
 function QuickDuelStripBase({ userId, initialHistory, initialPlayers }: Props) {
     const navigate = useNavigate();
 
-    const cachedHistory = useMemo(() => readCacheAny<Duel[]>(HISTORY_KEY), []);
-    const cachedPlayers = useMemo(() => readCacheAny<Player[]>(PLAYERS_KEY), []);
+    // One-shot cleanup of the old non-scoped cache. Runs once per mount.
+    useEffect(() => {
+        cleanupLegacyDuelCache();
+    }, []);
+
+    const hKey = historyKey(userId);
+    const pKey = playersKey(userId);
+
+    const cachedHistory = useMemo(
+        () => readCacheAny<Duel[]>(hKey),
+        [hKey]
+    );
+    const cachedPlayers = useMemo(
+        () => readCacheAny<Player[]>(pKey),
+        [pKey]
+    );
 
     const seedHistory =
         (initialHistory?.length ?? 0) > 0
@@ -178,16 +208,17 @@ function QuickDuelStripBase({ userId, initialHistory, initialPlayers }: Props) {
     );
     const fetchedRef = useRef(false);
     const isMountedRef = useRef(true);
+    const abortRef = useRef<AbortController | null>(null);
+    const pinsRef = useRef<Map<string, { is_pinned: boolean; pinned_at?: number }>>(
+        new Map()
+    );
     const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
     const [challenge, setChallenge] = useState<ChallengeState>({ status: "idle" });
     useEffect(() => {
         const open = challenge.status !== "idle";
 
-        // 1. Lock scroll
         document.body.style.overflow = open ? "hidden" : "";
 
-        // 2. Hide the fixed footer/bottom-nav while the overlay is up
-        //    Try whichever selector matches your footer:
         const footer =
             document.querySelector<HTMLElement>("[data-app-footer]") ||
             document.querySelector<HTMLElement>(".app-bottom-nav") ||
@@ -202,8 +233,17 @@ function QuickDuelStripBase({ userId, initialHistory, initialPlayers }: Props) {
             if (footer) footer.style.display = "";
         };
     }, [challenge.status]);
-    // kept for the challenge flow + school row bucketing
     const [schoolSlug, setSchoolSlug] = useState<string | null>(() => readSchoolSlug());
+
+    useEffect(() => {
+        const map = new Map<string, { is_pinned: boolean; pinned_at?: number }>();
+        players.forEach((p) => {
+            if (p.is_pinned) {
+                map.set(p.user_id, { is_pinned: true, pinned_at: p.pinned_at });
+            }
+        });
+        pinsRef.current = map;
+    }, [players]);
 
     /* -------------------------------------------------------------- */
     /*  Fetch                                                          */
@@ -214,8 +254,12 @@ function QuickDuelStripBase({ userId, initialHistory, initialPlayers }: Props) {
             if (!force && fetchedRef.current) return;
             fetchedRef.current = true;
 
-            const instantHistory = readCacheAny<Duel[]>(HISTORY_KEY);
-            const instantPlayers = readCacheAny<Player[]>(PLAYERS_KEY);
+            if (abortRef.current) abortRef.current.abort();
+            const controller = new AbortController();
+            abortRef.current = controller;
+
+            const instantHistory = readCacheAny<Duel[]>(historyKey(userId));
+            const instantPlayers = readCacheAny<Player[]>(playersKey(userId));
             if (instantHistory && instantHistory.length > 0) {
                 setHistory(instantHistory);
                 setLoading(false);
@@ -226,13 +270,38 @@ function QuickDuelStripBase({ userId, initialHistory, initialPlayers }: Props) {
             }
 
             try {
-                let mySchoolSlug = readSchoolSlug();
-
-                const mePromise = supabase
+                const { data: meData, error: meError } = await supabase
                     .from("profiles")
                     .select("institution")
                     .eq("user_id", userId)
                     .single();
+
+                if (controller.signal.aborted) return;
+                if (meError) throw meError;
+
+                const dbInstitution =
+                    meData?.institution && meData.institution !== "other"
+                        ? meData.institution
+                        : null;
+
+                let mySchoolSlug = readSchoolSlug();
+                if (dbInstitution !== mySchoolSlug) {
+                    mySchoolSlug = dbInstitution;
+                    if (mySchoolSlug) {
+                        try {
+                            localStorage.setItem(
+                                SCHOOL_SLUG_KEY,
+                                JSON.stringify({ slug: mySchoolSlug, ts: Date.now() })
+                            );
+                        } catch { /* ignore */ }
+                        if (isMountedRef.current) setSchoolSlug(mySchoolSlug);
+                    } else {
+                        try {
+                            localStorage.removeItem(SCHOOL_SLUG_KEY);
+                        } catch { /* ignore */ }
+                        if (isMountedRef.current) setSchoolSlug(null);
+                    }
+                }
 
                 const duelsPromise = supabase
                     .from("challenges")
@@ -266,52 +335,17 @@ function QuickDuelStripBase({ userId, initialHistory, initialPlayers }: Props) {
                 }
 
                 const globalPromise = globalQuery.limit(50);
-                const [duelsRes, schoolRes, globalRes, meRes] = await Promise.all([
+
+                const [duelsRes, schoolRes, globalRes] = await Promise.all([
                     duelsPromise,
                     schoolPromise,
                     globalPromise,
-                    mePromise,
                 ]);
 
+                if (controller.signal.aborted) return;
                 if (!isMountedRef.current) return;
 
-                const dbInstitution =
-                    meRes?.data?.institution && meRes.data.institution !== "other"
-                        ? meRes.data.institution
-                        : null;
-
-                let schoolRows: any[] = schoolRes?.data ?? [];
-
-                if (dbInstitution !== mySchoolSlug) {
-                    mySchoolSlug = dbInstitution;
-
-                    if (mySchoolSlug) {
-                        try {
-                            localStorage.setItem(
-                                SCHOOL_SLUG_KEY,
-                                JSON.stringify({ slug: mySchoolSlug, ts: Date.now() })
-                            );
-                        } catch { /* ignore */ }
-                        setSchoolSlug(mySchoolSlug);
-                    } else {
-                        try {
-                            localStorage.removeItem(SCHOOL_SLUG_KEY);
-                        } catch { /* ignore */ }
-                        setSchoolSlug(null);
-                    }
-
-                    if (mySchoolSlug) {
-                        const { data: refetched } = await supabase
-                            .from("profiles")
-                            .select("user_id, name, username, avatar_url, is_online, institution")
-                            .eq("institution", mySchoolSlug)
-                            .neq("user_id", userId)
-                            .limit(50);
-                        schoolRows = refetched ?? [];
-                    } else {
-                        schoolRows = [];
-                    }
-                }
+                const schoolRows: any[] = schoolRes?.data ?? [];
 
                 const duels: Duel[] = (duelsRes.data ?? []).map((c: any) => {
                     const iAmFrom = c.from_user_id === userId;
@@ -330,13 +364,7 @@ function QuickDuelStripBase({ userId, initialHistory, initialPlayers }: Props) {
                     };
                 });
 
-                const prevPlayers = players.length ? players : cachedPlayers ?? [];
-                const pinMap = new Map<string, { is_pinned: boolean; pinned_at?: number }>();
-                prevPlayers.forEach((p) => {
-                    if (p.is_pinned) {
-                        pinMap.set(p.user_id, { is_pinned: true, pinned_at: p.pinned_at });
-                    }
-                });
+                const pinMap = pinsRef.current;
 
                 const toPlayer = (p: any, sameSchool: boolean): Player => {
                     const pin = pinMap.get(p.user_id);
@@ -364,22 +392,28 @@ function QuickDuelStripBase({ userId, initialHistory, initialPlayers }: Props) {
 
                 if (duelsRes.data) {
                     setHistory(duels);
-                    writeCache(HISTORY_KEY, duels);
+                    writeCache(historyKey(userId), duels);
                 }
                 if (globalRes?.data || schoolRows.length > 0) {
                     setPlayers(mergedPlayers);
-                    writeCache(PLAYERS_KEY, mergedPlayers);
+                    writeCache(playersKey(userId), mergedPlayers);
                 }
-            } catch {
-                /* silent */
+                setIsOffline(false);
+            } catch (err) {
+                if (isOfflineClassError(err)) {
+                    setIsOffline(true);
+                }
             } finally {
+                if (abortRef.current === controller) {
+                    abortRef.current = null;
+                }
                 if (isMountedRef.current) {
                     setLoading(false);
                     setRefreshing(false);
                 }
             }
         },
-        [userId, players, cachedPlayers]
+        [userId]
     );
 
     useEffect(() => {
@@ -403,17 +437,15 @@ function QuickDuelStripBase({ userId, initialHistory, initialPlayers }: Props) {
 
         const refreshIfStale = () => {
             if (document.hidden) return;
-            const stale =
-                (readCache<Duel[]>(HISTORY_KEY) === null) &&
-                (readCache<Player[]>(PLAYERS_KEY) === null);
-            if (stale) fetchData(true);
+            if (isCacheStale(userId)) fetchData(true);
         };
 
         window.addEventListener("focus", refreshIfStale);
         document.addEventListener("visibilitychange", refreshIfStale);
 
         const intervalId = setInterval(() => {
-            if (!document.hidden) fetchData(true);
+            if (document.hidden) return;
+            if (isCacheStale(userId)) fetchData(true);
         }, POLL_INTERVAL);
 
         return () => {
@@ -421,9 +453,10 @@ function QuickDuelStripBase({ userId, initialHistory, initialPlayers }: Props) {
             window.removeEventListener("focus", refreshIfStale);
             document.removeEventListener("visibilitychange", refreshIfStale);
             clearInterval(intervalId);
+            if (abortRef.current) abortRef.current.abort();
+            abortRef.current = null;
         };
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [fetchData]);
+    }, [fetchData, userId]);
 
     useEffect(() => {
         const onSchoolChanged = () => {
@@ -455,10 +488,10 @@ function QuickDuelStripBase({ userId, initialHistory, initialPlayers }: Props) {
                     }
                     : p
             );
-            writeCache(PLAYERS_KEY, next);
+            writeCache(playersKey(userId), next);
             return next;
         });
-    }, []);
+    }, [userId]);
 
     const sortedPlayers = useMemo(() => {
         return [...players].sort((a, b) => {
@@ -552,15 +585,14 @@ function QuickDuelStripBase({ userId, initialHistory, initialPlayers }: Props) {
 
     const lastDuel = history[0];
 
-    /* ⬇️ NEW — navigation to the challenger search page */
     const goToChallengePage = useCallback(() => {
         if (navigator.vibrate) navigator.vibrate(10);
         navigate("/challenge");
     }, [navigate]);
 
     const hasDiskCache =
-        (readCacheAny<Duel[]>(HISTORY_KEY)?.length ?? 0) > 0 ||
-        (readCacheAny<Player[]>(PLAYERS_KEY)?.length ?? 0) > 0;
+        (readCacheAny<Duel[]>(hKey)?.length ?? 0) > 0 ||
+        (readCacheAny<Player[]>(pKey)?.length ?? 0) > 0;
 
     const hasVisibleData =
         !!lastDuel ||
@@ -578,15 +610,12 @@ function QuickDuelStripBase({ userId, initialHistory, initialPlayers }: Props) {
     return (
         <>
             <section
-                /* 🍼 PHONE: full-bleed, zero rounding, minimal but not cramped gutters.
-                   DESKTOP (md+): rounded card, generous padding. */
                 className="w-full bg-white/70 dark:bg-muted/30 backdrop-blur-xl
                rounded-none md:rounded-2xl
                px-3 pt-1 pb-6 md:px-5 md:pt-5 md:pb-5
                font-sans"
                 style={{ contain: "layout paint" }}
             >
-                {/* ── Players row header — one pill-shaped search bar ── */}
                 <button
                     onClick={goToChallengePage}
                     className="flex items-center gap-2 h-11 px-4 mb-3
@@ -606,10 +635,8 @@ function QuickDuelStripBase({ userId, initialHistory, initialPlayers }: Props) {
                     </span>
                     <Users size={13} className="shrink-0 text-blue-500/70 dark:text-blue-400/70" />
                 </button>
-                {/* ── Players row — EDGE-TO-EDGE on phone ── */}
                 {sortedPlayers.length > 0 ? (
                     <div
-
                         className="flex gap-5 overflow-x-auto pb-2 pt-2
                 px-1 md:px-1"
                         style={{
@@ -634,13 +661,12 @@ function QuickDuelStripBase({ userId, initialHistory, initialPlayers }: Props) {
                                         style={{ touchAction: "manipulation" }}
                                         aria-label={`View ${p.name}'s profile`}
                                     >
-                                        <SafeImg
+                                        <UserAvatar
                                             src={p.avatar_url}
+                                            name={p.name}
+                                            size="lg"
                                             alt={p.name}
-                                            loading="lazy"
-                                            decoding="async"
-                                            className={`w-[80px] h-[80px] rounded-full object-cover ${p.is_pinned ? "ring-2 ring-amber-400" : "ring-2 ring-blue-500/20"
-                                                }`}
+                                            className={p.is_pinned ? "ring-2 ring-amber-400" : "ring-2 ring-blue-500/20"}
                                         />
                                     </button>
                                 </div>
@@ -745,7 +771,6 @@ function QuickDuelStripBase({ userId, initialHistory, initialPlayers }: Props) {
                     )
                 ) : null}
 
-                {/* ── Last battle card — edge-to-edge on phone too ── */}
                 {lastDuel && (
                     <div
                         className={`mt-4 mx-4 flex items-center gap-3 p-3 rounded-2xl
@@ -756,12 +781,12 @@ function QuickDuelStripBase({ userId, initialHistory, initialPlayers }: Props) {
                             }`}
                     >
                         <div className="relative shrink-0">
-                            <SafeImg
+                            <UserAvatar
                                 src={lastDuel.opponent_avatar}
+                                name={lastDuel.opponent_name}
+                                size="md"
                                 alt={lastDuel.opponent_name}
-                                loading="lazy"
-                                decoding="async"
-                                className="w-[64px] h-[64px] rounded-full object-cover md:w-[80px] md:h-[80px]"
+                                className="!w-[64px] !h-[64px] md:!w-[80px] md:!h-[80px]"
                             />
                             <span
                                 className={`absolute -bottom-0.5 -right-0.5 rounded-full flex items-center justify-center ring-2 ring-white dark:ring-gray-900 ${lastDuel.won ? "bg-emerald-500" : "bg-rose-500"
@@ -973,7 +998,6 @@ function ChallengeOverlay({
 
 function StripSkeleton() {
     return (
-        // AFTER
         <section className="w-full bg-white/70 dark:bg-muted/30 backdrop-blur-xl rounded-none md:rounded-2xl px-0 pt-0 pb-5 md:p-5 space-y-5 font-sans"
             style={{ contain: "layout paint" }}
         >

@@ -25,6 +25,38 @@ const tap = () => {
     vibrate(12);
 };
 
+// ── Thumbnail with offline / broken-image fallback ────────
+// If the image fails to load (offline, CDN down, 404) we mark
+// it failed so the loading shimmer stays visible and the browser's
+// broken-image icon never appears.
+function ThumbImage({
+    src,
+    alt,
+    isLoaded,
+    onLoad,
+    onFail,
+}: {
+    src: string;
+    alt: string;
+    isLoaded: boolean;
+    onLoad: () => void;
+    onFail: () => void;
+}) {
+    return (
+        <img
+            src={src}
+            alt={alt}
+            loading="lazy"
+            decoding="async"
+            draggable={false}
+            onLoad={onLoad}
+            onError={onFail}
+            className={`w-full h-full object-cover transition-opacity duration-200 ${isLoaded ? "opacity-100" : "opacity-0"
+                }`}
+        />
+    );
+}
+
 /* ------------------------------------------------------------------ */
 /*  Offline empty state — mirrors FeedQuestionsTab's QuestionsEmpty    */
 /*  Same Lottie hero + violet Try again button + cache note.          */
@@ -128,6 +160,7 @@ export default function FeedImagesGrid({
     onOpenPost,
 }: Props) {
     const sentinelRef = useRef<HTMLDivElement>(null);
+    const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
 
     const [isOnline, setIsOnline] = useState<boolean>(
         typeof navigator !== "undefined" ? navigator.onLine : true
@@ -215,6 +248,7 @@ export default function FeedImagesGrid({
                         const cover = post.cover;
                         const isMulti = post.images.length > 1;
                         const isLoaded = loadedImages[cover.id];
+                        const hasFailed = failedImages[cover.id];
                         const thumbSrc = cover.image_url?.includes("cloudinary")
                             ? cover.image_url.replace(
                                 "/upload/",
@@ -235,25 +269,31 @@ export default function FeedImagesGrid({
                                 style={{ touchAction: "manipulation" }}
                                 aria-label={`Open post ${i + 1}`}
                             >
-                                {!isLoaded && (
+                                {/* Loading / failed shimmer stays visible if the
+                                    image never loads (offline, CDN down). */}
+                                {(!isLoaded || hasFailed) && (
                                     <div className="absolute inset-0 bg-slate-100 dark:bg-white/[0.06] animate-pulse" />
                                 )}
 
-                                <img
-                                    src={thumbSrc}
-                                    alt={cover.title || "Feed image"}
-                                    loading="lazy"
-                                    decoding="async"
-                                    draggable={false}
-                                    onLoad={() =>
-                                        setLoadedImages((prev) => ({
-                                            ...prev,
-                                            [cover.id]: true,
-                                        }))
-                                    }
-                                    className={`w-full h-full object-cover transition-opacity duration-200 ${isLoaded ? "opacity-100" : "opacity-0"
-                                        }`}
-                                />
+                                {!hasFailed && (
+                                    <ThumbImage
+                                        src={thumbSrc}
+                                        alt={cover.title || "Feed image"}
+                                        isLoaded={isLoaded}
+                                        onLoad={() =>
+                                            setLoadedImages((prev) => ({
+                                                ...prev,
+                                                [cover.id]: true,
+                                            }))
+                                        }
+                                        onFail={() =>
+                                            setFailedImages((prev) => ({
+                                                ...prev,
+                                                [cover.id]: true,
+                                            }))
+                                        }
+                                    />
+                                )}
 
                                 {isMulti && (
                                     <div className="absolute top-1.5 right-1.5

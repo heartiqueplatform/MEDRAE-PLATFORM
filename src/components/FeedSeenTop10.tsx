@@ -5,6 +5,7 @@ import { supabase } from "@/lib/supabaseClient";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { motion } from "framer-motion";
 import { UserProfileModal } from "@/components/UserProfileModal";
+import { UserAvatar } from "@/components/ui/Avatar";
 import { Stethoscope, BookOpen, Crown } from "lucide-react";
 
 // ============================================================
@@ -94,18 +95,12 @@ const TopStudentCard = memo(
                     </div>
 
                     <div className="relative mb-3">
-                        <img
-                            src={student.avatar_url || "/UsersAvatar.jpg"}
-                            alt={student.name || student.username || "Student"}
-                            className={`w-14 h-14 rounded-full object-cover border-0 p-0.5 transition-transform group-hover:scale-105
-        ${idx === 0 ? "border-amber-400" : "border-border"}`}
-                            loading="lazy"
-                            onError={(e) => {
-                                const target = e.currentTarget;
-                                // Prevent infinite loop if the fallback itself fails
-                                if (target.src.endsWith("/UsersAvatar.jpg")) return;
-                                target.src = "/UsersAvatar.jpg";
-                            }}
+                        <UserAvatar
+                            src={student.avatar_url}
+                            name={student.name || student.username || "Student"}
+                            size="md"
+                            className={`!w-14 !h-14 rounded-full object-cover transition-transform group-hover:scale-105
+        ${idx === 0 ? "ring-2 ring-amber-400" : "ring-1 ring-border"}`}
                         />
                     </div>
 
@@ -205,14 +200,53 @@ export default function FeedSeenTop10() {
     );
     const isMountedRef = useRef(true);
     const rankTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+    // ✅ in-flight guard — prevents overlapping fetches from
+    //    focus + visibility + poll firing close together.
+    const inFlightRef = useRef(false);
+    // ✅ tracks last successful fetch time — isFresh() uses this
+    //    so we don't rely on the cached timestamp alone.
+    const lastFetchAtRef = useRef<number>(0);
 
     const [loading, setLoading] = useState(topStudents.length === 0);
     const [rankChangedUser, setRankChangedUser] = useState<string | null>(null);
     const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
 
-    // ---- 2. FETCH — stable, no topStudents dep ----
+    // ✅ Offline guard — skip network when the browser says offline.
+    const isOffline = useCallback(
+        () => typeof navigator !== "undefined" && navigator.onLine === false,
+        []
+    );
+
+    // ✅ isFresh — the single TTL check. No other threshold elsewhere.
+    const isCacheFresh = useCallback(() => {
+        if (typeof window === "undefined") return false;
+        try {
+            const saved = localStorage.getItem(cacheKey);
+            if (!saved) return false;
+            const parsed = JSON.parse(saved);
+            const ts = parsed?.timestamp ?? 0;
+            return Date.now() - ts < FEED_CACHE_TTL;
+        } catch {
+            return false;
+        }
+    }, [cacheKey]);
+
+    // ---- 2. FETCH — stable, no topStudents dep, TTL-gated, offline-safe ----
     const fetchTop20 = useCallback(
         async (isSilent = false) => {
+            // ✅ Offline → don't hit network. Keep whatever cache we have.
+            if (isOffline()) {
+                if (isMountedRef.current) setLoading(false);
+                return;
+            }
+
+            // ✅ Skip if a fetch is already running.
+            if (inFlightRef.current) return;
+
+            // ✅ Silent path (focus/visibility/poll) — only fetch if cache is stale.
+            if (isSilent && isCacheFresh()) return;
+
+            inFlightRef.current = true;
             if (!isSilent) setLoading(true);
 
             try {
@@ -240,6 +274,7 @@ export default function FeedSeenTop10() {
                 previousTopIdRef.current = newTopId;
 
                 setTopStudents(data);
+                lastFetchAtRef.current = Date.now();
 
                 // Update cache
                 try {
@@ -249,39 +284,49 @@ export default function FeedSeenTop10() {
                     );
                 } catch { }
             } catch (err) {
-                console.error("Feed leaderboard fetch failed:", err);
+                // Silent in console when offline — expected failure.
+                if (!isOffline()) {
+                    console.error("Feed leaderboard fetch failed:", err);
+                }
             } finally {
+                inFlightRef.current = false;
                 if (isMountedRef.current) setLoading(false);
             }
         },
-        [cacheKey]
+        [cacheKey, isOffline, isCacheFresh]
     );
 
-    // ---- 3. LIFECYCLE: mount + focus + 60s poll ----
+    // ---- 3. LIFECYCLE: mount + focus + visibility + 60s poll ----
     useEffect(() => {
         isMountedRef.current = true;
 
-        // Initial load (silent if we already have cached data)
+        // Initial load — silent if we already painted from cache.
+        // fetchTop20 will skip if cache is fresh.
         fetchTop20(topStudents.length > 0);
 
-        const onFocus = () => {
-            if (!document.hidden) fetchTop20(true);
-        };
-        window.addEventListener("focus", onFocus);
-
+        // ✅ One handler for focus + visibility (not two) — same tab-return
+        //    triggers both events, so dedupe to one fetch attempt.
         const onVisible = () => {
             if (!document.hidden) fetchTop20(true);
         };
+        window.addEventListener("focus", onVisible);
         document.addEventListener("visibilitychange", onVisible);
 
         const intervalId = setInterval(() => {
             if (!document.hidden) fetchTop20(true);
         }, FEED_POLL_INTERVAL);
 
+        // ✅ Refresh immediately when the connection comes back.
+        const onOnline = () => {
+            fetchTop20(true);
+        };
+        window.addEventListener("online", onOnline);
+
         return () => {
             isMountedRef.current = false;
-            window.removeEventListener("focus", onFocus);
+            window.removeEventListener("focus", onVisible);
             document.removeEventListener("visibilitychange", onVisible);
+            window.removeEventListener("online", onOnline);
             clearInterval(intervalId);
             if (rankTimeoutRef.current) clearTimeout(rankTimeoutRef.current);
         };

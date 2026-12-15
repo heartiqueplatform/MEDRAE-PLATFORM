@@ -5,6 +5,7 @@
 import { ChevronLeft, ChevronRight, Timer, CheckCircle2 } from "lucide-react";
 import Countdown from "react-countdown";
 import { cn } from "@/lib/utils";
+import { UserAvatar } from "@/components/ui/Avatar";
 import { MyQuestionsButton } from "./MyQuestionsButton";
 import type { Question } from "../types";
 import { TIMER_DURATION } from "../types";
@@ -84,19 +85,12 @@ export function QuizHeader({
                                                rounded-lg -mx-1 px-1 py-0.5
                                                hover:bg-muted/50 active:scale-[0.985] transition-all"
                                 >
-                                    {quizCreator.avatar_url ? (
-                                        <img
-                                            src={quizCreator.avatar_url}
-                                            alt={quizCreator.name}
-                                            className="h-6 w-6 md:h-7 md:w-7 rounded-full object-cover shrink-0 ring-1 ring-border"
-                                            onError={(e) => (e.currentTarget.style.display = "none")}
-                                        />
-                                    ) : (
-                                        <span className="h-6 w-6 md:h-7 md:w-7 rounded-full bg-muted flex items-center justify-center
-                                                         text-[10px] md:text-[11px] font-bold text-muted-foreground shrink-0 ring-1 ring-border">
-                                            {quizCreator.name.charAt(0).toUpperCase()}
-                                        </span>
-                                    )}
+                                    <UserAvatar
+                                        src={quizCreator.avatar_url}
+                                        name={quizCreator.name}
+                                        size="xs"
+                                        className="!w-6 !h-6 md:!w-7 md:!h-7 shrink-0 ring-1 ring-border"
+                                    />
                                     <span className="text-[12px] md:text-[13px] font-semibold text-muted-foreground truncate max-w-[140px] md:max-w-[180px]">
                                         by {quizCreator.name}
                                     </span>

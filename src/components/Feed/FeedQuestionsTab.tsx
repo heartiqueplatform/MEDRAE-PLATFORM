@@ -6,6 +6,7 @@ import ShareButtonsGroup from "@/components/Share/ShareButtonsGroup";
 import FeedMediaPanel from "@/components/Feed/FeedMediaPanel";
 import { playSound } from "@/lib/soundManager";
 import { UserProfileModal } from "@/components/UserProfileModal";
+import { UserAvatar } from "@/components/ui/Avatar";
 import { motion, AnimatePresence } from "framer-motion";
 import { useConnectivity } from "@/context/ConnectivityContext";
 import OfflineLottie from "@/components/OfflineLottie";
@@ -335,7 +336,7 @@ function QuestionCard({
                     </button>
                 </div>
 
-                {/* Author row (unchanged) */}
+                {/* Author row */}
                 {q.author_id && q.author_name && (
                     <button
                         type="button"
@@ -347,25 +348,15 @@ function QuestionCard({
                         aria-label={`View ${q.author_name}'s profile`}
                     >
                         <div className="relative shrink-0">
-                            {q.author_avatar ? (
-                                <img
-                                    src={q.author_avatar}
-                                    alt={q.author_name}
-                                    className={`h-9 w-9 rounded-full object-cover ${q.author_verified
-                                        ? "ring-2 ring-amber-400/70 ring-offset-1 ring-offset-white dark:ring-offset-[#161b22]"
-                                        : "ring-1 ring-slate-200 dark:ring-white/[0.06]"
-                                        }`}
-                                />
-                            ) : (
-                                <div
-                                    className={`h-9 w-9 rounded-full bg-primary/15 text-primary flex items-center justify-center text-[13px] font-bold ${q.author_verified
-                                        ? "ring-2 ring-amber-400/70 ring-offset-1 ring-offset-white dark:ring-offset-[#161b22]"
-                                        : ""
-                                        }`}
-                                >
-                                    {q.author_name[0]?.toUpperCase() ?? "U"}
-                                </div>
-                            )}
+                            <UserAvatar
+                                src={q.author_avatar}
+                                name={q.author_name}
+                                size="sm"
+                                className={`!w-9 !h-9 ${q.author_verified
+                                    ? "ring-2 ring-amber-400/70 ring-offset-1 ring-offset-white dark:ring-offset-[#161b22]"
+                                    : "ring-1 ring-slate-200 dark:ring-white/[0.06]"
+                                    }`}
+                            />
                             {q.author_verified && (
                                 <span className="absolute -bottom-0.5 -right-0.5 h-4 w-4 rounded-full bg-amber-500 flex items-center justify-center ring-2 ring-white dark:ring-[#161b22]">
                                     <svg viewBox="0 0 24 24" fill="none" className="h-2.5 w-2.5 text-white" strokeWidth={3.5} stroke="currentColor">

@@ -1,5 +1,4 @@
 // src/App.tsx
-"use client";
 
 // ─────────────────────────────────────────────────────────────
 // IMPORTS — external
@@ -37,14 +36,12 @@ import { RoutePrefetcher } from "@/components/RoutePrefetcher";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { DashboardLayout } from "./components/layout/DashboardLayout";
 import { MusicPlayerProvider } from "@/components/MusicPlayerProvider";
-import { MusicPlayer } from "@/components/MusicPlayer";
-import { NowPlayingBar } from "@/components/NowPlayingBar";
 import FloatingStreakCandle from "./components/FloatingStreakCandle";
 import { ProfileIncompleteChecker } from "./components/ProfileIncompleteChecker";
 import { GlobalDuelManager } from "./components/duel/GlobalDuelManager";
 import { AdminNotificationPanel } from "@/components/AdminNotificationPanel";
 import MaintenanceNotice from "./components/MaintenanceNotice";
-import InstallPrompt from "./components/pwa/InstallPrompt";
+import InstallPrompt from "@/components/pwa/InstallPrompt";
 import UploadProgressPill from "./lib/UploadProgressPill";
 import { HolidayPartyRibbon } from "./components/holiday";
 import { OfflineOverlay } from "@/components/system/OfflineOverlay";
@@ -249,6 +246,14 @@ const CoinConfigPage = lazy(RI.CoinConfigImport);
 // Bot — already lazy, but keep the named default pattern for consistency
 const MedraeBot = lazy(() =>
   import("./components/MedraeBot").then((m) => ({ default: m.default }))
+);
+
+// ── Podcast stack — LAZY (was eager; parsed on every app load before) ──
+const MusicPlayer = lazy(() =>
+  import("@/components/MusicPlayer").then((m) => ({ default: m.MusicPlayer }))
+);
+const NowPlayingBar = lazy(() =>
+  import("@/components/NowPlayingBar").then((m) => ({ default: m.NowPlayingBar }))
 );
 
 // ═══════════════════════════════════════════════════════════════
@@ -492,7 +497,9 @@ const GlobalMusicPlayerGate = () => {
     <>
       {!playerOpen && (
         <ErrorBoundary label="NowPlayingBar">
-          <NowPlayingBar />
+          <Suspense fallback={null}>
+            <NowPlayingBar />
+          </Suspense>
         </ErrorBoundary>
       )}
       <ErrorBoundary label="MusicPlayer">
@@ -669,7 +676,7 @@ const AppContent = () => {
                 immediately to keep your account secure.
               </p>
               <p className="mt-2 text-gray-500 dark:text-gray-400 text-xs">
-                ⚠️ Make sure to always use only one account. Multiple accounts
+                Make sure to always use only one account. Multiple accounts
                 may lead to being banned.
               </p>
             </div>

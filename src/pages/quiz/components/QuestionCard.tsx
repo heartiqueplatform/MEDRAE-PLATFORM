@@ -8,6 +8,7 @@ import {
     ChevronLeft, ChevronRight, Sparkles
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { UserAvatar } from "@/components/ui/Avatar";
 import { AuthorActions } from "./AuthorActions";
 import type { Question, QuestionCreator } from "../types";
 
@@ -90,21 +91,12 @@ export function QuestionCard({
                                hover:bg-slate-100 dark:hover:bg-white/[0.08]
                                active:scale-[0.98] transition-all touch-manipulation self-start"
                 >
-                    {q.creator!.avatar_url ? (
-                        <img
-                            src={q.creator!.avatar_url}
-                            alt={q.creator!.name ?? "Contributor"}
-                            className="h-5 w-5 rounded-full object-cover shrink-0 ring-1 ring-slate-200 dark:ring-white/[0.08]"
-                            onError={(e) => (e.currentTarget.style.display = "none")}
-                        />
-                    ) : (
-                        <span className="h-5 w-5 rounded-full bg-slate-200 dark:bg-white/[0.08]
-                                         flex items-center justify-center shrink-0
-                                         text-[9px] font-bold text-slate-500 dark:text-slate-400
-                                         ring-1 ring-slate-200 dark:ring-white/[0.08]">
-                            {(q.creator!.name ?? "?").charAt(0).toUpperCase()}
-                        </span>
-                    )}
+                    <UserAvatar
+                        src={q.creator!.avatar_url}
+                        name={q.creator!.name || "Contributor"}
+                        size="xs"
+                        className="!w-5 !h-5 shrink-0 ring-1 ring-slate-200 dark:ring-white/[0.08]"
+                    />
                     <span className="text-[10.5px] font-semibold text-slate-600 dark:text-slate-300 truncate max-w-[140px]">
                         Contributed by {q.creator!.name ?? "a contributor"}
                     </span>

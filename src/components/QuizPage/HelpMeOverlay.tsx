@@ -1,3 +1,5 @@
+// src/components/QuizPage/HelpMeOverlay.tsx
+
 "use client";
 
 import {
@@ -12,6 +14,7 @@ import {
 import { useState, useCallback, useRef, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { playSound } from "@/lib/soundManager";
+import { UserAvatar } from "@/components/ui/Avatar";
 
 /* ------------------------------------------------------------------ */
 /*  Tap helper                                                        */
@@ -190,11 +193,11 @@ export function HelpMeOverlay({
                             </h3>
                             <div className="rounded-2xl bg-slate-50 dark:bg-[#0d1117] overflow-hidden">
                                 <div className="p-3 flex items-start gap-3">
-                                    <img
-                                        src="/UsersAvatar.jpg"
-                                        alt="Group"
-                                        className="w-11 h-11 rounded-full object-cover shrink-0"
-                                        loading="lazy"
+                                    <UserAvatar
+                                        src={null}
+                                        name={STATIC_CONTENT.groupName}
+                                        size="md"
+                                        className="!w-11 !h-11 shrink-0"
                                     />
                                     <div className="flex-1 min-w-0">
                                         <p className="text-sm font-bold text-slate-900 dark:text-white">
@@ -253,11 +256,11 @@ export function HelpMeOverlay({
                             <div className="flex items-center gap-3 p-3 rounded-2xl
                                             bg-emerald-50 dark:bg-emerald-400/10">
                                 <div className="relative shrink-0">
-                                    <img
-                                        src="/UsersAvatar.jpg"
-                                        alt="Assistance"
-                                        className="w-10 h-10 rounded-full object-cover"
-                                        loading="lazy"
+                                    <UserAvatar
+                                        src={null}
+                                        name={STATIC_CONTENT.assistanceName}
+                                        size="md"
+                                        className="!w-10 !h-10"
                                     />
                                     <span className="absolute bottom-0 right-0 w-2.5 h-2.5
                                                      bg-emerald-500 rounded-full
@@ -308,14 +311,11 @@ export function HelpMeOverlay({
                                                 className="flex items-center gap-3 p-2.5 rounded-xl
                                                            bg-slate-50 dark:bg-[#0d1117]"
                                             >
-                                                <img
-                                                    src={
-                                                        helper.profiles.avatar_url ||
-                                                        "/UsersAvatar.jpg"
-                                                    }
-                                                    alt={helper.profiles.name}
-                                                    className="w-9 h-9 rounded-full object-cover shrink-0"
-                                                    loading="lazy"
+                                                <UserAvatar
+                                                    src={helper.profiles.avatar_url}
+                                                    name={helper.profiles.name}
+                                                    size="sm"
+                                                    className="!w-9 !h-9 shrink-0"
                                                 />
                                                 <div className="flex-1 min-w-0">
                                                     <p className="text-[13px] font-bold text-slate-900 dark:text-white truncate">

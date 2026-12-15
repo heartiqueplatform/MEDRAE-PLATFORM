@@ -22,6 +22,7 @@ import {
 
 import { BottomSheet } from "@/components/ui/BottomSheet";
 import { supabase } from "@/lib/supabaseClient";
+import { UserAvatar } from "@/components/ui/Avatar";
 
 // ═══════════════════════════════════════════════════════════════
 // TYPES
@@ -93,6 +94,10 @@ const VARIANTS = {
 // ═══════════════════════════════════════════════════════════════
 // HELPERS
 // ═══════════════════════════════════════════════════════════════
+
+function isOffline(): boolean {
+    return typeof navigator !== "undefined" && navigator.onLine === false;
+}
 
 function normalize(raw: any, textKey: "comment_text" | "content"): CommentRow {
     return {
@@ -270,7 +275,7 @@ export default function CommentsModal({
             parent_id: replyTo || null,
             profiles: {
                 name: user.user_metadata?.full_name || user.email?.split("@")[0] || "You",
-                avatar_url: user.user_metadata?.avatar_url || "/UsersAvatar.jpg",
+                avatar_url: user.user_metadata?.avatar_url || undefined,
             },
             comment_likes: [],
             isOptimistic: true,
@@ -320,6 +325,12 @@ export default function CommentsModal({
                 setEditingCommentId(null);
                 return true;
             }
+            if (isOffline()) {
+                // Offline → optimistic close, DB sync skipped.
+                setEditingCommentId(null);
+                setEditDraft("");
+                return true;
+            }
             setIsSavingEdit(true);
             try {
                 const { error } = await supabase
@@ -333,7 +344,9 @@ export default function CommentsModal({
                 setEditDraft("");
                 return true;
             } catch (err) {
-                console.warn("[CommentsModal] edit failed:", err);
+                if (!isOffline()) {
+                    console.warn("[CommentsModal] edit failed:", err);
+                }
                 return false;
             } finally {
                 if (isMounted.current) setIsSavingEdit(false);
@@ -353,6 +366,10 @@ export default function CommentsModal({
                 }, 4000);
                 return;
             }
+            if (isOffline()) {
+                setDeletingId(null);
+                return;
+            }
             try {
                 if (deleteComment) {
                     await deleteComment(comment.id);
@@ -367,7 +384,9 @@ export default function CommentsModal({
                 }
                 setDeletingId(null);
             } catch (err) {
-                console.warn("[CommentsModal] delete failed:", err);
+                if (!isOffline()) {
+                    console.warn("[CommentsModal] delete failed:", err);
+                }
             }
         },
         [user?.id, deletingId, deleteComment, cfg.table]
@@ -390,6 +409,8 @@ export default function CommentsModal({
             setLikeMap((prev) => ({ ...prev, [commentId]: next }));
             if (navigator.vibrate) navigator.vibrate(10);
 
+            if (isOffline()) return; // optimistic stays; sync on reconnect
+
             try {
                 if (variant === "question" && toggleCommentLike) {
                     // Parent handles it (existing behaviour)
@@ -408,7 +429,9 @@ export default function CommentsModal({
                     }
                 }
             } catch (err) {
-                console.warn("[CommentsModal] like failed:", err);
+                if (!isOffline()) {
+                    console.warn("[CommentsModal] like failed:", err);
+                }
                 setLikeMap((prev) => ({ ...prev, [commentId]: wasLiked }));
             }
         },
@@ -554,10 +577,15 @@ export default function CommentsModal({
                     className="flex-shrink-0 border-t border-gray-100 dark:border-[#30363d] p-2.5 flex gap-2 items-end bg-white dark:bg-[#0d1117]"
                     style={{ paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 10px)" }}
                 >
-                    <img
-                        src={user.user_metadata?.avatar_url || "/UsersAvatar.jpg"}
-                        alt="You"
-                        className="w-8 h-8 rounded-full object-cover flex-shrink-0"
+                    <UserAvatar
+                        src={user.user_metadata?.avatar_url}
+                        name={
+                            user.user_metadata?.full_name ||
+                            user.email?.split("@")[0] ||
+                            "You"
+                        }
+                        size="sm"
+                        className="!w-8 !h-8 shrink-0"
                     />
                     <textarea
                         ref={inputRef}
@@ -714,11 +742,11 @@ function CommentRow({
                     } ${hasError ? "bg-red-50 dark:bg-[#241012] rounded-xl" : ""}`}
                 style={{ marginLeft: indent, padding: "4px 6px" }}
             >
-                <img
-                    src={node.profiles?.avatar_url || "/UsersAvatar.jpg"}
-                    alt={node.profiles?.name || "User"}
-                    className="w-7 h-7 rounded-full object-cover flex-shrink-0"
-                    loading="lazy"
+                <UserAvatar
+                    src={node.profiles?.avatar_url}
+                    name={node.profiles?.name || "User"}
+                    size="xs"
+                    className="!w-7 !h-7 shrink-0"
                 />
                 <div className="flex-1 min-w-0">
                     {isEditing ? (

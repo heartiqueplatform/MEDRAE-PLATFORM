@@ -1,4 +1,5 @@
-"use client";
+// src/components/MusicPlayer.tsx
+
 import React, { useCallback, useMemo, useRef, useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ChevronDown, ChevronLeft, Plus, Trash2 } from "lucide-react";
@@ -9,6 +10,7 @@ import { usePodcastShows } from "@/hooks/usePodcastShows";
 import { useShowFollows } from "@/hooks/useShowFollows";
 import { useDownloads } from "@/hooks/useDownloads";
 import { supabase } from "@/lib/supabaseClient";
+import { useAuth } from "@/context/AuthProvider";
 import { useLocation } from "react-router-dom";
 import { EpisodeSearchBar } from "@/components/EpisodeSearchBar";
 import { fuzzySearch } from "@/lib/fuzzySearch";
@@ -20,6 +22,39 @@ import { EpisodesContent } from "./musicplayer/EpisodesContent";
 import { DownloadsContent } from "./musicplayer/DownloadsContent";
 import { AdminContent } from "./musicplayer/AdminContent";
 import { fmtBytes } from "./musicplayer/utils";
+
+/* ------------------------------------------------------------------ */
+/*  Hoisted global style (was inline <style> at bottom of component) */
+/* ------------------------------------------------------------------ */
+
+const MUSIC_PLAYER_CSS = `
+  @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+  .animate-marquee { display: inline-block; white-space: nowrap; padding-left: 100%; animation: marquee 8s linear infinite; }
+  @keyframes marquee { 0% { transform: translateX(0); } 100% { transform: translateX(-100%); } }
+  .custom-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }
+  .custom-scrollbar::-webkit-scrollbar { width: 0; height: 0; display: none; }
+  .line-clamp-2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  @media (max-width: 767px) {
+    .mobile-perf * { animation-duration: 0.01ms !important; }
+  }
+  @keyframes eq-bar {
+    0%, 100% { height: 3px; }
+    50% { height: 10px; }
+  }
+  .animate-eq-bar {
+    animation: eq-bar 0.8s ease-in-out infinite;
+  }
+`;
+
+let musicPlayerStyleInjected = false;
+function ensureMusicPlayerStyle() {
+    if (musicPlayerStyleInjected || typeof document === "undefined") return;
+    const el = document.createElement("style");
+    el.setAttribute("data-music-player-style", "");
+    el.textContent = MUSIC_PLAYER_CSS;
+    document.head.appendChild(el);
+    musicPlayerStyleInjected = true;
+}
 
 interface Track {
     id?: string;
@@ -55,6 +90,11 @@ function extractAppleId(input: string): string | null {
 export const MusicPlayer = ({ forceOpen = false }: { forceOpen?: boolean } = {}) => {
     const [isOpen, setIsOpen] = useState(forceOpen);
     const [screen, setScreen] = useState<Screen>(forceOpen ? "episodes" : "player");
+
+    useEffect(() => {
+        ensureMusicPlayerStyle();
+    }, []);
+
     useEffect(() => {
         if (forceOpen) return;
         window.__studifyOpen = (target: Screen = "player") => {
@@ -70,8 +110,6 @@ export const MusicPlayer = ({ forceOpen = false }: { forceOpen?: boolean } = {})
             new CustomEvent("music-player-visibility", { detail: { open: isOpen } })
         );
         return () => {
-            // When the player unmounts (route change, gate hides it, etc.)
-            // always tell listeners it's closed — otherwise the Footer stays hidden.
             window.dispatchEvent(
                 new CustomEvent("music-player-visibility", { detail: { open: false } })
             );
@@ -82,7 +120,10 @@ export const MusicPlayer = ({ forceOpen = false }: { forceOpen?: boolean } = {})
     const [showTracks, setShowTracks] = useState<Track[] | null>(null);
     const [showTracksLoading, setShowTracksLoading] = useState(false);
 
-    const [userId, setUserId] = useState<string | null>(null);
+    const { user } = useAuth();
+    const userId = user?.id ?? null;
+    const isAdmin = userId === ADMIN_ID;
+
     const [importInput, setImportInput] = useState("");
     const [importing, setImporting] = useState(false);
     const [importMsg, setImportMsg] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
@@ -150,13 +191,8 @@ export const MusicPlayer = ({ forceOpen = false }: { forceOpen?: boolean } = {})
         if (totalEpisodes >= 100) return `${totalEpisodes}+`;
         return String(totalEpisodes);
     }, [totalEpisodes]);
-    useEffect(() => {
-        supabase.auth.getUser().then(({ data }) => setUserId(data.user?.id ?? null));
-    }, []);
-    const isAdmin = userId === ADMIN_ID;
 
     const location = useLocation();
-
 
     // End of track
     useEffect(() => {
@@ -212,24 +248,39 @@ export const MusicPlayer = ({ forceOpen = false }: { forceOpen?: boolean } = {})
     const artworkSrc = currentTrack?.artwork || "";
     const currentTrackSrc = currentTrack?.src;
 
-
     const visibleTracks = useMemo(() => {
         if (!selectedShowId) return tracks;
         if (showTracks && showTracks.length > 0) return showTracks;
         return tracks.filter((t) => t.showId === selectedShowId);
     }, [tracks, selectedShowId, showTracks]);
 
+    // Hydrate interactions — immediate on first mount, debounced after.
+    const interactionsHydratedOnceRef = useRef(false);
     useEffect(() => {
         const ids = visibleTracks
             .map((t) => t.id)
             .filter((id): id is string => !!id);
         if (ids.length === 0) return;
+
+        if (!interactionsHydratedOnceRef.current) {
+            interactionsHydratedOnceRef.current = true;
+            hydrateInteractions(ids);
+            return;
+        }
         const timer = setTimeout(() => hydrateInteractions(ids), 300);
         return () => clearTimeout(timer);
     }, [visibleTracks, hydrateInteractions]);
+
+    const followsHydratedOnceRef = useRef(false);
     useEffect(() => {
         const ids = shows.map((s: any) => s.id).filter((id): id is string => !!id);
         if (ids.length === 0) return;
+
+        if (!followsHydratedOnceRef.current) {
+            followsHydratedOnceRef.current = true;
+            hydrateFollows(ids);
+            return;
+        }
         const timer = setTimeout(() => hydrateFollows(ids), 400);
         return () => clearTimeout(timer);
     }, [shows, hydrateFollows]);
@@ -551,7 +602,6 @@ export const MusicPlayer = ({ forceOpen = false }: { forceOpen?: boolean } = {})
             onSelectTrack={handleSelectTrack}
             onToggleReaction={toggleReaction}
             getInteraction={getInteraction}
-
             getDownloadState={downloads.getState}
             getDownloadProgress={downloads.getProgress}
             onDownload={(t: any) => downloads.download(t)}
@@ -646,7 +696,6 @@ export const MusicPlayer = ({ forceOpen = false }: { forceOpen?: boolean } = {})
 
     return (
         <>
-
             <AnimatePresence>
                 {isOpen && (
                     <motion.div
@@ -751,9 +800,6 @@ export const MusicPlayer = ({ forceOpen = false }: { forceOpen?: boolean } = {})
                                 </div>
                             </div>
 
-                            {/* DESKTOP search */}
-
-
                             {/* DESKTOP two columns */}
                             <div className="hidden md:grid flex-1 min-h-0 grid-cols-[42%_58%]">
                                 <div className="min-h-0 overflow-y-auto custom-scrollbar p-4 md:p-5 border-0">
@@ -800,7 +846,7 @@ export const MusicPlayer = ({ forceOpen = false }: { forceOpen?: boolean } = {})
                                             </p>
                                             {downloads.downloadedItems.length === 0 && (
                                                 <p className="text-xs text-gh-l-muted dark:text-gh-muted py-8 text-center">
-                                                    No downloads yet. Tap ⬇ on any episode to save it offline.
+                                                    No downloads yet. Tap the download icon on any episode to save it offline.
                                                 </p>
                                             )}
                                             <div className="space-y-2">
@@ -839,7 +885,6 @@ export const MusicPlayer = ({ forceOpen = false }: { forceOpen?: boolean } = {})
                                     )}
                                 </div>
                                 <div className="min-h-0 min-w-0 overflow-hidden flex flex-col">
-                                    {/* Search — only spans the list side */}
                                     <div className="shrink-0 px-4 pt-3 pb-2">
                                         <EpisodeSearchBar
                                             onSearchMemory={handleSearchMemory}
@@ -849,8 +894,6 @@ export const MusicPlayer = ({ forceOpen = false }: { forceOpen?: boolean } = {})
                                             placeholder="Search episodes, topics, shows…"
                                         />
                                     </div>
-
-                                    {/* List fills remaining height */}
                                     <div className="flex-1 min-h-0 overflow-hidden">
                                         {listEl}
                                     </div>
@@ -869,7 +912,6 @@ export const MusicPlayer = ({ forceOpen = false }: { forceOpen?: boolean } = {})
                                             transition={{ duration: 0.12, ease: "easeOut" }}
                                             className="absolute inset-0 overflow-y-auto custom-scrollbar bg-gh-l-canvas dark:bg-gh-canvas"
                                         >
-                                            {/* 👇 no padding, no card — PlayerContent handles its own mobile spacing */}
                                             {playerEl}
                                         </motion.div>
                                     )}
@@ -991,25 +1033,7 @@ export const MusicPlayer = ({ forceOpen = false }: { forceOpen?: boolean } = {})
                         </AnimatePresence>
                     </motion.div>
                 )}
-            </AnimatePresence >
-            <style>{`
-    @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-    .animate-marquee { display: inline-block; white-space: nowrap; padding-left: 100%; animation: marquee 8s linear infinite; }
-    @keyframes marquee { 0% { transform: translateX(0); } 100% { transform: translateX(-100%); } }
-    .custom-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }
-    .custom-scrollbar::-webkit-scrollbar { width: 0; height: 0; display: none; }
-    .line-clamp-2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-    @media (max-width: 767px) {
-      .mobile-perf * { animation-duration: 0.01ms !important; }
-    }
-      @keyframes eq-bar {
-    0%, 100% { height: 3px; }
-    50% { height: 10px; }
-}
-.animate-eq-bar {
-    animation: eq-bar 0.8s ease-in-out infinite;
-}
-  `}</style>
+            </AnimatePresence>
         </>
     );
 };

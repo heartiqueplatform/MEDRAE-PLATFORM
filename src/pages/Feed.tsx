@@ -21,31 +21,101 @@ import CommentsModal from "@/components/Feed/CommentsModal";
 
 import { clearMediaPanelCaches } from "@/components/Feed/FeedMediaPanel";
 import { uploadProgressStore } from "@/lib/uploadProgressStore";
+
 // ── Request caches ────────────────────────────────────────
 const pendingRequests = new Map<string, Promise<any>>();
 const requestCache = new Map<string, { data: any; at: number }>();
+
+// ── localStorage-backed cache helpers ─────────────────────
+// `fetchWithDedupe` is the single entry point for cached fetches;
+// these helpers give it a persistent layer under the in-memory Map
+// so a reload paints from cache instead of refetching page 0.
+const LS_PREFIX = "feed_req_v1_";
+
+function lsKey(key: string) {
+  return LS_PREFIX + key;
+}
+
+function readLSCache<T>(key: string): { data: T; at: number } | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = localStorage.getItem(lsKey(key));
+    if (!raw) return null;
+    return JSON.parse(raw) as { data: T; at: number };
+  } catch {
+    return null;
+  }
+}
+
+function writeLSCache(key: string, data: any) {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(lsKey(key), JSON.stringify({ data, at: Date.now() }));
+  } catch { /* quota */ }
+}
+
+function clearLSCacheForUser(uid?: string) {
+  if (typeof window === "undefined") return;
+  try {
+    const keys: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k) continue;
+      if (!k.startsWith(LS_PREFIX)) continue;
+      if (uid && !k.includes(uid)) continue;
+      keys.push(k);
+    }
+    keys.forEach((k) => localStorage.removeItem(k));
+  } catch { /* */ }
+}
 
 export const clearFeedCaches = () => {
   requestCache.clear();
   pendingRequests.clear();
 };
 
+const isOffline = () =>
+  typeof navigator !== "undefined" && navigator.onLine === false;
+
 const fetchWithDedupe = async (
   key: string,
   fetcher: () => Promise<any>,
   ttl = 300_000
 ) => {
-  const cached = requestCache.get(key);
-  if (cached && Date.now() - cached.at < ttl) return cached.data;
+  // 1) in-memory
+  const mem = requestCache.get(key);
+  if (mem && Date.now() - mem.at < ttl) return mem.data;
+
+  // 2) localStorage
+  const ls = readLSCache<any>(key);
+  if (ls && Date.now() - ls.at < ttl) {
+    // Hydrate memory + return without network.
+    requestCache.set(key, ls);
+    return ls.data;
+  }
+
+  // 3) Offline → return stale cache if present, else null.
+  if (isOffline()) {
+    if (mem) return mem.data;
+    if (ls) return ls.data;
+    return null;
+  }
+
+  // 4) In-flight dedupe
   if (pendingRequests.has(key)) return pendingRequests.get(key);
+
   const p = fetcher()
     .then((data) => {
       requestCache.set(key, { data, at: Date.now() });
+      writeLSCache(key, data);
       pendingRequests.delete(key);
       return data;
     })
     .catch((err) => {
       pendingRequests.delete(key);
+      // On network failure, fall back to stale cache if we have it.
+      if (mem) return mem.data;
+      if (ls) return ls.data;
       throw err;
     });
   pendingRequests.set(key, p);
@@ -73,6 +143,12 @@ const UPLOAD_MAX_RETRIES = 3;
 const UPLOAD_CONCURRENCY = 3;
 const UPLOAD_DB = "medrae-uploads";
 const UPLOAD_STORE = "pending";
+
+// ── Extra cache TTLs ─────────────────────────────────────
+const VOTE_STATS_TTL_MS = 5 * 60 * 1000;
+const COMMENTS_CACHE_TTL_MS = 2 * 60 * 1000;
+const VOTE_STATS_PREFIX = "feed_vote_stats_v1_";
+const COMMENTS_CACHE_PREFIX = "feed_comments_v1_";
 
 // ── Module-scope upload worker with retry + timeout ──────
 async function uploadToCloudinary(file: File): Promise<string> {
@@ -179,8 +255,27 @@ export default function Feed() {
   const [user, setUser] = useState<any>(null);
   const [activeTab, setActiveTab] = useState<FeedTab>("questions");
 
-  const [questions, setQuestions] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [questions, setQuestions] = useState<any[]>(() => {
+    if (typeof window === "undefined") return [];
+    try {
+      const ls = readLSCache<any[]>(
+        `questions_${localStorage.getItem("feed_uid_tmp") ?? ""}_p0_l8`
+      );
+      return ls?.data ?? [];
+    } catch {
+      return [];
+    }
+  });
+  const [loading, setLoading] = useState(() => {
+    if (typeof window === "undefined") return true;
+    try {
+      const uid = localStorage.getItem("feed_uid_tmp") ?? "";
+      const ls = readLSCache<any[]>(`questions_${uid}_p0_l8`);
+      return !(ls && ls.data && ls.data.length > 0);
+    } catch {
+      return true;
+    }
+  });
   const [hasMore, setHasMore] = useState(true);
   const [page, setPage] = useState(0);
   const [answers, setAnswers] = useState<Record<string, string>>({});
@@ -192,7 +287,16 @@ export default function Feed() {
   const [wrongStreak, setWrongStreak] = useState(0);
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
 
-  const [feedImages, setFeedImages] = useState<any[]>([]);
+  const [feedImages, setFeedImages] = useState<any[]>(() => {
+    if (typeof window === "undefined") return [];
+    try {
+      const uid = localStorage.getItem("feed_uid_tmp") ?? "";
+      const ls = readLSCache<any[]>(`unseen_images_page_0_user_${uid}`);
+      return ls?.data ?? [];
+    } catch {
+      return [];
+    }
+  });
   const [imagePage, setImagePage] = useState(0);
   const [hasMoreImages, setHasMoreImages] = useState(true);
   const [isLoadingImages, setIsLoadingImages] = useState(false);
@@ -232,6 +336,9 @@ export default function Feed() {
   useEffect(() => {
     clearFeedCaches();
     clearMediaPanelCaches();
+    if (userId) {
+      try { localStorage.setItem("feed_uid_tmp", userId); } catch { /* */ }
+    }
     return () => {
       clearFeedCaches();
       clearMediaPanelCaches();
@@ -296,6 +403,22 @@ export default function Feed() {
         if (cancelled) return;
         setUser(data.user);
         const uid = data.user.id;
+        try { localStorage.setItem("feed_uid_tmp", uid); } catch { /* */ }
+
+        // Re-seed state from the LS cache for THIS user (the initializer
+        // used feed_uid_tmp which might have been a previous user's id).
+        try {
+          const qLs = readLSCache<any[]>(`questions_${uid}_p0_l8`);
+          if (qLs?.data?.length) {
+            setQuestions(qLs.data);
+            setLoading(false);
+          }
+          const iLs = readLSCache<any[]>(`unseen_images_page_0_user_${uid}`);
+          if (iLs?.data?.length) {
+            setFeedImages(iLs.data);
+            if (iLs.data.length < IMAGES_PAGE_SIZE) setHasMoreImages(false);
+          }
+        } catch { /* */ }
 
         supabase
           .from("profiles")
@@ -316,6 +439,12 @@ export default function Feed() {
         const cachedCount = localStorage.getItem(`feed_count_${uid}`);
         if (cachedCount) setQuestionCount(parseInt(cachedCount));
 
+        if (isOffline()) {
+          // Offline → use whatever cache we just painted. No network.
+          if (!cancelled) setLoading(false);
+          return;
+        }
+
         const [fresh, imageRows] = await Promise.all([
           fetchQuestions(0, 8, uid),
           fetchFirstImageBatch(uid),
@@ -323,12 +452,19 @@ export default function Feed() {
 
         if (cancelled) return;
 
-        setQuestions(fresh.filter((q: any) => !savedAnswers[q.id]));
+        // fetchQuestions may return null on offline/cold cache.
+        if (Array.isArray(fresh)) {
+          setQuestions(
+            fresh.filter((q: any) => !savedAnswers[q.id])
+          );
+        }
         setPage(0);
 
-        setFeedImages(imageRows);
+        if (Array.isArray(imageRows)) {
+          setFeedImages(imageRows);
+          if (imageRows.length < IMAGES_PAGE_SIZE) setHasMoreImages(false);
+        }
         setImagePage(0);
-        if (imageRows.length < IMAGES_PAGE_SIZE) setHasMoreImages(false);
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -488,7 +624,7 @@ export default function Feed() {
     setLoading(true);
     const next = page + 1;
     const fresh = await fetchQuestions(next, 8, userId);
-    if (fresh.length > 0) {
+    if (fresh && fresh.length > 0) {
       const existing = new Set(questions.map((q) => q.id));
       const filtered = fresh.filter(
         (q) => !existing.has(q.id) && !answers[q.id]
@@ -505,6 +641,22 @@ export default function Feed() {
   // ── Vote stats ───────────────────────────────────────────
   const fetchVoteStats = async (qid: string) => {
     if (voteStats[qid]) return voteStats[qid];
+
+    // 1) LS cache
+    try {
+      const raw = localStorage.getItem(VOTE_STATS_PREFIX + qid);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { data: any; at: number };
+        if (parsed?.data && Date.now() - parsed.at < VOTE_STATS_TTL_MS) {
+          setVoteStats((prev) => ({ ...prev, [qid]: parsed.data }));
+          return parsed.data;
+        }
+      }
+    } catch { /* */ }
+
+    // 2) Offline → don't hit network
+    if (isOffline()) return null;
+
     const { data } = await supabase
       .from("qfeed_seen")
       .select("selected_option")
@@ -516,6 +668,12 @@ export default function Feed() {
         counts[row.selected_option]++;
     });
     setVoteStats((prev) => ({ ...prev, [qid]: counts }));
+    try {
+      localStorage.setItem(
+        VOTE_STATS_PREFIX + qid,
+        JSON.stringify({ data: counts, at: Date.now() })
+      );
+    } catch { /* */ }
     return counts;
   };
 
@@ -548,12 +706,14 @@ export default function Feed() {
       setCorrectStreak(0);
     }
 
-    await supabase
-      .from("qfeed_seen")
-      .upsert(
-        { question_id: q.id, user_id: user.id, selected_option: option },
-        { onConflict: "user_id,question_id" }
-      );
+    if (!isOffline()) {
+      await supabase
+        .from("qfeed_seen")
+        .upsert(
+          { question_id: q.id, user_id: user.id, selected_option: option },
+          { onConflict: "user_id,question_id" }
+        );
+    }
 
     setQuestionCount((prev) => {
       const n = prev + 1;
@@ -561,14 +721,16 @@ export default function Feed() {
       return n;
     });
 
-    supabase
-      .from("profiles")
-      .select("tokens")
-      .eq("user_id", user.id)
-      .maybeSingle()
-      .then(({ data: profile }) => {
-        if (profile?.tokens != null) setUserTokens(profile.tokens);
-      });
+    if (!isOffline()) {
+      supabase
+        .from("profiles")
+        .select("tokens")
+        .eq("user_id", user.id)
+        .maybeSingle()
+        .then(({ data: profile }) => {
+          if (profile?.tokens != null) setUserTokens(profile.tokens);
+        });
+    }
 
     const counts = await fetchVoteStats(q.id);
     if (counts) setVoteStats((prev) => ({ ...prev, [q.id]: counts }));
@@ -591,6 +753,8 @@ export default function Feed() {
       })
     );
 
+    if (isOffline()) return;
+
     try {
       if (liked) {
         const { error } = await supabase
@@ -605,7 +769,9 @@ export default function Feed() {
         if (error) throw error;
       }
     } catch (err) {
-      console.warn("[Feed] like failed, reverting:", err);
+      if (!isOffline()) {
+        console.warn("[Feed] like failed, reverting:", err);
+      }
       setQuestions((prev) =>
         prev.map((q) => {
           if (q.id !== questionId) return q;
@@ -621,6 +787,31 @@ export default function Feed() {
   // ── Comments ─────────────────────────────────────────────
   const loadComments = async (questionId: string) => {
     setActiveQuestion(questionId);
+
+    // Cache-first
+    try {
+      const raw = localStorage.getItem(COMMENTS_CACHE_PREFIX + questionId);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { data: any[]; at: number };
+        if (parsed?.data && Date.now() - parsed.at < COMMENTS_CACHE_TTL_MS) {
+          setComments(parsed.data);
+          return;
+        }
+      }
+    } catch { /* */ }
+
+    if (isOffline()) {
+      // Offline → use stale cache if present
+      try {
+        const raw = localStorage.getItem(COMMENTS_CACHE_PREFIX + questionId);
+        if (raw) {
+          const parsed = JSON.parse(raw) as { data: any[]; at: number };
+          if (parsed?.data) setComments(parsed.data);
+        }
+      } catch { /* */ }
+      return;
+    }
+
     const { data } = await supabase
       .from("qfeed_comments")
       .select(
@@ -635,17 +826,23 @@ export default function Feed() {
       .select("comment_id, user_id")
       .in("comment_id", data?.map((c) => c.id) || []);
 
-    setComments(
-      (data || []).map((c: any) => ({
-        ...c,
-        comment_likes:
-          commentLikes?.filter((l: any) => l.comment_id === c.id) || [],
-      }))
-    );
+    const assembled = (data || []).map((c: any) => ({
+      ...c,
+      comment_likes:
+        commentLikes?.filter((l: any) => l.comment_id === c.id) || [],
+    }));
+    setComments(assembled);
+    try {
+      localStorage.setItem(
+        COMMENTS_CACHE_PREFIX + questionId,
+        JSON.stringify({ data: assembled, at: Date.now() })
+      );
+    } catch { /* */ }
   };
 
   const addComment = async () => {
     if (!user || !newComment.trim() || !activeQuestion) return;
+    if (isOffline()) return;
     const { data: inserted } = await supabase
       .from("qfeed_comments")
       .insert({
@@ -659,7 +856,16 @@ export default function Feed() {
       )
       .single();
     if (inserted) {
-      setComments((prev) => [...prev, { ...inserted, comment_likes: [] }]);
+      setComments((prev) => {
+        const next = [...prev, { ...inserted, comment_likes: [] }];
+        try {
+          localStorage.setItem(
+            COMMENTS_CACHE_PREFIX + activeQuestion,
+            JSON.stringify({ data: next, at: Date.now() })
+          );
+        } catch { /* */ }
+        return next;
+      });
       setQuestions((prev) =>
         prev.map((q) =>
           q.id === activeQuestion
@@ -676,38 +882,61 @@ export default function Feed() {
     if (!user) return;
     const c = comments.find((x) => x.id === commentId);
     const liked = c?.comment_likes?.some((l: any) => l.user_id === user.id);
-    if (liked) {
-      await supabase
-        .from("qfeed_comment_likes")
-        .delete()
-        .match({ comment_id: commentId, user_id: user.id });
-    } else {
-      await supabase
-        .from("qfeed_comment_likes")
-        .insert({ comment_id: commentId, user_id: user.id });
+    if (!isOffline()) {
+      if (liked) {
+        await supabase
+          .from("qfeed_comment_likes")
+          .delete()
+          .match({ comment_id: commentId, user_id: user.id });
+      } else {
+        await supabase
+          .from("qfeed_comment_likes")
+          .insert({ comment_id: commentId, user_id: user.id });
+      }
     }
-    setComments((prev) =>
-      prev.map((x) => {
+    setComments((prev) => {
+      const next = prev.map((x) => {
         if (x.id !== commentId) return x;
         const updated = liked
           ? x.comment_likes.filter((l: any) => l.user_id !== user.id)
           : [...x.comment_likes, { user_id: user.id }];
         return { ...x, comment_likes: updated };
-      })
-    );
+      });
+      if (activeQuestion) {
+        try {
+          localStorage.setItem(
+            COMMENTS_CACHE_PREFIX + activeQuestion,
+            JSON.stringify({ data: next, at: Date.now() })
+          );
+        } catch { /* */ }
+      }
+      return next;
+    });
   };
 
   const deleteComment = async (commentId: string) => {
     if (!user?.id) return;
+    if (isOffline()) return;
     const { error } = await supabase
       .from("qfeed_comments")
       .delete()
       .eq("id", commentId)
       .eq("user_id", user.id);
     if (error) return;
-    setComments((prev) =>
-      prev.filter((c) => c.id !== commentId && c.parent_id !== commentId)
-    );
+    setComments((prev) => {
+      const next = prev.filter(
+        (c) => c.id !== commentId && c.parent_id !== commentId
+      );
+      if (activeQuestion) {
+        try {
+          localStorage.setItem(
+            COMMENTS_CACHE_PREFIX + activeQuestion,
+            JSON.stringify({ data: next, at: Date.now() })
+          );
+        } catch { /* */ }
+      }
+      return next;
+    });
     setQuestions((prev) =>
       prev.map((q) =>
         q.id === activeQuestion
@@ -720,6 +949,10 @@ export default function Feed() {
   // ── Image upload (parallel + per-file safe) ──────────────
   const handleImageUpload = async (isRelated: boolean = false) => {
     if (!uploadFiles.length || !user) return;
+    if (isOffline()) {
+      setFeedbackMessage("You're offline — reconnect to upload.");
+      return;
+    }
     setUploading(true);
 
     const filesSnapshot = [...uploadFiles];
@@ -818,6 +1051,7 @@ export default function Feed() {
   const drainPendingUploads = useCallback(async () => {
     if (!userId) return;
     if (drainingRef.current) return;
+    if (isOffline()) return;
     drainingRef.current = true;
     let touched = false;
     try {
@@ -894,6 +1128,10 @@ export default function Feed() {
 
   const handleDeleteImage = async (img: any) => {
     if (!img?.id) return;
+    if (isOffline()) {
+      setFeedbackMessage("You're offline — reconnect to delete.");
+      return;
+    }
     const { error } = await supabase
       .from("qfeed_images")
       .delete()
@@ -905,22 +1143,27 @@ export default function Feed() {
     setFeedImages((prev) => prev.filter((i) => i.id !== img.id));
     setFeedbackMessage("Deleted");
   };
+
   // ── Pull to refresh ──────────────────────────────────────
   const onRefresh = async () => {
     clearFeedCaches();
     clearMediaPanelCaches();
+    // Clear per-user LS caches for questions & images so refresh is fresh.
+    if (userId) clearLSCacheForUser(userId);
     setPage(0);
     setImagePage(0);
     setHasMore(true);
     setHasMoreImages(true);
-    if (userId) {
+    if (userId && !isOffline()) {
       const [fresh, imageRows] = await Promise.all([
         fetchQuestions(0, 8, userId),
         fetchFirstImageBatch(userId),
       ]);
-      setQuestions(fresh);
-      setFeedImages(imageRows);
-      if (imageRows.length < IMAGES_PAGE_SIZE) setHasMoreImages(false);
+      if (Array.isArray(fresh)) setQuestions(fresh);
+      if (Array.isArray(imageRows)) {
+        setFeedImages(imageRows);
+        if (imageRows.length < IMAGES_PAGE_SIZE) setHasMoreImages(false);
+      }
       supabase
         .from("profiles")
         .select("tokens")

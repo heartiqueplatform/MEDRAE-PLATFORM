@@ -15,6 +15,12 @@ const MAX_CASES = 60;
 const PAPER_GAP_LADDER = [3, 5, 7, 15];
 const PAPER_GAP_WEIGHTS = [0.40, 0.30, 0.20, 0.10];
 
+// ── Cache config ──────────────────────────────────────────
+// Persists "has any card ever loaded" across reloads so the
+// offline gate doesn't wrongly show the full-page takeover on a
+// reload when cases were already loaded earlier.
+const LOADED_FLAG_KEY = "feed_cases_loaded_v1";
+
 type Slot =
     | { kind: "case"; id: number }
     | { kind: "medical"; id: number };
@@ -41,6 +47,22 @@ function pickGap(previousGap: number | null): number {
         if (r <= 0) return candidates[i];
     }
     return candidates[candidates.length - 1];
+}
+
+function readLoadedFlag(): boolean {
+    if (typeof window === "undefined") return false;
+    try {
+        return localStorage.getItem(LOADED_FLAG_KEY) === "1";
+    } catch {
+        return false;
+    }
+}
+
+function writeLoadedFlag() {
+    if (typeof window === "undefined") return;
+    try {
+        localStorage.setItem(LOADED_FLAG_KEY, "1");
+    } catch { /* quota */ }
 }
 
 /* ------------------------------------------------------------------ */
@@ -109,14 +131,17 @@ function OfflineCasesEmpty({ onRetry }: { onRetry: () => void }) {
 export default function FeedCasesTab() {
     const { isOnline } = useConnectivity();
 
-    // ── ✅ NEW: has ANY card ever actually loaded data this session? ──
-    // This is what controls the offline gate. It flips to true the moment
-    // any MicroCaseCard reports success. It never flips back to false.
-    const [hasAnyCardLoaded, setHasAnyCardLoaded] = useState(false);
+    // ── ✅ has ANY card ever actually loaded data? ──
+    // Seeded from localStorage so a reload offline doesn't wrongly
+    // show the full-page takeover if cases loaded before.
+    const [hasAnyCardLoaded, setHasAnyCardLoaded] = useState<boolean>(
+        () => readLoadedFlag()
+    );
 
     // Callback passed down to every MicroCaseCard.
     const handleCardLoaded = useCallback(() => {
         setHasAnyCardLoaded(true);
+        writeLoadedFlag();
     }, []);
 
     // ── Gap state ──
@@ -198,13 +223,10 @@ export default function FeedCasesTab() {
         return () => obs.disconnect();
     }, [appendMore]);
 
-    // ── ✅ FIXED GATE ──
-    // Show the full-page offline state only when:
+    // ── ✅ GATE ──
+    // Full-page offline state only when:
     //   - we're offline, AND
-    //   - no card has EVER loaded (i.e. genuinely first-visit offline)
-    //
-    // Once the user has loaded even one card, they see the feed + the
-    // quiet amber footer below instead of the full-page takeover.
+    //   - no card has EVER loaded (persisted across reloads now)
     const showOfflineEmpty = !isOnline && !hasAnyCardLoaded;
 
     if (showOfflineEmpty) {
@@ -256,7 +278,7 @@ export default function FeedCasesTab() {
 
             {!isOnline && hasAnyCardLoaded && (
                 <p className="text-center text-[11px] text-amber-600 dark:text-amber-400 py-4">
-                    You're offline — new cases will load when you reconnect.
+                    You're offline new cases will load when you reconnect.
                 </p>
             )}
         </div>

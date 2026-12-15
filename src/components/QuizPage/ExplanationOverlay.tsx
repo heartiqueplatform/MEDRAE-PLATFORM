@@ -1,3 +1,5 @@
+// src/components/QuizPage/ExplanationOverlay.tsx
+
 "use client";
 
 import { X, CheckCircle2, AlertCircle, BookOpen, Lightbulb, PlayCircle } from "lucide-react";
@@ -14,6 +16,30 @@ type ExplanationOverlayProps = {
     imageUrl?: string;
     videoUrl?: string;
 };
+
+// ── Image with onError fallback ──────────────────────────
+function ExplanationImage({ src, alt }: { src: string; alt: string }) {
+    const [failed, setFailed] = useState(false);
+    useEffect(() => { setFailed(false); }, [src]);
+
+    if (failed) {
+        return (
+            <div className="flex flex-col items-center justify-center text-slate-400 dark:text-slate-500 h-full w-full">
+                <BookOpen className="w-8 h-8" />
+                <span className="text-[10px] mt-1">Image unavailable offline</span>
+            </div>
+        );
+    }
+
+    return (
+        <img
+            src={src}
+            alt={alt}
+            onError={() => setFailed(true)}
+            className="object-cover w-full h-full"
+        />
+    );
+}
 
 export function ExplanationOverlay({
     open,
@@ -227,11 +253,7 @@ export function ExplanationOverlay({
                             {imageUrl && (
                                 <div className="relative rounded-lg overflow-hidden aspect-video
                                                 bg-slate-100 dark:bg-[#0d1117]">
-                                    <img
-                                        src={imageUrl}
-                                        alt="Explanation"
-                                        className="object-cover w-full h-full"
-                                    />
+                                    <ExplanationImage src={imageUrl} alt="Explanation" />
                                 </div>
                             )}
 

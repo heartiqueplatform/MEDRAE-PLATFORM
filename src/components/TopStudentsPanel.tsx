@@ -14,6 +14,8 @@ import { useToast } from "@/components/ui/use-toast";
 import HeroLottie from "@/components/HeroLottie";
 import OfflineLottie from "./OfflineLottie";
 import PlanLottie from "@/components/PlanLottie";
+import { UserAvatar } from "@/components/ui/Avatar";
+
 interface TriviaQuestion {
     id: string;
     question_text: string;
@@ -34,13 +36,17 @@ interface TopStudent {
     timeUsed?: number | null;
 }
 
+interface AttemptSnapshot {
+    correct_answers: number;
+    total_questions: number;
+    time_used: number;
+}
+
 type ReactionType = "like" | "fire" | "clap";
 
-// Cache helpers with TTL
-const questionCache = new Map();
-const topStudentsCache = new Map();
 const CACHE_DURATION = 5 * 60 * 1000; // 5 minutes
 const REACTION_DEBOUNCE = 300;
+
 // ✅ Paint-from-disk helper — ignores TTL. TTL only decides
 // whether to *refetch*, never whether to *render*.
 const readCacheAny = <T,>(key: string): T | null => {
@@ -53,9 +59,105 @@ const readCacheAny = <T,>(key: string): T | null => {
         return null;
     }
 };
+
+const writeCache = <T,>(key: string, data: T): void => {
+    if (typeof window === "undefined") return;
+    try {
+        localStorage.setItem(
+            key,
+            JSON.stringify({ data, timestamp: Date.now() })
+        );
+    } catch {
+        /* quota exceeded — non-fatal */
+    }
+};
+
+const isCacheFresh = (key: string): boolean => {
+    if (typeof window === "undefined") return false;
+    try {
+        const raw = localStorage.getItem(key);
+        if (!raw) return false;
+        const parsed = JSON.parse(raw);
+        return Date.now() - (parsed.timestamp ?? 0) < CACHE_DURATION;
+    } catch {
+        return false;
+    }
+};
+
+// ── Questions cache ──────────────────────────────────────
+// The DB guarantees questions are stable for the whole day.
+// localStorage is just a mirror so reopening is instant and
+// offline-safe. Janitor removes yesterday's keys at rollover.
+const QUESTIONS_CACHE_KEY = (date: string) => `trivia_questions_${date}`;
+
+const readQuestionsCache = (date: string): TriviaQuestion[] | null => {
+    if (typeof window === "undefined") return null;
+    try {
+        const raw = localStorage.getItem(QUESTIONS_CACHE_KEY(date));
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed?.data) && parsed.data.length > 0) {
+            return parsed.data as TriviaQuestion[];
+        }
+        return null;
+    } catch {
+        return null;
+    }
+};
+
+const writeQuestionsCache = (date: string, questions: TriviaQuestion[]) => {
+    if (typeof window === "undefined") return;
+    try {
+        localStorage.setItem(
+            QUESTIONS_CACHE_KEY(date),
+            JSON.stringify({ data: questions, timestamp: Date.now() })
+        );
+    } catch {
+        /* quota exceeded — non-fatal */
+    }
+};
+
+// ── Attempt cache ────────────────────────────────────────
+// Stores the user's own score for today so we can show the
+// results screen instantly on next open — even offline.
+const ATTEMPT_CACHE_KEY = (date: string) => `trivia_attempt_${date}`;
+
+const readAttemptCache = (date: string): AttemptSnapshot | null => {
+    if (typeof window === "undefined") return null;
+    try {
+        const raw = localStorage.getItem(ATTEMPT_CACHE_KEY(date));
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (
+            parsed &&
+            typeof parsed.correct_answers === "number" &&
+            typeof parsed.total_questions === "number"
+        ) {
+            return {
+                correct_answers: parsed.correct_answers,
+                total_questions: parsed.total_questions,
+                time_used: typeof parsed.time_used === "number" ? parsed.time_used : 0,
+            };
+        }
+        return null;
+    } catch {
+        return null;
+    }
+};
+
+const writeAttemptCache = (date: string, snapshot: AttemptSnapshot) => {
+    if (typeof window === "undefined") return;
+    try {
+        localStorage.setItem(
+            ATTEMPT_CACHE_KEY(date),
+            JSON.stringify({ ...snapshot, timestamp: Date.now() })
+        );
+    } catch {
+        /* quota exceeded — non-fatal */
+    }
+};
+
 // ── Reactions cache ──────────────────────────────────────
-// Written after every fetch AND after every optimistic toggle,
-// so the UI is instantly correct on next mount, even offline.
 const REACTIONS_CACHE_KEY = (date: string) => `trivia_reactions_${date}`;
 
 const readReactionsCache = (date: string): {
@@ -95,6 +197,7 @@ const writeReactionsCache = (
         /* quota exceeded — non-fatal */
     }
 };
+
 // ============================================================
 // SVG ICONS — outline when inactive, filled when active
 // ============================================================
@@ -159,7 +262,7 @@ const ClapIcon = ({ filled, className }: { filled: boolean; className?: string }
 );
 
 // ============================================================
-// REACTION BUTTON — SVG pill, no border, tinted when active
+// REACTION BUTTON
 // ============================================================
 const ReactionButton = memo(({
     type,
@@ -231,7 +334,7 @@ const ReactionButton = memo(({
 ReactionButton.displayName = "ReactionButton";
 
 // ============================================================
-// LEADERBOARD ITEM
+// LEADERBOARD ITEM — uses UserAvatar now
 // ============================================================
 const LeaderboardItem = memo(({
     student,
@@ -273,12 +376,13 @@ const LeaderboardItem = memo(({
         </div>
 
         <div className="relative mb-3">
-            <img
-                src={student.avatar_url || "/UsersAvatar.jpg"}
+            <UserAvatar
+                src={student.avatar_url}
+                name={student.name}
+                size="lg"
                 alt={student.name}
-                className={`w-16 h-16 rounded-full object-cover border-2 p-0.5 will-change-transform
+                className={`!w-16 !h-16 border-2 p-0.5 will-change-transform
                     ${idx === 0 ? "border-amber-400" : "border-transparent"}`}
-                loading="lazy"
             />
             {idx === 0 && (
                 <div className="absolute -bottom-1 -right-1 bg-white dark:bg-zinc-950 rounded-full p-1 shadow-sm">
@@ -306,7 +410,6 @@ const LeaderboardItem = memo(({
             </div>
         </div>
 
-        {/* Reaction row — no wrapper pill, each button owns its state */}
         <div className="flex items-center justify-center gap-1 mt-4 w-full border-0">
             <ReactionButton
                 type="like"
@@ -441,14 +544,7 @@ const TimeWarning = memo(({ timeLeft, onDismiss }: { timeLeft: number; onDismiss
 
 TimeWarning.displayName = "TimeWarning";
 
-// ============================================================
-// MAIN COMPONENT
-// ============================================================
-// ============================================================
-// MAIN COMPONENT
-// ============================================================
-
-// ── Trivia empty state — smart, offline-aware ─────────────
+// ── Trivia empty state — online-aware ─────────────────────
 const TriviaEmptyState = memo(({
     isOffline,
     onRetry,
@@ -466,7 +562,7 @@ const TriviaEmptyState = memo(({
         </h3>
         <p className="mt-1 text-[12px] text-muted-foreground leading-snug max-w-[34ch]">
             {isOffline
-                ? "Today's trivia needs an internet connection the first time. Once loaded, it stays available offline for the rest of the day."
+                ? "Daily trivia needs an internet connection. Reconnect to play today's challenge."
                 : "Today's questions haven't loaded. Tap try again."}
         </p>
 
@@ -498,7 +594,7 @@ export const DailyTriviaCard = () => {
     const { toast } = useToast();
     const [selfUserId, setSelfUserId] = useState<string | null>(null);
 
-    // Refs for performance
+    // Refs
     const isMounted = useRef(true);
     const isFetchingQuestions = useRef(false);
     const isFetchingTop = useRef(false);
@@ -515,52 +611,70 @@ export const DailyTriviaCard = () => {
     // Derived — `QUIZ_ID` is just today's date string
     const QUIZ_ID = today;
 
+    // ── Offline state — navigator.onLine + listeners ──
+    const [isOffline, setIsOffline] = useState<boolean>(() =>
+        typeof navigator !== "undefined" ? !navigator.onLine : false
+    );
+
+    // ── Questions are cached in localStorage, keyed by date ──
+    // Seed state from cache immediately so reopening is instant.
     const [questions, setQuestions] = useState<TriviaQuestion[]>(() =>
-        readCacheAny<TriviaQuestion[]>(`trivia_questions_${today}`) ?? []
+        readQuestionsCache(today) ?? []
     );
     const [answers, setAnswers] = useState<Record<string, string>>({});
     const [currentIndex, setCurrentIndex] = useState(0);
     const [started, setStarted] = useState(false);
     const [completed, setCompleted] = useState(false);
     const [timer, setTimer] = useState(5 * 60);
-    const [loading, setLoading] = useState(
-        () => (readCacheAny<TriviaQuestion[]>(`trivia_questions_${today}`)?.length ?? 0) === 0
-    );
+    // If we already have cached questions, we're not "loading" — render instantly.
+    const [loading, setLoading] = useState<boolean>(() => {
+        if (typeof window === "undefined") return true;
+        return readQuestionsCache(today) === null;
+    });
+
+    // ── Leaderboard + reactions: cached, offline-readable ──
     const [topStudents, setTopStudents] = useState<TopStudent[]>(() =>
         readCacheAny<TopStudent[]>(`trivia_top_${today}`) ?? []
     );
-    // Seed from cache synchronously so the very first paint already
-    // shows the user's liked/fired/clapped state — even offline.
     const [reactions, setReactions] = useState<Record<string, { like: number; fire: number; clap: number }>>(
         () => readReactionsCache(today)?.counts ?? {}
     );
     const [myReactions, setMyReactions] = useState<Record<string, string[]>>(
         () => readReactionsCache(today)?.mine ?? {}
     );
-    const [attemptedToday, setAttemptedToday] = useState(false);
-    const [timeUsedToday, setTimeUsedToday] = useState<number | null>(null);
-    const [savedScore, setSavedScore] = useState<{ correct_answers: number; total_questions: number } | null>(null);
+
+    // ── Attempt state — seeded from localStorage ──
+    const initialAttempt = typeof window !== "undefined"
+        ? readAttemptCache(today)
+        : null;
+    const [attemptedToday, setAttemptedToday] = useState(!!initialAttempt);
+    const [timeUsedToday, setTimeUsedToday] = useState<number | null>(
+        initialAttempt ? initialAttempt.time_used : null
+    );
+    const [savedScore, setSavedScore] = useState<{ correct_answers: number; total_questions: number } | null>(
+        initialAttempt
+            ? {
+                correct_answers: initialAttempt.correct_answers,
+                total_questions: initialAttempt.total_questions,
+            }
+            : null
+    );
+    const [initialCompleted] = useState(!!initialAttempt);
+
     const startTimeRef = useRef<number>(0);
     const [completedAt, setCompletedAt] = useState<string | null>(null);
     const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
-    // Skeleton only if we've never cached the top list today.
-    // Show the skeleton if we've never fetched the leaderboard today.
-    // A cached empty array (nobody's played yet) counts as "fetched" —
-    // so we don't flash the skeleton on repeat visits. But a *stale*
-    // empty cache should still be treated as "checking" — hence the
-    // TTL check inside the initializer.
     const [topLoading, setTopLoading] = useState(() => {
         if (typeof window === "undefined") return true;
         const raw = localStorage.getItem(`trivia_top_${today}`);
-        if (!raw) return true;                    // no cache at all → skeleton
+        if (!raw) return true;
         try {
             const parsed = JSON.parse(raw);
             const age = Date.now() - (parsed.timestamp ?? 0);
             if (age > CACHE_DURATION) {
-                // stale — if it's empty, we don't know yet, show skeleton
                 return Array.isArray(parsed.data) ? parsed.data.length === 0 : true;
             }
-            return false;                          // fresh cache → no skeleton
+            return false;
         } catch {
             return true;
         }
@@ -570,7 +684,15 @@ export const DailyTriviaCard = () => {
 
     const currentQuestion = questions[currentIndex];
 
-    // Memoized computed values
+    // If we seeded as completed, also set completed = true so results render.
+    useEffect(() => {
+        if (initialCompleted && !completed) {
+            setCompleted(true);
+            setAttemptedToday(true);
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+
     const scorePercentage = useMemo(() =>
         savedScore ? Math.round((savedScore.correct_answers / savedScore.total_questions) * 100) : 0,
         [savedScore]
@@ -590,7 +712,7 @@ export const DailyTriviaCard = () => {
     }, [scorePercentage]);
 
     // ============================================
-    // Auth bootstrap — MUST run before reactions fetch
+    // Auth bootstrap
     // ============================================
     useEffect(() => {
         isMounted.current = true;
@@ -606,6 +728,20 @@ export const DailyTriviaCard = () => {
         };
     }, []);
 
+    // ============================================
+    // Offline listeners
+    // ============================================
+    useEffect(() => {
+        const handleOnline = () => setIsOffline(false);
+        const handleOffline = () => setIsOffline(true);
+        window.addEventListener("online", handleOnline);
+        window.addEventListener("offline", handleOffline);
+        return () => {
+            window.removeEventListener("online", handleOnline);
+            window.removeEventListener("offline", handleOffline);
+        };
+    }, []);
+
     const formatTimeReadable = useCallback((sec: number) => {
         const minutes = Math.floor(sec / 60);
         const seconds = sec % 60;
@@ -613,17 +749,16 @@ export const DailyTriviaCard = () => {
         const secText = seconds > 0 ? `${seconds} second${seconds > 1 ? "s" : ""}` : "";
         return [minText, secText].filter(Boolean).join(" and ");
     }, []);
+
     // ============================================
-    // Midnight rollover — advance `today` when the date changes
+    // Midnight rollover
     // ============================================
     useEffect(() => {
         const check = () => {
             const now = new Date().toISOString().slice(0, 10);
             if (now !== today) setToday(now);
         };
-        // Cheap poll — minute-level precision is enough
         const interval = setInterval(check, 60_000);
-        // Also check on focus/tab return (user might have been away overnight)
         window.addEventListener("focus", check);
         document.addEventListener("visibilitychange", check);
         return () => {
@@ -632,59 +767,43 @@ export const DailyTriviaCard = () => {
             document.removeEventListener("visibilitychange", check);
         };
     }, [today]);
+
     // ============================================
-    // Load questions — cache first, network second
+    // EFFECT A — Questions loader. Deps: [today] only.
+    // Cache-first: if trivia_questions_${today} exists, render from it
+    // and skip the RPC entirely. On a fresh day, fetch and cache.
     // ============================================
     useEffect(() => {
-        async function loadQuestions() {
-            if (isFetchingQuestions.current) return;
-            isFetchingQuestions.current = true;
+        let cancelled = false;
 
-            const cacheKey = `trivia_questions_${today}`;
-
-            // ✅ WhatsApp-style: paint cache instantly (any age), then refresh
-            // silently in the background only if stale.
-            const cached = readCacheAny<TriviaQuestion[]>(cacheKey);
-            if (cached && cached.length > 0) {
-                if (isMounted.current) {
-                    setQuestions(cached);
-                    setLoading(false);
-                }
+        // Seed from cache immediately (covers rollover too).
+        const cached = readQuestionsCache(today);
+        if (cached) {
+            if (isMounted.current) {
+                setQuestions(cached);
+                setLoading(false);
             }
+            return; // no RPC needed — cache is the mirror of the DB
+        }
 
-            // Check TTL to decide whether a refetch is even needed.
-            let needsRefetch = true;
-            const stored = localStorage.getItem(cacheKey);
-            if (stored) {
-                try {
-                    const parsed = JSON.parse(stored);
-                    if (Array.isArray(parsed.data) && parsed.data.length > 0 &&
-                        Date.now() - (parsed.timestamp ?? 0) < CACHE_DURATION) {
-                        needsRefetch = false;
-                    }
-                } catch { /* ignore */ }
-            }
+        // No cache — need to fetch. Only possible when online.
+        if (isFetchingQuestions.current) return;
+        isFetchingQuestions.current = true;
+        if (isMounted.current) setLoading(true);
 
-            if (!needsRefetch) {
-                isFetchingQuestions.current = false;
-                return;
-            }
-
-            if (isMounted.current && !cached) setLoading(true);
-
+        async function fetchQuestions() {
             try {
                 const { data, error } = await supabase.rpc("get_daily_trivia_questions", {
                     p_date: today,
                     p_limit: 15,
                 });
 
-                if (!error && data && data.length > 0 && isMounted.current) {
+                if (cancelled || !isMounted.current) return;
+
+                if (!error && data && data.length > 0) {
                     setQuestions(data);
-                    localStorage.setItem(
-                        cacheKey,
-                        JSON.stringify({ data, timestamp: Date.now(), date: today })
-                    );
-                } else if (isMounted.current) {
+                    writeQuestionsCache(today, data);
+                } else {
                     setQuestions([]);
                 }
             } catch (err) {
@@ -694,87 +813,82 @@ export const DailyTriviaCard = () => {
                 if (isMounted.current) setLoading(false);
                 isFetchingQuestions.current = false;
             }
-
-            // ── Pre-fetch tomorrow's trivia (best-effort, online only) ──
-            // Caches tomorrow's questions so the user can open the app
-            // offline tomorrow morning and still have trivia to play.
-            // Silent — never blocks today's render, never surfaces errors.
-            if (typeof navigator !== "undefined" && navigator.onLine) {
-                const tomorrow = new Date(Date.now() + 86_400_000)
-                    .toISOString()
-                    .slice(0, 10);
-                const tomorrowKey = `trivia_questions_${tomorrow}`;
-
-                // Skip if already cached — avoids one RPC per visit
-                if (!localStorage.getItem(tomorrowKey)) {
-                    try {
-                        const { data: tomorrowData, error: tomorrowErr } =
-                            await supabase.rpc("get_daily_trivia_questions", {
-                                p_date: tomorrow,
-                                p_limit: 15,
-                            });
-                        if (
-                            !tomorrowErr &&
-                            tomorrowData?.length &&
-                            isMounted.current
-                        ) {
-                            localStorage.setItem(
-                                tomorrowKey,
-                                JSON.stringify({
-                                    data: tomorrowData,
-                                    timestamp: Date.now(),
-                                    date: tomorrow,
-                                })
-                            );
-                        }
-                    } catch {
-                        /* best-effort — silent */
-                    }
-                }
-            }
         }
-        loadQuestions();
+
+        fetchQuestions();
+        return () => { cancelled = true; };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [today]);
 
     // ============================================
-    // Fetch leaderboard (students) — cache first, network second
+    // EFFECT B — Attempt checker. Deps: [today, selfUserId].
+    // Runs when auth resolves. Queries daily_trivia_results for
+    // (user_id, today). Does NOT touch questions.
+    // ============================================
+    useEffect(() => {
+        let cancelled = false;
+
+        async function checkAttempt() {
+            if (!selfUserId) return;
+            if (attemptedToday) return; // already seeded from cache
+
+            try {
+                const { data: myAttempt, error } = await supabase
+                    .from("daily_trivia_results")
+                    .select("correct_answers, total_questions, time_used")
+                    .eq("user_id", selfUserId)
+                    .eq("attempt_date", today)
+                    .maybeSingle();
+
+                if (cancelled || !isMounted.current) return;
+                if (error) return;
+
+                if (myAttempt) {
+                    setSavedScore({
+                        correct_answers: myAttempt.correct_answers,
+                        total_questions: myAttempt.total_questions,
+                    });
+                    setTimeUsedToday(myAttempt.time_used ?? 0);
+                    setAttemptedToday(true);
+                    setCompleted(true);
+                    writeAttemptCache(today, {
+                        correct_answers: myAttempt.correct_answers,
+                        total_questions: myAttempt.total_questions,
+                        time_used: myAttempt.time_used ?? 0,
+                    });
+                }
+            } catch {
+                /* offline or network error — non-fatal, cache is the fallback */
+            }
+        }
+
+        checkAttempt();
+        return () => { cancelled = true; };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [today, selfUserId]);
+
+    // ============================================
+    // Fetch leaderboard — cache-first
     // ============================================
     const fetchTop = useCallback(async () => {
         if (!isMounted.current || isFetchingTop.current) return;
 
         const cacheKey = `trivia_top_${today}`;
 
-        // ── 1. Paint from disk instantly (any age) ──────────────────
         const cached = readCacheAny<TopStudent[]>(cacheKey);
         if (Array.isArray(cached)) {
             if (isMounted.current) {
                 setTopStudents(cached);
-                // Only hide the skeleton if we have rows OR the cache is fresh.
-                const storedForFreshness = localStorage.getItem(cacheKey);
-                let isFresh = false;
-                if (storedForFreshness) {
-                    try {
-                        const p = JSON.parse(storedForFreshness);
-                        isFresh = Date.now() - (p.timestamp ?? 0) < CACHE_DURATION;
-                    } catch { /* ignore */ }
-                }
-                if (cached.length > 0 || isFresh) {
+                if (cached.length > 0 || isCacheFresh(cacheKey)) {
                     setTopLoading(false);
                 }
             }
         }
 
-        // ── 2. Check TTL — skip network if still fresh ──────────────
-        const stored = localStorage.getItem(cacheKey);
-        if (stored) {
-            try {
-                const parsed = JSON.parse(stored);
-                if (Array.isArray(parsed.data) &&
-                    Date.now() - (parsed.timestamp ?? 0) < CACHE_DURATION) {
-                    isFetchingTop.current = false;
-                    return; // fresh → no network, no skeleton
-                }
-            } catch { /* ignore */ }
+        if (isCacheFresh(cacheKey)) {
+            isFetchingTop.current = false;
+            setTopLoading(false);
+            return;
         }
 
         isFetchingTop.current = true;
@@ -789,17 +903,12 @@ export const DailyTriviaCard = () => {
 
             if (!isMounted.current) return;
 
-            // ── 3. Empty result → cache empty so next mount is instant ─
             if (!results || results.length === 0) {
                 setTopStudents([]);
-                localStorage.setItem(cacheKey, JSON.stringify({
-                    data: [],
-                    timestamp: Date.now(),
-                }));
+                writeCache(cacheKey, []);
                 return;
             }
 
-            // ── 4. Fetch profiles for the top 10 ────────────────────
             const ids = results.map((r) => r.user_id);
             const { data: profiles } = await supabase
                 .from("profiles")
@@ -825,13 +934,9 @@ export const DailyTriviaCard = () => {
             });
 
             setTopStudents(leaderboardData);
-            localStorage.setItem(cacheKey, JSON.stringify({
-                data: leaderboardData,
-                timestamp: Date.now(),
-            }));
+            writeCache(cacheKey, leaderboardData);
         } catch (err) {
             console.error("❌ Leaderboard fetch failed:", err);
-            // Keep whatever's on screen
         } finally {
             isFetchingTop.current = false;
             if (isMounted.current) setTopLoading(false);
@@ -839,11 +944,11 @@ export const DailyTriviaCard = () => {
     }, [today]);
 
     // ============================================
-    // Fetch reactions — separate, runs when selfUserId resolves
+    // Fetch reactions — runs when selfUserId resolves
     // ============================================
     const fetchReactions = useCallback(async () => {
         if (!isMounted.current) return;
-        if (!selfUserId) return; // can't know which are "mine" until auth resolves
+        if (!selfUserId) return;
 
         try {
             const { data: reactionData, error } = await supabase
@@ -879,8 +984,6 @@ export const DailyTriviaCard = () => {
             writeReactionsCache(today, counts, mine);
         } catch (err) {
             console.error("❌ Reactions fetch failed (non-critical):", err);
-            // Offline / network failure — the cache-seeded state from
-            // the initial mount is already correct. Nothing to do.
         }
     }, [today, selfUserId]);
 
@@ -898,53 +1001,43 @@ export const DailyTriviaCard = () => {
     }, [fetchReactions]);
 
     // ============================================
-    // Retry loading when connection returns
+    // Retry leaderboard + reactions on reconnect
+    // Questions are cached; if cache is empty and we're online again,
+    // the questions effect will not re-run on its own (deps [today]),
+    // so the user taps "Try again" in the empty state.
     // ============================================
     useEffect(() => {
         const handleOnline = () => {
-            console.log("🌐 Connection restored - retrying data fetch");
+            console.log("🌐 Connection restored - retrying leaderboard + reactions");
             fetchTop();
             fetchReactions();
-
-            if (questions.length === 0 && !isFetchingQuestions.current) {
-                setLoading(true);
-                (async () => {
-                    try {
-                        const { data, error } = await supabase.rpc("get_daily_trivia_questions", {
-                            p_date: today,
-                            p_limit: 15,
-                        });
-                        if (!error && data?.length && isMounted.current) {
-                            setQuestions(data);
-                            localStorage.setItem(
-                                `trivia_questions_${today}`,
-                                JSON.stringify({ data, timestamp: Date.now(), date: today })
-                            );
-                        }
-                    } finally {
-                        if (isMounted.current) setLoading(false);
-                    }
-                })();
-            }
         };
 
         window.addEventListener('online', handleOnline);
         return () => window.removeEventListener('online', handleOnline);
-    }, [questions.length, fetchTop, fetchReactions, today]);
+    }, [fetchTop, fetchReactions]);
 
-    // Cache janitor — removes yesterday's trivia keys
+    // Cache janitor — removes yesterday's keys. Runs on mount
+    // AND on date change so midnight rollover cleans up immediately.
     useEffect(() => {
         const cleanOldCache = () => {
             const todayKey = new Date().toISOString().slice(0, 10);
-            for (let i = 0; i < localStorage.length; i++) {
+            for (let i = localStorage.length - 1; i >= 0; i--) {
                 const key = localStorage.key(i);
-                if (key?.startsWith('trivia_') && !key.includes(todayKey)) {
+                if (
+                    key &&
+                    (key.startsWith('trivia_top_') ||
+                        key.startsWith('trivia_reactions_') ||
+                        key.startsWith('trivia_attempt_') ||
+                        key.startsWith('trivia_questions_')) &&
+                    !key.includes(todayKey)
+                ) {
                     localStorage.removeItem(key);
                 }
             }
         };
         cleanOldCache();
-    }, []);
+    }, [today]);
 
     // ============================================
     // Timer + auto-submit
@@ -1083,9 +1176,6 @@ export const DailyTriviaCard = () => {
         const todayString = today;
         const alreadyReacted = myReactions[targetUserId]?.includes(reaction) || false;
 
-        // Optimistic update
-        // Optimistic update — and persist immediately so the next
-        // mount (even offline) reflects this state.
         let nextMine: Record<string, string[]> = {};
         let nextCounts: Record<string, { like: number; fire: number; clap: number }> = {};
 
@@ -1112,9 +1202,6 @@ export const DailyTriviaCard = () => {
             return next;
         });
 
-        // Write the cache synchronously — before the network call.
-        // If the network fails, the cache is still correct (matches
-        // what the user sees on screen).
         writeReactionsCache(today, nextCounts, nextMine);
 
         try {
@@ -1136,10 +1223,6 @@ export const DailyTriviaCard = () => {
                         attempt_date: todayString,
                         reaction,
                     }, {
-                        // ✅ Matches the 4-column unique constraint.
-                        // If your DB only has a 3-column unique (one reaction
-                        // per target per day), change this to:
-                        //   onConflict: "reactor_id,target_user_id,attempt_date"
                         onConflict: "reactor_id,target_user_id,attempt_date,reaction",
                     });
                 if (error) throw error;
@@ -1147,8 +1230,6 @@ export const DailyTriviaCard = () => {
         } catch (error) {
             console.error("Reaction failed:", error);
 
-            // Roll back optimistic update — AND the cache, so the
-            // next mount doesn't show a phantom reaction.
             let rolledMine: Record<string, string[]> = {};
             let rolledCounts: Record<string, { like: number; fire: number; clap: number }> = {};
 
@@ -1198,6 +1279,15 @@ export const DailyTriviaCard = () => {
         );
 
         const timeUsed = Math.floor((Date.now() - startTimeRef.current) / 1000);
+
+        // Persist the attempt to localStorage IMMEDIATELY — before the
+        // network call. If the network fails, the user still sees the
+        // results screen now and on next open (offline-safe).
+        writeAttemptCache(today, {
+            correct_answers: correctCount,
+            total_questions: questions.length,
+            time_used: timeUsed,
+        });
 
         const { error } = await supabase
             .from("daily_trivia_results")
@@ -1267,6 +1357,28 @@ export const DailyTriviaCard = () => {
         `${Math.floor(sec / 60).toString().padStart(2, "0")}:${(sec % 60).toString().padStart(2, "0")}`,
         []);
 
+    // Retry handler for the empty state — fetches questions and caches them.
+    const retryQuestions = useCallback(async () => {
+        if (isFetchingQuestions.current) return;
+        isFetchingQuestions.current = true;
+        if (isMounted.current) setLoading(true);
+        try {
+            const { data, error } = await supabase.rpc("get_daily_trivia_questions", {
+                p_date: today,
+                p_limit: 15,
+            });
+            if (!error && data?.length && isMounted.current) {
+                setQuestions(data);
+                writeQuestionsCache(today, data);
+            } else if (isMounted.current) {
+                setQuestions([]);
+            }
+        } finally {
+            if (isMounted.current) setLoading(false);
+            isFetchingQuestions.current = false;
+        }
+    }, [today]);
+
     return (
         <div className="relative select-none overflow-x-hidden">
             <Card className="overflow-hidden relative bg-white dark:bg-background mt-0">
@@ -1303,30 +1415,10 @@ export const DailyTriviaCard = () => {
                         <div className="flex justify-center items-center py-12">
                             <div className="w-8 h-8 border-3 border-blue-500 border-t-transparent rounded-full animate-spin"></div>
                         </div>
-                    ) : questions.length === 0 ? (
+                    ) : completed && savedScore ? null : questions.length === 0 ? (
                         <TriviaEmptyState
-                            isOffline={typeof navigator !== "undefined" && !navigator.onLine}
-                            onRetry={() => {
-                                // re-run the RPC — same logic as the online-recovery handler
-                                if (isMounted.current) setLoading(true);
-                                (async () => {
-                                    try {
-                                        const { data, error } = await supabase.rpc("get_daily_trivia_questions", {
-                                            p_date: today,
-                                            p_limit: 15,
-                                        });
-                                        if (!error && data?.length && isMounted.current) {
-                                            setQuestions(data);
-                                            localStorage.setItem(
-                                                `trivia_questions_${today}`,
-                                                JSON.stringify({ data, timestamp: Date.now(), date: today })
-                                            );
-                                        }
-                                    } finally {
-                                        if (isMounted.current) setLoading(false);
-                                    }
-                                })();
-                            }}
+                            isOffline={isOffline}
+                            onRetry={retryQuestions}
                         />
                     ) : !completed ? (
                         <div className="w-full min-h-[200px]">
@@ -1438,20 +1530,27 @@ export const DailyTriviaCard = () => {
                     </div>
 
                     {!started && !completed && (
-                        <div className="mt-2 flex items-center justify-center gap-3">
-                            <Badge
-                                variant="secondary"
-                                className="h-11 px-5 rounded-xl text-sm font-bold flex items-center justify-center"
-                            >
-                                {questions.length} Questions
-                            </Badge>
-                            <Button
-                                className="px-8 h-11 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm"
-                                disabled={loading || attemptedToday || !selfUserId}
-                                onClick={startTrivia}
-                            >
-                                {attemptedToday ? "Already Completed Today" : "Start Daily Trivia"}
-                            </Button>
+                        <div className="mt-2 flex flex-col items-center justify-center gap-1">
+                            <div className="flex items-center justify-center gap-3">
+                                <Badge
+                                    variant="secondary"
+                                    className="h-11 px-5 rounded-xl text-sm font-bold flex items-center justify-center"
+                                >
+                                    {questions.length} Questions
+                                </Badge>
+                                <Button
+                                    className="px-8 h-11 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm"
+                                    disabled={loading || attemptedToday || !selfUserId || questions.length === 0 || isOffline}
+                                    onClick={startTrivia}
+                                >
+                                    {attemptedToday ? "Already Completed Today" : "Start Daily Trivia"}
+                                </Button>
+                            </div>
+                            {isOffline && questions.length > 0 && (
+                                <p className="text-[11px] text-muted-foreground mt-1">
+                                    You're offline — reconnect to play today's challenge.
+                                </p>
+                            )}
                         </div>
                     )}
 

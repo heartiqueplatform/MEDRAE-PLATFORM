@@ -1,8 +1,12 @@
-"use client";
-import React from "react";
+// src/components/musicplayer/EpisodeRow.tsx
+
+import React, { useEffect, useState } from "react";
 import { Play, CheckCircle2, X, Download, AlertCircle, EyeOff } from "lucide-react";
 import { ReactionIcon } from "./ReactionIcon";
 import { fmtTime, fmtDate, fmtBytes } from "./utils";
+
+const R = 22;
+const C = 2 * Math.PI * R;
 
 export const EpisodeRow = React.memo(function EpisodeRow({
     track, index, isActive, isPlaying, onSelect, isAdmin, onHide,
@@ -41,10 +45,17 @@ export const EpisodeRow = React.memo(function EpisodeRow({
     onRemoveDownload?: () => void;
     downloadSize?: number;
 }) {
-    const R = 22;
-    const C = 2 * Math.PI * R;
+    const [imgError, setImgError] = useState(false);
+
+    // Reset the error state if the track's artwork changes (e.g. row reused).
+    useEffect(() => {
+        setImgError(false);
+    }, [track.artwork]);
+
     const clampedProgress = Math.max(0, Math.min(1, progress));
     const dashOffset = C * (1 - clampedProgress);
+
+    const showArtwork = !!track.artwork && !imgError;
 
     return (
         <div
@@ -55,8 +66,15 @@ export const EpisodeRow = React.memo(function EpisodeRow({
         >
             <button onClick={onSelect} className="w-full flex items-start gap-3 px-4 py-3.5 md:py-3 text-left">
                 <div className="relative shrink-0 w-16 h-16 rounded-full overflow-hidden bg-gh-l-hover dark:bg-gh-hover">
-                    {track.artwork ? (
-                        <img src={track.artwork} alt="" loading="lazy" decoding="async" className="w-full h-full object-cover" />
+                    {showArtwork ? (
+                        <img
+                            src={track.artwork}
+                            alt=""
+                            loading="lazy"
+                            decoding="async"
+                            className="w-full h-full object-cover"
+                            onError={() => setImgError(true)}
+                        />
                     ) : (
                         <div className="w-full h-full flex items-center justify-center text-gh-l-muted dark:text-gh-muted text-[10px]">
                             {index + 1}

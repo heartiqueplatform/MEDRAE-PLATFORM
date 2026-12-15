@@ -8,9 +8,9 @@ import { supabase } from "@/lib/supabaseClient";
 import { playSound, initSound } from "@/lib/soundManager";
 import { useSearchParams } from "react-router-dom";
 import { useFollowingList } from "@/hooks/useFollowingList";
-import { useConnectivity } from "@/context/ConnectivityContext"; // 👈 same as last-minute
+import { useConnectivity } from "@/context/ConnectivityContext";
 
-import { loadCache, saveCache, readSchoolSlug } from "./cache";
+import { loadCache, saveCache, readSchoolSlug, isCacheFresh } from "./cache";
 import {
     PLAYERS_CACHE_KEY,
     CHALLENGES_CACHE_KEY,
@@ -24,7 +24,7 @@ import type { ChallengeTab } from "./types";
 export function useChallengeEngine() {
     const session = useSession();
     const user = session?.user;
-    const { isOnline } = useConnectivity(); // 👈
+    const { isOnline } = useConnectivity();
 
     const [currentQIndex, setCurrentQIndex] = useState(0);
     const [challenges, setChallenges] = useState<any[]>(() => {
@@ -49,7 +49,6 @@ export function useChallengeEngine() {
     const [timeLeft, setTimeLeft] = useState(0);
     const [showSubmitModal, setShowSubmitModal] = useState(false);
 
-    // ─── Initial loading: if offline or cached, don't spin forever ───
     const [loading, setLoading] = useState(() => {
         if (typeof window === "undefined") return false;
         const cachedPlayers = loadCache(PLAYERS_CACHE_KEY);
@@ -81,7 +80,6 @@ export function useChallengeEngine() {
 
     const [initialTab, setInitialTab] = useState<ChallengeTab>("find");
 
-    // ─── OFFLINE: instantly resolve loading (never stuck on spinner) ───
     useEffect(() => {
         if (!isOnline) {
             setLoading(false);
@@ -110,9 +108,11 @@ export function useChallengeEngine() {
     const submitGuardRef = useRef(false);
     const sendingRef = useRef(false);
 
+    const pendingChallengesRef = useRef(false);
+    const pendingPlayersRef = useRef(false);
+
     const { isFollowing } = useFollowingList();
 
-    // Load pinned users from cache on mount
     useEffect(() => {
         const cached = loadCache(PLAYERS_CACHE_KEY);
         if (cached) {
@@ -121,7 +121,6 @@ export function useChallengeEngine() {
         }
     }, []);
 
-    // Toggle pin for a user
     const togglePin = useCallback((userId: string) => {
         playSound("ui-tap");
 
@@ -154,7 +153,6 @@ export function useChallengeEngine() {
         });
     }, []);
 
-    // Body scroll lock for overlays
     useEffect(() => {
         if (showWinOverlay || showLossOverlay || activeChallenge) {
             document.body.style.overflow = "hidden";
@@ -169,33 +167,61 @@ export function useChallengeEngine() {
 
     const fetchChallenges = useCallback(async () => {
         if (!user) return;
-        if (!isOnline) return; // 👈 no network when offline
+        if (!isOnline) return;
 
+        if (isCacheFresh(CHALLENGES_CACHE_KEY)) return;
+
+        if (pendingChallengesRef.current) return;
+
+        pendingChallengesRef.current = true;
         try {
-            const { data } = await supabase
+            const { data, error } = await supabase
                 .from("challenges")
                 .select(
-                    `*, from_user:from_user_id (name, username, avatar_url), to_user:to_user_id (name, username, avatar_url)`
+                    `
+                    id,
+                    from_user_id,
+                    to_user_id,
+                    question_ids,
+                    score_to_beat,
+                    opponent_score,
+                    winner_id,
+                    status,
+                    completed_at,
+                    from_user:from_user_id (name, username, avatar_url),
+                    to_user:to_user_id (name, username, avatar_url)
+                    `
                 )
                 .or(`from_user_id.eq.${user.id},to_user_id.eq.${user.id}`)
                 .order("completed_at", { ascending: false })
                 .limit(100);
+
+            if (error) {
+                if (isOnline) console.error("Error fetching challenges:", error);
+                return;
+            }
 
             if (data) {
                 setChallenges(data || []);
                 saveCache(CHALLENGES_CACHE_KEY, data || []);
             }
         } catch (err) {
-            console.error("Error fetching challenges:", err);
+            if (isOnline) console.error("Error fetching challenges:", err);
+        } finally {
+            pendingChallengesRef.current = false;
         }
     }, [user, isOnline]);
 
     const fetchPlayers = useCallback(async () => {
         if (!user) return;
-        if (!isOnline) return; // 👈 no network when offline
+        if (!isOnline) return;
 
+        if (isCacheFresh(PLAYERS_CACHE_KEY)) return;
+
+        if (pendingPlayersRef.current) return;
+
+        pendingPlayersRef.current = true;
         try {
-            /* ---------- 1. resolve my campus slug (self-heal from DB) ---------- */
             let mySchoolSlug = readSchoolSlug();
 
             if (!mySchoolSlug) {
@@ -218,7 +244,6 @@ export function useChallengeEngine() {
                 }
             }
 
-            /* ---------- 2. fetch all players with institution ---------- */
             const { data, error } = await supabase
                 .from("profiles")
                 .select("user_id, name, username, avatar_url, is_online, institution")
@@ -226,9 +251,11 @@ export function useChallengeEngine() {
                 .order("name", { ascending: true })
                 .limit(200);
 
-            if (error || !data) return;
+            if (error || !data) {
+                if (error && isOnline) console.error("Error fetching players:", error);
+                return;
+            }
 
-            /* ---------- 3. preserve pins ---------- */
             const existingCache = loadCache(PLAYERS_CACHE_KEY);
             const pinMap = new Map();
             if (existingCache) {
@@ -242,7 +269,6 @@ export function useChallengeEngine() {
                 });
             }
 
-            /* ---------- 4. tag each player ---------- */
             const mergedData = data.map((player: any) => ({
                 ...player,
                 is_pinned: pinMap.has(player.user_id),
@@ -250,7 +276,6 @@ export function useChallengeEngine() {
                 is_same_school: !!mySchoolSlug && player.institution === mySchoolSlug,
             }));
 
-            /* ---------- 5. cache ---------- */
             const cacheData = mergedData.map((p: any) => ({
                 user_id: p.user_id,
                 name: p.name,
@@ -267,28 +292,48 @@ export function useChallengeEngine() {
             setPlayers(mergedData);
             setPinnedUsers(mergedData.filter((p: any) => p.is_pinned));
         } catch (err) {
-            console.error("Error fetching players:", err);
+            if (isOnline) console.error("Error fetching players:", err);
+        } finally {
+            pendingPlayersRef.current = false;
         }
     }, [user, isOnline]);
 
     const handleManualUpdate = useCallback(async () => {
         if (isUpdating) return;
-        if (!isOnline) return; // 👈 no-op when offline
+        if (!isOnline) return;
 
         setIsUpdating(true);
         playSound("ui-tap");
 
         try {
+            try {
+                localStorage.removeItem(CHALLENGES_CACHE_KEY + "_ts");
+                localStorage.removeItem(PLAYERS_CACHE_KEY + "_ts");
+            } catch { /* */ }
+
+            try {
+                const patch = (key: string) => {
+                    const raw = localStorage.getItem(key);
+                    if (!raw) return;
+                    const parsed = JSON.parse(raw);
+                    if (parsed && typeof parsed === "object") {
+                        parsed.timestamp = 0;
+                        localStorage.setItem(key, JSON.stringify(parsed));
+                    }
+                };
+                patch(CHALLENGES_CACHE_KEY);
+                patch(PLAYERS_CACHE_KEY);
+            } catch { /* */ }
+
             await Promise.all([fetchChallenges(), fetchPlayers()]);
             if (navigator.vibrate) navigator.vibrate(50);
         } catch (err) {
-            console.error("Error updating data:", err);
+            if (isOnline) console.error("Error updating data:", err);
         } finally {
             setIsUpdating(false);
         }
     }, [fetchChallenges, fetchPlayers, isUpdating, isOnline]);
 
-    // Initial data load - only on mount, no auto-refresh
     useEffect(() => {
         if (!user) return;
 
@@ -311,7 +356,6 @@ export function useChallengeEngine() {
             setIsInitialLoad(false);
         }
 
-        // 👇 if offline, don't call network — resolve loading immediately
         if (!isOnline) {
             setLoading(false);
             setIsInitialLoad(false);
@@ -328,13 +372,12 @@ export function useChallengeEngine() {
         })();
     }, [user, fetchPlayers, fetchChallenges, isOnline]);
 
-    // Auto-refresh on visibility / focus (debounced) — skip when offline
     useEffect(() => {
         let debounce: ReturnType<typeof setTimeout> | null = null;
 
         const handleAutoRefresh = () => {
             if (document.visibilityState !== "visible" || !user) return;
-            if (!isOnline) return; // 👈
+            if (!isOnline) return;
 
             if (debounce) clearTimeout(debounce);
             debounce = setTimeout(() => {
@@ -361,7 +404,6 @@ export function useChallengeEngine() {
         async (targetUserId: string) => {
             if (sendingRef.current) return;
 
-            // 👇 block when offline — battle requires internet
             if (!isOnline) {
                 playSound("ui-tap");
                 if (navigator.vibrate) navigator.vibrate([30, 40, 30]);
@@ -440,7 +482,6 @@ export function useChallengeEngine() {
 
     const acceptChallenge = useCallback(
         async (challenge: any) => {
-            // 👇 block when offline
             if (!isOnline) {
                 if (navigator.vibrate) navigator.vibrate([30, 40, 30]);
                 window.alert(
@@ -481,7 +522,6 @@ export function useChallengeEngine() {
         async (challengeId: string) => {
             playSound("ui-tap");
             if (!isOnline) {
-                // Optimistically remove from local list even offline
                 setChallenges((prev) => prev.filter((c) => c.id !== challengeId));
                 return;
             }
@@ -489,26 +529,40 @@ export function useChallengeEngine() {
                 .from("challenges")
                 .delete()
                 .eq("id", challengeId);
-            if (error) console.error(error);
-            else await fetchChallenges();
+            if (error) {
+                if (isOnline) console.error(error);
+            } else {
+                try {
+                    const raw = localStorage.getItem(CHALLENGES_CACHE_KEY);
+                    if (raw) {
+                        const parsed = JSON.parse(raw);
+                        if (parsed && typeof parsed === "object") {
+                            parsed.timestamp = 0;
+                            localStorage.setItem(
+                                CHALLENGES_CACHE_KEY,
+                                JSON.stringify(parsed)
+                            );
+                        }
+                    }
+                } catch { /* */ }
+                await fetchChallenges();
+            }
         },
         [fetchChallenges, isOnline]
     );
 
-    // Reset the guard whenever the duel param changes
     useEffect(() => {
         if (duelTarget) {
             duelHandledRef.current = false;
         }
     }, [duelTarget]);
 
-    // Deep-link: auto-start duel when ?duel=<userId> is present
     useEffect(() => {
         if (!duelTarget) return;
         if (activeChallenge) return;
         if (!players.length) return;
         if (duelHandledRef.current) return;
-        if (!isOnline) return; // 👈 don't auto-start offline
+        if (!isOnline) return;
 
         const opponent = players.find((p: any) => p.user_id === duelTarget);
         if (!opponent) return;
@@ -621,7 +675,6 @@ export function useChallengeEngine() {
 
             if (activeChallenge.status === "self") {
                 if (!isOnline) {
-                    // Offline: skip server, just clear state
                     console.warn("Offline: challenge submission skipped");
                 } else {
                     const { error } = await supabase.from("challenges").insert({
@@ -632,14 +685,29 @@ export function useChallengeEngine() {
                         status: "pending",
                     });
 
-                    if (!error) {
+                    if (error) {
+                        console.error("Error inserting challenge:", error);
+                    } else {
                         playSound("notification");
+                        try {
+                            const raw = localStorage.getItem(CHALLENGES_CACHE_KEY);
+                            if (raw) {
+                                const parsed = JSON.parse(raw);
+                                if (parsed && typeof parsed === "object") {
+                                    parsed.timestamp = 0;
+                                    localStorage.setItem(
+                                        CHALLENGES_CACHE_KEY,
+                                        JSON.stringify(parsed)
+                                    );
+                                }
+                            }
+                        } catch { /* */ }
                         await fetchChallenges();
                     }
                 }
             } else {
                 if (isOnline) {
-                    await supabase
+                    const { error } = await supabase
                         .from("challenges")
                         .update({
                             opponent_score: score,
@@ -648,33 +716,54 @@ export function useChallengeEngine() {
                                 score > (activeChallenge.score_to_beat || 0)
                                     ? user?.id
                                     : activeChallenge.from_user_id,
-                            completed_at: new Date(),
+                            completed_at: new Date().toISOString(),
                         })
                         .eq("id", activeChallenge.id);
 
+                    if (error) {
+                        console.error("Error updating challenge:", error);
+                        submitGuardRef.current = false;
+                        return;
+                    }
+
+                    try {
+                        const raw = localStorage.getItem(CHALLENGES_CACHE_KEY);
+                        if (raw) {
+                            const parsed = JSON.parse(raw);
+                            if (parsed && typeof parsed === "object") {
+                                parsed.timestamp = 0;
+                                localStorage.setItem(
+                                    CHALLENGES_CACHE_KEY,
+                                    JSON.stringify(parsed)
+                                );
+                            }
+                        }
+                    } catch { /* */ }
                     await fetchChallenges();
                 }
             }
         } finally {
-            setActiveChallenge(null);
-            setTempQuestions([]);
-            setPendingTargetUser(null);
-            setAnswers([]);
-            setCurrentQIndex(0);
-            setTimerWarningPlayed(false);
-            submitGuardRef.current = false;
+            if (submitGuardRef.current === true) {
+                setActiveChallenge(null);
+                setTempQuestions([]);
+                setPendingTargetUser(null);
+                setAnswers([]);
+                setCurrentQIndex(0);
+                setTimerWarningPlayed(false);
 
-            if (beepIntervalRef.current) {
-                clearInterval(beepIntervalRef.current);
-                beepIntervalRef.current = undefined;
+                if (beepIntervalRef.current) {
+                    clearInterval(beepIntervalRef.current);
+                    beepIntervalRef.current = undefined;
+                }
+                if (timerRef.current) {
+                    clearInterval(timerRef.current);
+                    timerRef.current = undefined;
+                }
+                if (document.fullscreenElement) {
+                    document.exitFullscreen().catch(() => { });
+                }
             }
-            if (timerRef.current) {
-                clearInterval(timerRef.current);
-                timerRef.current = undefined;
-            }
-            if (document.fullscreenElement) {
-                document.exitFullscreen().catch(() => { });
-            }
+            submitGuardRef.current = false;
         }
     }, [
         activeChallenge,
@@ -686,7 +775,6 @@ export function useChallengeEngine() {
         isOnline,
     ]);
 
-    // Timer effect with 10-second warning and 5-second repeating beeps
     useEffect(() => {
         if (!activeChallenge) {
             if (timerRef.current) clearInterval(timerRef.current);
@@ -717,7 +805,6 @@ export function useChallengeEngine() {
         };
     }, [activeChallenge, submitChallenge]);
 
-    // Timer warning effect - plays beep at 10 seconds
     useEffect(() => {
         if (activeChallenge && timeLeft <= 10 && timeLeft > 0) {
             if (!timerWarningPlayed) {
@@ -729,7 +816,6 @@ export function useChallengeEngine() {
         }
     }, [timeLeft, activeChallenge, timerWarningPlayed]);
 
-    // Repeating beep effect for last 5 seconds
     useEffect(() => {
         if (beepIntervalRef.current) {
             clearInterval(beepIntervalRef.current);
@@ -750,7 +836,6 @@ export function useChallengeEngine() {
         };
     }, [timeLeft, activeChallenge]);
 
-    // Fullscreen handling
     useEffect(() => {
         if (!activeChallenge) {
             if (document.fullscreenElement) document.exitFullscreen();
@@ -814,7 +899,6 @@ export function useChallengeEngine() {
         )[0];
     }, [completed]);
 
-    // Handle showing overlay for most recent battle only once
     useEffect(() => {
         if (processingCompletedRef.current || completed.length === 0) return;
         const mostRecent = getMostRecentBattle();
@@ -854,9 +938,8 @@ export function useChallengeEngine() {
     }, [completed, user, getMostRecentBattle]);
 
     return {
-        // state
         user,
-        isOnline, // 👈 expose for page
+        isOnline,
         challenges,
         players,
         search,
@@ -881,7 +964,6 @@ export function useChallengeEngine() {
         seenIncomingIds,
         setSeenIncomingIds,
         pinnedUsers,
-        // derived
         wins,
         losses,
         incoming,
@@ -891,7 +973,6 @@ export function useChallengeEngine() {
         pendingSentCount,
         filteredPlayers,
         isFollowing,
-        // handlers
         fetchChallenges,
         fetchPlayers,
         handleManualUpdate,

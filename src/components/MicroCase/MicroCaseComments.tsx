@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { supabase } from "@/lib/supabaseClient";
 import { playSound } from "@/lib/soundManager";
+import { UserAvatar } from "@/components/ui/Avatar";
 
 type CommentNode = {
     id: string;
@@ -33,6 +34,46 @@ interface Props {
     onToggleOpen: () => void;
     /** "micro" = official micro case, "ward" = user-posted case */
     variant?: "micro" | "ward";
+}
+
+// ── cache config ───────────────────────────────────────────
+// Comments are public content, but has_liked is per-user. We scope
+// the whole cache by userId so switching users never leaks flags.
+const COMMENTS_CACHE_PREFIX = "micro_comments_v1_";
+const COMMENTS_TTL_MS = 2 * 60 * 1000; // 2 minutes
+
+function cacheKey(variant: "micro" | "ward", userId: string | null, cardId: string) {
+    return `${COMMENTS_CACHE_PREFIX}${variant}_${userId ?? "anon"}_${cardId}`;
+}
+
+interface CommentsCacheEnvelope {
+    tree: CommentNode[];
+    ts: number;
+}
+
+function readCommentsCache(key: string): CommentsCacheEnvelope | null {
+    if (typeof window === "undefined") return null;
+    try {
+        const raw = localStorage.getItem(key);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw) as CommentsCacheEnvelope;
+        if (!parsed || !Array.isArray(parsed.tree)) return null;
+        if (Date.now() - (parsed.ts ?? 0) > COMMENTS_TTL_MS) return null;
+        return parsed;
+    } catch {
+        return null;
+    }
+}
+
+function writeCommentsCache(key: string, tree: CommentNode[]) {
+    if (typeof window === "undefined") return;
+    try {
+        localStorage.setItem(key, JSON.stringify({ tree, ts: Date.now() }));
+    } catch { /* quota */ }
+}
+
+function isOffline(): boolean {
+    return typeof navigator !== "undefined" && navigator.onLine === false;
 }
 
 // ── RPC/table resolver per variant ──────────────────────────
@@ -84,15 +125,22 @@ export default function MicroCaseComments({
     variant = "micro",
 }: Props) {
     const ep = resolveEndpoints(variant);
+    const userId = user?.id ?? null;
+
     const [loading, setLoading] = useState(false);
     const [tree, setTree] = useState<CommentNode[]>([]);
     const [total, setTotal] = useState(commentsCount);
     const [replyTo, setReplyTo] = useState<CommentNode | null>(null);
     const [input, setInput] = useState("");
     const [posting, setPosting] = useState(false);
+    const [offlineEmpty, setOfflineEmpty] = useState(false);
+
     const inputRef = useRef<HTMLTextAreaElement>(null);
     const loadedRef = useRef(false);
     const isMounted = useRef(true);
+    const inFlightRef = useRef(false);
+
+    const key = cacheKey(variant, userId, cardId);
 
     useEffect(() => {
         isMounted.current = true;
@@ -101,10 +149,31 @@ export default function MicroCaseComments({
 
     useEffect(() => { setTotal(commentsCount); }, [commentsCount]);
 
+    // ── Cache-first load when comments open ──
     useEffect(() => {
         if (!open) return;
         if (loadedRef.current) return;
         loadedRef.current = true;
+
+        // 1) Try cache first.
+        const cached = readCommentsCache(key);
+        if (cached) {
+            setTree(cached.tree);
+            setOfflineEmpty(false);
+            // Fresh cache → skip the network entirely (egress win).
+            return;
+        }
+
+        // 2) Offline + no cache → friendly message, no RPC.
+        if (isOffline()) {
+            setOfflineEmpty(true);
+            setLoading(false);
+            return;
+        }
+
+        if (inFlightRef.current) return;
+        inFlightRef.current = true;
+        setOfflineEmpty(false);
 
         (async () => {
             setLoading(true);
@@ -120,28 +189,38 @@ export default function MicroCaseComments({
                     else if (l.id) likedSet.add(l.id);
                 });
                 const flat = rows ?? [];
+                const built = buildTree(flat, likedSet);
                 if (isMounted.current) {
-                    setTree(buildTree(flat, likedSet));
+                    setTree(built);
                     setTotal(flat.length);
+                    writeCommentsCache(key, built);
                 }
             } catch (err) {
-                console.warn(`[Comments:${variant}] load failed:`, err);
+                // Offline failures are expected; avoid console spam.
+                if (!isOffline()) {
+                    console.warn(`[Comments:${variant}] load failed:`, err);
+                }
+                // If the fetch failed and we have no cache, show offline-ish message.
+                if (isMounted.current && isOffline()) {
+                    setOfflineEmpty(true);
+                }
             } finally {
+                inFlightRef.current = false;
                 if (isMounted.current) setLoading(false);
             }
         })();
-    }, [open, cardId, variant, ep.rpcList, ep.rpcLikes]);
+    }, [open, cardId, variant, ep.rpcList, ep.rpcLikes, key]);
 
     const handlePost = useCallback(async () => {
         const body = input.trim();
-        if (!body || !user?.id || posting) return;
+        if (!body || !userId || posting) return;
         setPosting(true);
         if (navigator.vibrate) navigator.vibrate(15);
         try {
             const parent_id = replyTo?.id ?? null;
             const { data: inserted, error } = await supabase
                 .from(ep.table)
-                .insert({ case_id: cardId, user_id: user.id, parent_id, body })
+                .insert({ case_id: cardId, user_id: userId, parent_id, body })
                 .select("id, created_at")
                 .single();
             if (error) throw error;
@@ -149,13 +228,13 @@ export default function MicroCaseComments({
             const { data: profile } = await supabase
                 .from("profiles")
                 .select("name, avatar_url")
-                .eq("user_id", user.id)
+                .eq("user_id", userId)
                 .maybeSingle();
 
             const optimistic: CommentNode = {
                 id: inserted!.id,
                 card_id: cardId,
-                user_id: user.id,
+                user_id: userId,
                 parent_id,
                 body,
                 likes_count: 0,
@@ -166,15 +245,20 @@ export default function MicroCaseComments({
                 has_liked: false,
             };
             setTree((prev) => {
-                if (!parent_id) return [...prev, optimistic];
-                const clone = JSON.parse(JSON.stringify(prev)) as CommentNode[];
-                const stack: CommentNode[] = [...clone];
-                while (stack.length) {
-                    const n = stack.pop()!;
-                    if (n.id === parent_id) { n.children.push(optimistic); break; }
-                    stack.push(...n.children);
-                }
-                return clone;
+                const nextTree = parent_id
+                    ? (() => {
+                        const clone = JSON.parse(JSON.stringify(prev)) as CommentNode[];
+                        const stack: CommentNode[] = [...clone];
+                        while (stack.length) {
+                            const n = stack.pop()!;
+                            if (n.id === parent_id) { n.children.push(optimistic); break; }
+                            stack.push(...n.children);
+                        }
+                        return clone;
+                    })()
+                    : [...prev, optimistic];
+                writeCommentsCache(key, nextTree);
+                return nextTree;
             });
             if (!isMounted.current) return;
             setInput("");
@@ -186,19 +270,22 @@ export default function MicroCaseComments({
             });
             playSound("tap-correct", false);
         } catch (err) {
-            console.warn(`[Comments:${variant}] post failed:`, err);
+            if (!isOffline()) {
+                console.warn(`[Comments:${variant}] post failed:`, err);
+            }
         } finally {
             if (isMounted.current) setPosting(false);
         }
-    }, [input, user?.id, posting, replyTo, cardId, onCountChange, variant, ep.table]);
+    }, [input, userId, posting, replyTo, cardId, onCountChange, variant, ep.table, key]);
 
     const handleLikeComment = useCallback(
         async (comment: CommentNode) => {
-            if (!user?.id) return;
+            if (!userId) return;
             if (navigator.vibrate) navigator.vibrate(10);
             const wasLiked = comment.has_liked;
             const delta = wasLiked ? -1 : 1;
-            setTree((prev) => {
+
+            const applyDelta = (prev: CommentNode[]): CommentNode[] => {
                 const clone = JSON.parse(JSON.stringify(prev)) as CommentNode[];
                 const stack: CommentNode[] = [...clone];
                 while (stack.length) {
@@ -211,20 +298,32 @@ export default function MicroCaseComments({
                     stack.push(...n.children);
                 }
                 return clone;
+            };
+
+            setTree((prev) => {
+                const next = applyDelta(prev);
+                writeCommentsCache(key, next);
+                return next;
             });
+
+            if (isOffline()) return; // optimistic stays
+
             try {
                 if (wasLiked) {
                     await supabase
                         .from(ep.likesTable)
                         .delete()
-                        .match({ comment_id: comment.id, user_id: user.id });
+                        .match({ comment_id: comment.id, user_id: userId });
                 } else {
                     await supabase
                         .from(ep.likesTable)
-                        .insert({ comment_id: comment.id, user_id: user.id });
+                        .insert({ comment_id: comment.id, user_id: userId });
                 }
             } catch (err) {
-                console.warn(`[Comments:${variant}] like failed:`, err);
+                if (!isOffline()) {
+                    console.warn(`[Comments:${variant}] like failed:`, err);
+                }
+                // Rollback + re-cache.
                 setTree((prev) => {
                     const clone = JSON.parse(JSON.stringify(prev)) as CommentNode[];
                     const stack: CommentNode[] = [...clone];
@@ -237,17 +336,19 @@ export default function MicroCaseComments({
                         }
                         stack.push(...n.children);
                     }
+                    writeCommentsCache(key, clone);
                     return clone;
                 });
             }
         },
-        [user?.id, variant, ep.likesTable]
+        [userId, variant, ep.likesTable, key]
     );
 
     const handleDelete = useCallback(
         async (comment: CommentNode) => {
-            if (!user?.id || comment.user_id !== user.id) return;
+            if (!userId || comment.user_id !== userId) return;
             if (!confirm("Delete this comment?")) return;
+            if (isOffline()) return;
             try {
                 await supabase
                     .from(ep.table)
@@ -257,7 +358,9 @@ export default function MicroCaseComments({
                     const filter = (nodes: CommentNode[]): CommentNode[] =>
                         nodes.filter((n) => n.id !== comment.id)
                             .map((n) => ({ ...n, children: filter(n.children) }));
-                    return filter(prev);
+                    const next = filter(prev);
+                    writeCommentsCache(key, next);
+                    return next;
                 });
                 setTotal((t) => {
                     const next = Math.max(0, t - 1);
@@ -265,20 +368,22 @@ export default function MicroCaseComments({
                     return next;
                 });
             } catch (err) {
-                console.warn(`[Comments:${variant}] delete failed:`, err);
+                if (!isOffline()) {
+                    console.warn(`[Comments:${variant}] delete failed:`, err);
+                }
             }
         },
-        [user?.id, onCountChange, variant, ep.table]
+        [userId, onCountChange, variant, ep.table, key]
     );
 
     const handleSaveEdit = useCallback(
         async (comment: CommentNode, newBody: string) => {
-            if (!user?.id || comment.user_id !== user.id) return false;
+            if (!userId || comment.user_id !== userId) return false;
             const trimmed = newBody.trim();
             if (!trimmed) return false;
             if (trimmed === comment.body) return true;
 
-            setTree((prev) => {
+            const applyEdit = (prev: CommentNode[]): CommentNode[] => {
                 const clone = JSON.parse(JSON.stringify(prev)) as CommentNode[];
                 const stack: CommentNode[] = [...clone];
                 while (stack.length) {
@@ -291,19 +396,29 @@ export default function MicroCaseComments({
                     stack.push(...n.children);
                 }
                 return clone;
+            };
+
+            setTree((prev) => {
+                const next = applyEdit(prev);
+                writeCommentsCache(key, next);
+                return next;
             });
+
+            if (isOffline()) return true; // optimistic
 
             try {
                 const { error } = await supabase
                     .from(ep.table)
                     .update({ body: trimmed })
                     .eq("id", comment.id)
-                    .eq("user_id", user.id);
+                    .eq("user_id", userId);
                 if (error) throw error;
                 if (navigator.vibrate) navigator.vibrate(12);
                 return true;
             } catch (err) {
-                console.warn(`[Comments:${variant}] edit failed:`, err);
+                if (!isOffline()) {
+                    console.warn(`[Comments:${variant}] edit failed:`, err);
+                }
                 setTree((prev) => {
                     const clone = JSON.parse(JSON.stringify(prev)) as CommentNode[];
                     const stack: CommentNode[] = [...clone];
@@ -316,12 +431,13 @@ export default function MicroCaseComments({
                         }
                         stack.push(...n.children);
                     }
+                    writeCommentsCache(key, clone);
                     return clone;
                 });
                 return false;
             }
         },
-        [user?.id, variant, ep.table]
+        [userId, variant, ep.table, key]
     );
 
     const startReply = useCallback((comment: CommentNode) => {
@@ -358,7 +474,12 @@ export default function MicroCaseComments({
                                     Loading comments…
                                 </div>
                             )}
-                            {!loading && tree.length === 0 && (
+                            {!loading && offlineEmpty && tree.length === 0 && (
+                                <div className="py-4 text-center text-xs text-gray-500 dark:text-[#8b949e]">
+                                    You&apos;re offline. Reconnect to load comments.
+                                </div>
+                            )}
+                            {!loading && !offlineEmpty && tree.length === 0 && (
                                 <div className="py-4 text-center text-xs text-gray-500 dark:text-[#8b949e]">
                                     No comments yet — be the first.
                                 </div>
@@ -391,7 +512,7 @@ export default function MicroCaseComments({
                                 </div>
                             )}
 
-                            {user?.id && (
+                            {userId && (
                                 <div className="flex gap-2 items-end pt-1">
                                     <textarea
                                         ref={inputRef}
@@ -464,11 +585,11 @@ function CommentRow({
     return (
         <div>
             <div className="flex gap-2 items-start" style={{ marginLeft: indent }}>
-                <img
-                    src={node.author_avatar || "/UsersAvatar.jpg"}
-                    alt={node.author_name}
-                    className="w-7 h-7 rounded-full object-cover flex-shrink-0"
-                    loading="lazy"
+                <UserAvatar
+                    src={node.author_avatar}
+                    name={node.author_name}
+                    size="xs"
+                    className="!w-7 !h-7 shrink-0"
                 />
                 <div className="flex-1 min-w-0">
                     {editing ? (

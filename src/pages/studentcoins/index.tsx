@@ -8,6 +8,7 @@ import { toast } from "sonner";
 
 import { supabase } from "@/lib/supabaseClient";
 import { playSound } from "@/lib/soundManager";
+import { useConnectivity } from "@/context/ConnectivityContext";
 
 import { useWalletData } from "./useWalletData";
 import type { Reward, TabId } from "./types";
@@ -27,6 +28,7 @@ import { WalletSkeleton } from "./components/WalletSkeleton";
 
 export default function StudentCoinsPage() {
     const { user, loading, refreshing, data, rewards, refresh } = useWalletData();
+    const { isOnline } = useConnectivity();
 
     const [activeTab, setActiveTab] = useState<TabId>("earn");
     const [selectedReward, setSelectedReward] = useState<Reward | null>(null);
@@ -40,6 +42,13 @@ export default function StudentCoinsPage() {
 
     const handleApply = async (reason: string) => {
         if (!user?.id || applying) return;
+        // Offline guard — don't fire the RPC when we know it will fail.
+        if (!isOnline) {
+            toast.error("You're offline", {
+                description: "Reconnect to submit your application.",
+            });
+            return;
+        }
         setApplying(true);
         try {
             const { data: res, error } = await supabase.rpc("apply_for_coin_program", {
@@ -63,6 +72,13 @@ export default function StudentCoinsPage() {
 
     const handleRedeem = async () => {
         if (!selectedReward || !user?.id || redeeming) return;
+        // Offline guard — don't fire the RPC when we know it will fail.
+        if (!isOnline) {
+            toast.error("You're offline", {
+                description: "Reconnect to redeem coins.",
+            });
+            return;
+        }
         setRedeeming(true);
         try {
             const { data: res, error } = await supabase.rpc("redeem_student_coins", {
@@ -92,6 +108,8 @@ export default function StudentCoinsPage() {
     // ── ONLY show the full skeleton on the very first load, and only if we
     //    genuinely have nothing to render yet. Once `data` exists, we keep
     //    the page mounted and let each section shimmer per-field.
+    //    Note: with the cache-first wallet hook, `loading` starts false when
+    //    cache exists — so a warm reload skips this branch entirely.
     if (loading && !data) return <WalletSkeleton />;
 
     return (

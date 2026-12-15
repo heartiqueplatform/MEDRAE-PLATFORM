@@ -2,6 +2,7 @@
 
 import { Star, StarOff, Swords } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { UserAvatar } from "@/components/ui/Avatar";
 
 interface PinnedTabProps {
     pinnedUsers: any[];
@@ -35,22 +36,12 @@ export function PinnedTab({ pinnedUsers, onSelectUser, togglePin, sendChallenge 
                         className="relative shrink-0 active:scale-95 transition-transform"
                         style={{ touchAction: "manipulation" }}
                     >
-                        <div className="w-16 h-16 rounded-full overflow-hidden bg-slate-100 dark:bg-slate-800 ring-2 ring-amber-400/60">
-                            {p.avatar_url ? (
-                                <img
-                                    src={p.avatar_url}
-                                    className="w-full h-full object-cover"
-                                    alt={p.name}
-                                    loading="lazy"
-                                />
-                            ) : (
-                                <img
-                                    src="/pwa-512x512.png"
-                                    className="w-full h-full object-cover"
-                                    alt="Medrae Logo"
-                                />
-                            )}
-                        </div>
+                        <UserAvatar
+                            src={p.avatar_url}
+                            name={p.name || p.username || "Member"}
+                            size="lg"
+                            className="!w-16 !h-16 ring-2 ring-amber-400/60"
+                        />
                         {p.is_online && (
                             <span className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 bg-emerald-500 rounded-full border-2 border-white dark:border-slate-900" />
                         )}

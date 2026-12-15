@@ -1,14 +1,11 @@
-import { Star, Crown, BookOpen, ChevronRight, Newspaper } from "lucide-react";
+import { Star } from "lucide-react";
 import {
     Card, CardContent, CardHeader, CardTitle,
 } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Link } from "react-router-dom";
-import { formatDistanceToNow } from "date-fns";
 import { DailyTriviaCard } from "@/components/TopStudentsPanel";
 import CountdownFloating from "@/components/CountdownFloating";
-import Algorithm from "@/components/Algorithm/Algorithm";
 import { QuickDuelStrip } from "@/components/QuickDuelStrip";
 import DailyDose from "@/components/DailyDose";
 import ShortPaper1 from "@/components/ShortPaper1";
@@ -22,6 +19,7 @@ import { DeferredMount } from "@/components/DeferredMount";
 import { SkeletonLeaderboard } from "./SkeletonLeaderboard";
 import StudentSimulationPapers from "./StudentSimulationPapers";
 import { AlgorithmCard } from "../Algorithm/AlgorithmCard";
+import { UserAvatar } from "@/components/ui/Avatar";
 
 
 type Props = {
@@ -216,12 +214,11 @@ function LeaderboardCard({
                                     onClick={() => setSelectedUserId(s.userid)}
                                     className="group flex items-center gap-3 px-2.5 py-2.5 rounded-xl text-left transition-colors duration-150 hover:bg-slate-50 dark:hover:bg-white/5 active:bg-slate-100 dark:active:bg-white/10"
                                 >
-                                    <img
-                                        src={s.avatar_url || "/UsersAvatar.jpg"}
-                                        alt={s.name}
-                                        loading="lazy"
-                                        decoding="async"
-                                        className={`w-16 h-16 rounded-full object-cover shrink-0 ${isTop3 ? "ring-2 ring-yellow-400/60" : "ring-1 ring-slate-200 dark:ring-white/10"}`}
+                                    <UserAvatar
+                                        src={s.avatar_url}
+                                        name={s.name}
+                                        size="lg"
+                                        className={`shrink-0 ${isTop3 ? "ring-2 ring-yellow-400/60" : "ring-1 ring-slate-200 dark:ring-white/10"}`}
                                     />
                                     <div className="flex-1 min-w-0">
                                         <p className="font-semibold text-[13px] text-slate-900 dark:text-white truncate leading-tight">

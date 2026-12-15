@@ -4,6 +4,7 @@ import { ImagePlus } from "lucide-react";
 import FeedImagesGrid from "@/components/Feed/FeedImagesGrid";
 import FeedImagePostModal from "@/components/Feed/FeedImagePostModal";
 import FeedMediaPanel from "@/components/Feed/FeedMediaPanel";
+import { UserAvatar } from "@/components/ui/Avatar";
 import { playSound } from "@/lib/soundManager";
 
 interface Props {
@@ -65,15 +66,15 @@ export default function FeedImagesTab(props: Props) {
                                active:scale-[0.99] transition-transform"
                     style={{ touchAction: "manipulation" }}
                 >
-                    <img
-                        src={
-                            props.user?.user_metadata?.avatar_url ||
-                            "/UsersAvatar.jpg"
+                    <UserAvatar
+                        src={props.user?.user_metadata?.avatar_url}
+                        name={
+                            props.user?.user_metadata?.full_name ||
+                            props.user?.email?.split("@")[0] ||
+                            "You"
                         }
-                        className="w-9 h-9 rounded-full object-cover shrink-0
-                                   ring-2 ring-slate-200 dark:ring-white/[0.08]"
-                        alt="User"
-                        loading="lazy"
+                        size="sm"
+                        className="!w-9 !h-9 shrink-0 ring-2 ring-slate-200 dark:ring-white/[0.08]"
                     />
                     <div className="flex-1 flex items-center gap-1.5
                                     h-10 px-3.5 rounded-full

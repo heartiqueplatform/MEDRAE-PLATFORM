@@ -535,7 +535,11 @@ export const onConnectionChange = (
 if (typeof window !== 'undefined') {
   const handleOnline = () => {
     console.log('🌐 Connection restored');
-    queryCache.clear();
+    // NOTE: this used to call `queryCache.clear()`, which wiped every cached
+    // query on every reconnect. That was the root cause of data "forgetting
+    // itself" after a brief mobile-network blip. `cachedFetch` already
+    // re-fetches when the TTL expires, so there is no reason to discard
+    // valid entries just because we came back online.
     connectionListener?.(true);
   };
 

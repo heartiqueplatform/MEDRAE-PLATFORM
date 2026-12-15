@@ -3,6 +3,7 @@
 
 import { useEffect, useState, useCallback, useMemo, useRef, memo } from "react";
 import { supabase } from "@/lib/supabaseClient";
+import { useAuth } from "@/context/AuthProvider";
 import {
     Trophy, Share2, UserPlus, GraduationCap, Check, Loader2,
     ChevronRight, Users, ArrowUpRight,
@@ -14,7 +15,8 @@ import { AllSchoolsSheet } from "./AllSchoolsSheet";
 import { SchoolStudentsSheet } from "./SchoolStudentsSheet";
 import {
     CACHE_KEY, CURRENT_INSTITUTION_KEY, type LeaderboardRow, type CacheEnvelope,
-    readCache, writeCache, isFresh, readCachedInstitution, writeCachedInstitution, prettyLabel,
+    readCache, writeCache, isFresh, readCachedInstitution, writeCachedInstitution,
+    prettyLabel, pruneStudentsCache,
 } from "@/lib/school-wars/schoolWarsCache";
 
 const POST_SAVE_STALE_MS = 30 * 1000;
@@ -203,14 +205,15 @@ const SchoolCard = memo(function SchoolCard({
                             : "No activity"
                     }
                 </span>
-
-
             </div>
         </button>
     );
 });
 
 export function SchoolWarsCard({ currentUserInstitution, onInstitutionChanged }: Props) {
+    const { user } = useAuth();
+    const userId = user?.id ?? null;
+
     const initial = readCache();
     const cachedInstitution = readCachedInstitution();
 
@@ -231,6 +234,11 @@ export function SchoolWarsCard({ currentUserInstitution, onInstitutionChanged }:
 
     const lastSaveAtRef = useRef(0);
 
+    // Prune other users' students caches once per mount / user change.
+    useEffect(() => {
+        if (userId) pruneStudentsCache(userId);
+    }, [userId]);
+
     const effectiveInstitution = useMemo(() => {
         if (localInstitution) return localInstitution;
         if (currentUserInstitution && currentUserInstitution !== "other") return currentUserInstitution;
@@ -240,6 +248,11 @@ export function SchoolWarsCard({ currentUserInstitution, onInstitutionChanged }:
     useEffect(() => { writeCachedInstitution(effectiveInstitution); }, [effectiveInstitution]);
 
     const fetchLeaderboard = useCallback(async (silent = false) => {
+        // Short-circuit when offline — no wasted RPC, no swallowed OfflineError.
+        if (typeof navigator !== "undefined" && !navigator.onLine) {
+            if (!silent) setLoading(false);
+            return;
+        }
         if (!silent) setLoading(true);
         try {
             const { data, error } = await supabase
@@ -373,9 +386,8 @@ export function SchoolWarsCard({ currentUserInstitution, onInstitutionChanged }:
         }
         setSavingInstitution(true);
         try {
-            const { data: { user }, error: userErr } = await supabase.auth.getUser();
-            if (userErr || !user) throw new Error("Not signed in");
-            const { error } = await supabase.from("profiles").update({ institution: pickedInstitution }).eq("user_id", user.id);
+            if (!userId) throw new Error("Not signed in");
+            const { error } = await supabase.from("profiles").update({ institution: pickedInstitution }).eq("user_id", userId);
             if (error) throw error;
             setLocalInstitution(pickedInstitution);
             writeCachedInstitution(pickedInstitution);
@@ -393,7 +405,7 @@ export function SchoolWarsCard({ currentUserInstitution, onInstitutionChanged }:
         } catch (err: any) {
             toast({ title: "Couldn't save", description: err?.message || "Please try again.", variant: "destructive" });
         } finally { setSavingInstitution(false); }
-    }, [pickedInstitution, onInstitutionChanged, fetchLeaderboard, triggerCronRefresh]);
+    }, [pickedInstitution, userId, onInstitutionChanged, fetchLeaderboard, triggerCronRefresh]);
 
     const showInvite = !!schoolLabelForInvites;
     const handleOpenCard = useCallback((row: LeaderboardRow) => setStudentsSheet({ open: true, school: row }), []);
@@ -477,7 +489,7 @@ export function SchoolWarsCard({ currentUserInstitution, onInstitutionChanged }:
                     )}
                 </div>
 
-                {/* SET INSTITUTION CTA — neutral chip on both modes */}
+                {/* SET INSTITUTION CTA */}
                 {!showInvite && !pickerOpen && (
                     <div className="px-4 pt-2 pb-2">
                         <button
@@ -579,8 +591,6 @@ export function SchoolWarsCard({ currentUserInstitution, onInstitutionChanged }:
                                         </p>
                                     )}
                                 </div>
-
-
                             </div>
                         </button>
                     </div>
@@ -625,9 +635,11 @@ export function SchoolWarsCard({ currentUserInstitution, onInstitutionChanged }:
                 onPickSchool={(row) => { setAllSchoolsOpen(false); setTimeout(() => setStudentsSheet({ open: true, school: row }), 180); }}
             />
             <SchoolStudentsSheet
-                open={studentsSheet.open} onClose={() => setStudentsSheet({ open: false, school: null })}
+                open={studentsSheet.open}
+                onClose={() => setStudentsSheet({ open: false, school: null })}
                 school={studentsSheet.school}
-                onPickStudent={(userId) => { setStudentsSheet({ open: false, school: null }); setTimeout(() => setSelectedStudentId(userId), 180); }}
+                userId={userId}
+                onPickStudent={(uid) => { setStudentsSheet({ open: false, school: null }); setTimeout(() => setSelectedStudentId(uid), 180); }}
             />
             <UserProfileModal userId={selectedStudentId} onClose={() => setSelectedStudentId(null)} />
         </>

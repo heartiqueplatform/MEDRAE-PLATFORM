@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useEffect } from "react";
+import React, { useMemo, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import { BookOpen, Play, Lock, Sparkles, ChevronRight, Stethoscope, Star, Users, Flame } from "lucide-react";
@@ -13,6 +13,46 @@ import { useQuizEngagement } from "@/hooks/useQuizEngagement";
 
 const PAPER_NUMBER = 5;
 const GRADIENT = "from-rose-500 to-rose-700";
+
+// ── Unit artwork with offline / broken-image fallback ──
+// Renders the unit image; if it fails to load (offline, CDN down,
+// 404) falls back to the same Stethoscope placeholder the card
+// already uses when image_url is missing entirely.
+function UnitArtwork({
+    src,
+    alt,
+    className = "",
+}: {
+    src?: string | null;
+    alt?: string;
+    className?: string;
+}) {
+    const [failed, setFailed] = useState(false);
+
+    useEffect(() => {
+        setFailed(false);
+    }, [src]);
+
+    if (!src || failed) {
+        return (
+            <div
+                className={`absolute inset-0 bg-gradient-to-br ${GRADIENT} flex items-center justify-center`}
+            >
+                <Stethoscope className="w-10 h-10 text-white/50" />
+            </div>
+        );
+    }
+
+    return (
+        <img
+            src={src}
+            alt={alt || ""}
+            loading="lazy"
+            onError={() => setFailed(true)}
+            className={className}
+        />
+    );
+}
 
 export default function ShortMedical({
     limit = 5,
@@ -61,12 +101,12 @@ export default function ShortMedical({
     if (loading && units.length === 0) {
         return (
             <div className="space-y-3 px-4 sm:px-0">
-                <div className="h-6 w-32 rounded bg-gray-200 dark:bg-gray-800 animate-pulse" />
-                <div className="flex gap-3 overflow-x-auto custom-scrollbar pb-2">
+                <div className="h-5 w-28 rounded bg-gray-200 dark:bg-gray-800 animate-pulse" />
+                <div className="flex gap-2.5 overflow-x-auto custom-scrollbar pb-2">
                     {[1, 2, 3, 4, 5].map((i) => (
                         <div
                             key={i}
-                            className="flex-shrink-0 w-[170px] sm:w-[200px] h-[220px] rounded-2xl bg-gray-200 dark:bg-gray-800 animate-pulse"
+                            className="flex-shrink-0 w-[132px] sm:w-[148px] h-[168px] sm:h-[180px] rounded-xl bg-gray-200 dark:bg-gray-800 animate-pulse"
                         />
                     ))}
                 </div>
@@ -76,31 +116,31 @@ export default function ShortMedical({
     if (units.length === 0) return null;
 
     return (
-        <div className="space-y-3 w-full">
+        <div className="space-y-2.5 w-full">
             <div className="flex items-center justify-between gap-3 px-4 sm:px-0">
                 <div className="flex items-center gap-2 min-w-0">
                     <div
-                        className={`w-1.5 h-7 sm:h-8 rounded-full bg-gradient-to-b ${GRADIENT} flex-shrink-0`}
+                        className={`w-1 h-6 sm:h-7 rounded-full bg-gradient-to-b ${GRADIENT} flex-shrink-0`}
                     />
                     <div className="min-w-0">
-                        <h3 className="text-base sm:text-lg font-bold text-gray-900 dark:text-white leading-tight truncate flex items-center gap-1.5">
-                            <Stethoscope className="w-4 h-4 text-rose-500" />
+                        <h3 className="text-sm sm:text-base font-bold text-gray-900 dark:text-white leading-tight truncate flex items-center gap-1.5">
+                            <Stethoscope className="w-3.5 h-3.5 text-rose-500" />
                             {title}
                         </h3>
-                        <p className="text-[11px] sm:text-xs text-gray-500 dark:text-gray-400 truncate">
+                        <p className="text-[10px] sm:text-[11px] text-gray-500 dark:text-gray-400 truncate">
                             {subtitle}
                         </p>
                     </div>
                 </div>
                 <button
                     onClick={() => navigate("/quizzes?category=medical")}
-                    className="flex items-center gap-1 text-[11px] sm:text-xs font-bold text-blue-600 dark:text-blue-400 hover:underline flex-shrink-0"
+                    className="flex items-center gap-1 text-[10px] sm:text-[11px] font-bold text-blue-600 dark:text-blue-400 hover:underline flex-shrink-0"
                 >
-                    See all <ChevronRight className="w-3.5 h-3.5" />
+                    See all <ChevronRight className="w-3 h-3" />
                 </button>
             </div>
 
-            <div className="flex gap-3 sm:gap-4 overflow-x-auto custom-scrollbar pb-2 px-4 sm:px-0 snap-x snap-mandatory">
+            <div className="flex gap-2.5 sm:gap-3 overflow-x-auto custom-scrollbar pb-2 px-4 sm:px-0 snap-x snap-mandatory">
                 {units.map((unit: any) => {
                     const count = countsByCode[unit.code?.trim()] ?? 0;
                     const unlocked = isPremium || unit.is_free;
@@ -116,65 +156,54 @@ export default function ShortMedical({
                             whileTap={{ scale: 0.97 }}
                             onClick={() => unlocked && tap(unit)}
                             disabled={!unlocked}
-                            className={`relative flex-shrink-0 snap-start w-[170px] sm:w-[200px] h-[220px] sm:h-[240px] rounded-2xl overflow-hidden text-left shadow-sm hover:shadow-xl transition-shadow ${unlocked ? "cursor-pointer" : "cursor-not-allowed"
+                            className={`relative flex-shrink-0 snap-start w-[132px] sm:w-[148px] h-[168px] sm:h-[180px] rounded-xl overflow-hidden text-left shadow-sm hover:shadow-lg transition-shadow ${unlocked ? "cursor-pointer" : "cursor-not-allowed"
                                 }`}
                         >
-                            {unit.image_url ? (
-                                <img
-                                    src={unit.image_url}
-                                    alt={unit.image_alt || unit.title}
-                                    loading="lazy"
-                                    className="absolute inset-0 h-full w-full object-cover"
-                                    onError={(e) => {
-                                        e.currentTarget.style.display = "none";
-                                    }}
-                                />
-                            ) : (
-                                <div
-                                    className={`absolute inset-0 bg-gradient-to-br ${GRADIENT} flex items-center justify-center`}
-                                >
-                                    <Stethoscope className="w-12 h-12 text-white/50" />
-                                </div>
-                            )}
+                            <UnitArtwork
+                                src={unit.image_url}
+                                alt={unit.image_alt || unit.title}
+                                className="absolute inset-0 h-full w-full object-cover"
+                            />
+
                             <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/30 to-transparent" />
 
-                            <div className="absolute top-2.5 right-2.5">
+                            <div className="absolute top-2 right-2">
                                 {isPremium ? (
-                                    <span className="flex items-center gap-1 text-[9px] font-bold text-emerald-700 bg-white/95 backdrop-blur-md px-2 py-0.5 rounded-lg shadow">
-                                        <Sparkles className="w-3 h-3" /> PRO
+                                    <span className="flex items-center gap-1 text-[8px] font-bold text-emerald-700 bg-white/95 backdrop-blur-md px-1.5 py-0.5 rounded-md shadow">
+                                        <Sparkles className="w-2.5 h-2.5" /> PRO
                                     </span>
                                 ) : unit.is_free ? (
-                                    <span className="flex items-center gap-1 text-[9px] font-bold text-blue-700 bg-white/95 backdrop-blur-md px-2 py-0.5 rounded-lg shadow">
-                                        <Sparkles className="w-3 h-3" /> FREE
+                                    <span className="flex items-center gap-1 text-[8px] font-bold text-blue-700 bg-white/95 backdrop-blur-md px-1.5 py-0.5 rounded-md shadow">
+                                        <Sparkles className="w-2.5 h-2.5" /> FREE
                                     </span>
                                 ) : (
-                                    <span className="flex items-center gap-1 text-[9px] font-bold text-amber-700 bg-white/95 backdrop-blur-md px-2 py-0.5 rounded-lg shadow">
-                                        <Lock className="w-3 h-3" /> PRO
+                                    <span className="flex items-center gap-1 text-[8px] font-bold text-amber-700 bg-white/95 backdrop-blur-md px-1.5 py-0.5 rounded-md shadow">
+                                        <Lock className="w-2.5 h-2.5" /> PRO
                                     </span>
                                 )}
                             </div>
 
-                            <div className="absolute bottom-0 left-0 right-0 p-3 space-y-2">
-                                <div className="flex items-center gap-1.5 text-[10px] font-bold text-white/80 uppercase tracking-wider">
-                                    <Stethoscope className="w-3 h-3" /> {unit.code}
+                            <div className="absolute bottom-0 left-0 right-0 p-2.5 space-y-1.5">
+                                <div className="flex items-center gap-1 text-[9px] font-bold text-white/80 uppercase tracking-wider">
+                                    <Stethoscope className="w-2.5 h-2.5" /> {unit.code}
                                 </div>
-                                <h4 className="text-sm font-bold text-white leading-tight line-clamp-2">
+                                <h4 className="text-[12px] font-bold text-white leading-tight line-clamp-2">
                                     {unit.title}
                                 </h4>
 
                                 {/* ✅ Engagement strip — rating, started, hot */}
                                 {showStrip && (
-                                    <div className="flex items-center gap-1.5 flex-wrap text-[9px] font-bold text-white/90">
+                                    <div className="flex items-center gap-1 flex-wrap text-[8px] font-bold text-white/90">
                                         {hasRating && (
-                                            <span className="inline-flex items-center gap-0.5 bg-black/40 backdrop-blur-sm px-1.5 py-0.5 rounded-full">
-                                                <Star size={9} fill="currentColor" className="text-amber-400" />
+                                            <span className="inline-flex items-center gap-0.5 bg-black/40 backdrop-blur-sm px-1 py-0.5 rounded-full">
+                                                <Star size={8} fill="currentColor" className="text-amber-400" />
                                                 <span className="text-amber-300">{stats!.ratingAvg.toFixed(1)}</span>
                                                 <span className="text-white/60">({stats!.ratingCount})</span>
                                             </span>
                                         )}
                                         {hasStarts && (
-                                            <span className="inline-flex items-center gap-0.5 bg-black/40 backdrop-blur-sm px-1.5 py-0.5 rounded-full">
-                                                <Users size={9} />
+                                            <span className="inline-flex items-center gap-0.5 bg-black/40 backdrop-blur-sm px-1 py-0.5 rounded-full">
+                                                <Users size={8} />
                                                 <span>
                                                     {stats!.startCount >= 1000
                                                         ? `${(stats!.startCount / 1000).toFixed(1)}K`
@@ -183,24 +212,24 @@ export default function ShortMedical({
                                             </span>
                                         )}
                                         {hot && (
-                                            <span className="inline-flex items-center gap-0.5 bg-orange-600/90 backdrop-blur-sm px-1.5 py-0.5 rounded-full text-white">
-                                                <Flame size={9} /> HOT
+                                            <span className="inline-flex items-center gap-0.5 bg-orange-600/90 backdrop-blur-sm px-1 py-0.5 rounded-full text-white">
+                                                <Flame size={8} /> HOT
                                             </span>
                                         )}
                                     </div>
                                 )}
 
-                                <div className="flex items-center justify-between pt-1">
-                                    <span className="text-[10px] font-semibold text-white/70">
+                                <div className="flex items-center justify-between pt-0.5">
+                                    <span className="text-[9px] font-semibold text-white/70">
                                         {count} Qs
                                     </span>
                                     {unlocked ? (
-                                        <span className="flex items-center gap-1 text-[10px] font-bold text-white bg-rose-600 px-2.5 py-1 rounded-full">
-                                            <Play className="w-3 h-3 fill-current" /> Start
+                                        <span className="flex items-center gap-0.5 text-[9px] font-bold text-white bg-rose-600 px-2 py-0.5 rounded-full">
+                                            <Play className="w-2.5 h-2.5 fill-current" /> Start
                                         </span>
                                     ) : (
-                                        <span className="flex items-center gap-1 text-[10px] font-bold text-white/90 bg-black/40 px-2.5 py-1 rounded-full">
-                                            <Lock className="w-3 h-3" /> Locked
+                                        <span className="flex items-center gap-0.5 text-[9px] font-bold text-white/90 bg-black/40 px-2 py-0.5 rounded-full">
+                                            <Lock className="w-2.5 h-2.5" /> Locked
                                         </span>
                                     )}
                                 </div>

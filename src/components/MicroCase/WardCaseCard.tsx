@@ -10,11 +10,55 @@ import { supabase } from "@/lib/supabaseClient";
 import { playSound } from "@/lib/soundManager";
 import MicroCaseComments from "./MicroCaseComments";
 import { WardCase, getTemplateDef } from "./wardCaseTypes";
+import { UserAvatar } from "@/components/ui/Avatar";
 
 const SECTION_BG = {
     light: "bg-slate-50",
     dark: "dark:bg-[#161b22]",
 };
+
+// ── cache config ───────────────────────────────────────────
+// Per-user, per-card interaction state (did I like/bookmark/endorse).
+const STATE_CACHE_PREFIX = "ward_case_state_v1_";
+const STATE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+
+interface CachedState {
+    liked: boolean;
+    bookmarked: boolean;
+    endorsed: boolean;
+    ts: number;
+}
+
+function stateKey(userId: string, caseId: string): string {
+    return `${STATE_CACHE_PREFIX}${userId}_${caseId}`;
+}
+
+function readCachedState(userId: string, caseId: string): CachedState | null {
+    if (typeof window === "undefined") return null;
+    try {
+        const raw = localStorage.getItem(stateKey(userId, caseId));
+        if (!raw) return null;
+        const parsed = JSON.parse(raw) as CachedState;
+        if (Date.now() - (parsed.ts ?? 0) > STATE_TTL_MS) return null;
+        return parsed;
+    } catch {
+        return null;
+    }
+}
+
+function writeCachedState(userId: string, caseId: string, state: Omit<CachedState, "ts">) {
+    if (typeof window === "undefined") return;
+    try {
+        localStorage.setItem(
+            stateKey(userId, caseId),
+            JSON.stringify({ ...state, ts: Date.now() })
+        );
+    } catch { /* quota */ }
+}
+
+function isOffline(): boolean {
+    return typeof navigator !== "undefined" && navigator.onLine === false;
+}
 
 interface Props {
     wardCase: WardCase;
@@ -23,23 +67,51 @@ interface Props {
 }
 
 export default function WardCaseCard({ wardCase, currentUser, onDeleted }: Props) {
-    const [liked, setLiked] = useState(false);
-    const [bookmarked, setBookmarked] = useState(false);
-    const [endorsed, setEndorsed] = useState(false);
+    const userId = currentUser?.id ?? null;
+
+    // ── Seed interaction state from cache on first paint (cache-first) ──
+    const initial = userId ? readCachedState(userId, wardCase.id) : null;
+    const [liked, setLiked] = useState(initial?.liked ?? false);
+    const [bookmarked, setBookmarked] = useState(initial?.bookmarked ?? false);
+    const [endorsed, setEndorsed] = useState(initial?.endorsed ?? false);
+
     const [likes, setLikes] = useState(wardCase.likes_count);
     const [bookmarks, setBookmarks] = useState(wardCase.bookmarks_count);
     const [endorsements, setEndorsements] = useState(wardCase.endorsements_count);
     const [commentsCount, setCommentsCount] = useState(wardCase.comments_count);
     const [commentsOpen, setCommentsOpen] = useState(false);
     const [showMenu, setShowMenu] = useState(false);
-    const markedSeen = useRef(false);
 
-    const isMine = currentUser?.id === wardCase.user_id;
+    const markedSeen = useRef(false);
+    const inFlightState = useRef(false);
+
+    const isMine = userId === wardCase.user_id;
     const def = getTemplateDef(wardCase.template);
 
-    // ── Load my interaction state ──
+    // Persist state to cache whenever it changes.
     useEffect(() => {
-        if (!currentUser?.id) return;
+        if (!userId) return;
+        writeCachedState(userId, wardCase.id, { liked, bookmarked, endorsed });
+    }, [userId, wardCase.id, liked, bookmarked, endorsed]);
+
+    // ── Load my interaction state (cache-first, TTL-gated, offline-safe) ──
+    useEffect(() => {
+        if (!userId) return;
+
+        const cached = readCachedState(userId, wardCase.id);
+        if (cached) {
+            // Fresh cache → no RPC. Already seeded above, but re-sync in
+            // case the cache changed since this render (e.g. another card).
+            setLiked(cached.liked);
+            setBookmarked(cached.bookmarked);
+            setEndorsed(cached.endorsed);
+            return;
+        }
+
+        if (isOffline()) return;           // offline + no cache → skip
+        if (inFlightState.current) return; // dedupe
+
+        inFlightState.current = true;
         (async () => {
             try {
                 const { data } = await supabase.rpc("get_ward_case_state", {
@@ -47,94 +119,116 @@ export default function WardCaseCard({ wardCase, currentUser, onDeleted }: Props
                 });
                 const row = (data ?? [])[0];
                 if (row) {
-                    setLiked(!!row.has_liked);
-                    setBookmarked(!!row.has_bookmarked);
-                    setEndorsed(!!row.has_endorsed);
+                    const next = {
+                        liked: !!row.has_liked,
+                        bookmarked: !!row.has_bookmarked,
+                        endorsed: !!row.has_endorsed,
+                    };
+                    setLiked(next.liked);
+                    setBookmarked(next.bookmarked);
+                    setEndorsed(next.endorsed);
+                    writeCachedState(userId, wardCase.id, next);
                 }
-            } catch { }
+            } catch {
+                // silent — cache-first, network failure is fine
+            } finally {
+                inFlightState.current = false;
+            }
         })();
-    }, [wardCase.id, currentUser?.id]);
+    }, [wardCase.id, userId]);
 
-    // ── Mark seen once it mounts (one-shot feed) ──
+    // ── Mark seen once per card per session (no re-mark on remount) ──
     useEffect(() => {
-        if (!currentUser?.id || markedSeen.current) return;
+        if (!userId || markedSeen.current) return;
         markedSeen.current = true;
+
+        // sessionStorage guard so a remounted card (scroll up/down) doesn't re-mark.
+        const seenKey = `ward_case_seen_v1_${wardCase.id}`;
+        try {
+            if (sessionStorage.getItem(seenKey)) return;
+            sessionStorage.setItem(seenKey, "1");
+        } catch { /* storage blocked — fall through and mark */ }
+
+        if (isOffline()) return;
         supabase
             .rpc("mark_ward_case_seen", { p_case_id: wardCase.id })
             .then(({ error }) => {
                 if (error) console.warn("[WardCase] mark seen failed:", error.message);
             });
-    }, [wardCase.id, currentUser?.id]);
+    }, [wardCase.id, userId]);
 
     const toggleLike = useCallback(async () => {
-        if (!currentUser?.id) return;
+        if (!userId) return;
         const next = !liked;
         setLiked(next);
         setLikes((n) => Math.max(0, n + (next ? 1 : -1)));
         if (navigator.vibrate) navigator.vibrate(10);
+        if (isOffline()) return; // optimistic stays; sync on next online refresh
         try {
             if (next) {
                 await supabase
                     .from("user_ward_case_likes")
-                    .insert({ case_id: wardCase.id, user_id: currentUser.id });
+                    .insert({ case_id: wardCase.id, user_id: userId });
             } else {
                 await supabase
                     .from("user_ward_case_likes")
                     .delete()
-                    .match({ case_id: wardCase.id, user_id: currentUser.id });
+                    .match({ case_id: wardCase.id, user_id: userId });
             }
         } catch {
             setLiked(!next);
             setLikes((n) => Math.max(0, n + (next ? -1 : 1)));
         }
-    }, [liked, wardCase.id, currentUser?.id]);
+    }, [liked, wardCase.id, userId]);
 
     const toggleBookmark = useCallback(async () => {
-        if (!currentUser?.id) return;
+        if (!userId) return;
         const next = !bookmarked;
         setBookmarked(next);
         setBookmarks((n) => Math.max(0, n + (next ? 1 : -1)));
         if (navigator.vibrate) navigator.vibrate(10);
+        if (isOffline()) return;
         try {
             if (next) {
                 await supabase
                     .from("user_ward_case_bookmarks")
-                    .insert({ case_id: wardCase.id, user_id: currentUser.id });
+                    .insert({ case_id: wardCase.id, user_id: userId });
             } else {
                 await supabase
                     .from("user_ward_case_bookmarks")
                     .delete()
-                    .match({ case_id: wardCase.id, user_id: currentUser.id });
+                    .match({ case_id: wardCase.id, user_id: userId });
             }
         } catch {
             setBookmarked(!next);
             setBookmarks((n) => Math.max(0, n + (next ? -1 : 1)));
         }
-    }, [bookmarked, wardCase.id, currentUser?.id]);
+    }, [bookmarked, wardCase.id, userId]);
 
     const toggleEndorse = useCallback(async () => {
-        if (!currentUser?.id) return;
+        if (!userId) return;
         const next = !endorsed;
         setEndorsed(next);
         setEndorsements((n) => Math.max(0, n + (next ? 1 : -1)));
         if (navigator.vibrate) navigator.vibrate(10);
+        if (isOffline()) return;
         try {
             if (next) {
                 await supabase
                     .from("user_ward_case_endorsements")
-                    .insert({ case_id: wardCase.id, user_id: currentUser.id });
+                    .insert({ case_id: wardCase.id, user_id: userId });
                 playSound("tap-correct", false);
             } else {
                 await supabase
                     .from("user_ward_case_endorsements")
                     .delete()
-                    .match({ case_id: wardCase.id, user_id: currentUser.id });
+                    .match({ case_id: wardCase.id, user_id: userId });
             }
         } catch {
             setEndorsed(!next);
             setEndorsements((n) => Math.max(0, n + (next ? -1 : 1)));
         }
-    }, [endorsed, wardCase.id, currentUser?.id]);
+    }, [endorsed, wardCase.id, userId]);
 
     const handleDelete = useCallback(async () => {
         if (!isMine) return;
@@ -245,11 +339,11 @@ export default function WardCaseCard({ wardCase, currentUser, onDeleted }: Props
         >
             {/* ── Author header ─────────────────────────── */}
             <div className="flex items-center gap-2.5 px-3 pt-3 pb-2">
-                <img
-                    src={wardCase.author_avatar || "/UsersAvatar.jpg"}
-                    alt={wardCase.author_name}
-                    className="w-9 h-9 rounded-full object-cover flex-shrink-0"
-                    loading="lazy"
+                <UserAvatar
+                    src={wardCase.author_avatar}
+                    name={wardCase.author_name}
+                    size="sm"
+                    className="!w-9 !h-9 shrink-0"
                 />
                 <div className="flex-1 min-w-0">
                     <p className="text-[13px] font-bold text-gray-900 dark:text-[#e6edf3] truncate">
@@ -323,15 +417,7 @@ export default function WardCaseCard({ wardCase, currentUser, onDeleted }: Props
             {/* ── Image (if any) ────────────────────────── */}
             {wardCase.content?.image_url && (
                 <div className="px-3 pb-2">
-                    <img
-                        src={wardCase.content.image_url.replace(
-                            "/upload/",
-                            "/upload/w_800,f_auto,q_auto/"
-                        )}
-                        alt={wardCase.title}
-                        className="w-full max-h-[420px] object-contain bg-black rounded-xl"
-                        loading="lazy"
-                    />
+                    <CaseImage src={wardCase.content.image_url} alt={wardCase.title} />
                 </div>
             )}
 
@@ -400,8 +486,38 @@ export default function WardCaseCard({ wardCase, currentUser, onDeleted }: Props
                     onCountChange={setCommentsCount}
                     open={commentsOpen}
                     onToggleOpen={() => setCommentsOpen((v) => !v)}
+                    variant="ward"
                 />
             </div>
         </motion.div>
+    );
+}
+
+// ── Case image with offline / broken-image fallback ────────
+function CaseImage({ src, alt }: { src: string; alt: string }) {
+    const [failed, setFailed] = useState(false);
+
+    useEffect(() => {
+        setFailed(false);
+    }, [src]);
+
+    if (failed) {
+        return (
+            <div className="w-full h-40 rounded-xl bg-slate-100 dark:bg-[#161b22] flex items-center justify-center">
+                <span className="text-[11px] text-slate-400 dark:text-slate-500">
+                    Image unavailable offline
+                </span>
+            </div>
+        );
+    }
+
+    return (
+        <img
+            src={src.replace("/upload/", "/upload/w_800,f_auto,q_auto/")}
+            alt={alt}
+            className="w-full max-h-[420px] object-contain bg-black rounded-xl"
+            loading="lazy"
+            onError={() => setFailed(true)}
+        />
     );
 }

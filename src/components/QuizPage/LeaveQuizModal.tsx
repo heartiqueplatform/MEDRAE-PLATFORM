@@ -2,7 +2,6 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { useUser } from "@supabase/auth-helpers-react";
 import { motion } from "framer-motion";
 import {
     Timer,
@@ -61,7 +60,6 @@ export function LeaveQuizModal({
     quizId,
     unitCode,
 }: LeaveQuizModalProps) {
-    const user = useUser();
     const { referralLink, shareToWhatsApp, shareToTelegram } = useReferral();
 
     const {

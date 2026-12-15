@@ -1,5 +1,6 @@
-"use client";
-import React from "react";
+// src/components/musicplayer/ContinueListeningRow.tsx
+
+import React, { useMemo, useState } from "react";
 import { Play, X } from "lucide-react";
 import { fmtTime } from "./utils";
 import type { HistoryEntry } from "../MusicPlayerProvider";
@@ -13,14 +14,17 @@ export const ContinueListeningRow = React.memo(function ContinueListeningRow({
     onResume: () => void;
     onRemove: () => void;
 }) {
+    const [imgError, setImgError] = useState(false);
+
     const pct = entry.duration
         ? Math.min(100, Math.round((entry.position / entry.duration) * 100))
         : 0;
+
     const remaining = entry.duration
         ? Math.max(0, entry.duration - entry.position)
         : 0;
 
-    const relTime = (() => {
+    const relTime = useMemo(() => {
         const diff = Date.now() - entry.lastPlayedAt;
         const m = Math.floor(diff / 60000);
         if (m < 1) return "just now";
@@ -31,16 +35,33 @@ export const ContinueListeningRow = React.memo(function ContinueListeningRow({
         if (d === 1) return "yesterday";
         if (d < 7) return `${d}d ago`;
         return new Date(entry.lastPlayedAt).toLocaleDateString();
-    })();
+    }, [entry.lastPlayedAt]);
+
+    const showArtwork = !!entry.artwork && !imgError;
 
     return (
         <div className="group relative w-full rounded-2xl bg-gh-l-card dark:bg-gh-card overflow-hidden mb-2">
-            <button onClick={onResume} className="w-full flex items-center gap-3 p-3 text-left hover:bg-gh-l-hover dark:hover:bg-gh-hover transition-colors">
+            <button
+                onClick={onResume}
+                className="w-full flex items-center gap-3 p-3 text-left hover:bg-gh-l-hover dark:hover:bg-gh-hover transition-colors"
+            >
                 <div className="relative shrink-0 w-14 h-14 rounded-xl overflow-hidden bg-gh-l-hover dark:bg-gh-hover">
-                    {entry.artwork ? (
-                        <img src={entry.artwork} alt="" loading="lazy" decoding="async" className="w-full h-full object-cover" />
+                    {showArtwork ? (
+                        <img
+                            src={entry.artwork}
+                            alt=""
+                            loading="lazy"
+                            decoding="async"
+                            className="w-full h-full object-cover"
+                            onError={() => setImgError(true)}
+                        />
                     ) : (
-                        <div className="w-full h-full flex items-center justify-center text-gh-l-muted dark:text-gh-muted text-[10px]">▶</div>
+                        <div className="w-full h-full flex items-center justify-center">
+                            <Play
+                                size={18}
+                                className="text-gh-l-muted dark:text-gh-muted"
+                            />
+                        </div>
                     )}
                     <div className="absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
                         <Play size={18} fill="white" className="text-white ml-0.5" />

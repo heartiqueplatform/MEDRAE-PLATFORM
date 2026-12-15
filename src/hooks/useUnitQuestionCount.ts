@@ -26,7 +26,7 @@ const CACHE_DURATION = 5 * 60 * 1000;
 const MIN_FETCH_INTERVAL = 30 * 1000;
 
 let cachedData: UnitQuestionCount[] | null = null;
-let fetchInProgress = false;
+let fetchInFlight: Promise<UnitQuestionCount[] | null> | null = null;
 let lastFetchTime = 0;
 
 // ============================================
@@ -149,96 +149,94 @@ export function useUnitQuestionCount() {
       return cachedData;
     }
 
-    if (fetchInProgress) {
-      return new Promise((resolve) => {
-        const checkDone = setInterval(() => {
-          if (!fetchInProgress) {
-            clearInterval(checkDone);
-            resolve(cachedData);
-          }
-        }, 100);
-      });
+    // ✅ Dedupe concurrent calls with one shared promise.
+    //    No polling loop, no hang risk — waiters await the real result.
+    if (fetchInFlight) {
+      return fetchInFlight;
     }
 
-    fetchInProgress = true;
     lastFetchTime = now;
     setLoading(true);
     setError(null);
 
-    try {
-      const { data: quizzes, error } = await supabase
-        .from("quizzes")
-        .select(
+    fetchInFlight = (async () => {
+      try {
+        const { data: quizzes, error } = await supabase
+          .from("quizzes")
+          .select(
+            `
+            unit_code,
+            title,
+            description,
+            course,
+            block,
+            unit,
+            topic,
+            quiz_type,
+            is_free,
+            question_count
           `
-          unit_code,
-          title,
-          description,
-          course,
-          block,
-          unit,
-          topic,
-          quiz_type,
-          is_free,
-          question_count
-        `
-        )
-        .eq("is_active", true)
-        .order("unit_code", { ascending: true });
+          )
+          .eq("is_active", true)
+          .order("unit_code", { ascending: true });
 
-      if (error) throw error;
+        if (error) throw error;
 
-      const map = new Map<string, UnitQuestionCount>();
+        const map = new Map<string, UnitQuestionCount>();
 
-      (quizzes || []).forEach((q: any) => {
-        if (!q.unit_code) return;
-        const key = q.unit_code.trim().toLowerCase();
-        const count = q.question_count || 0;
+        (quizzes || []).forEach((q: any) => {
+          if (!q.unit_code) return;
+          const key = q.unit_code.trim().toLowerCase();
+          const count = q.question_count || 0;
 
-        if (!map.has(key)) {
-          map.set(key, {
-            unit: q.title || q.unit || q.unit_code,
-            unit_code: q.unit_code,
-            count: count,
-            description: q.description || null,
-            course: q.course || null,
-            block: q.block || null,
-            topic: q.topic || null,
-            quiz_type: q.quiz_type || null,
-            is_free: q.is_free || false,
-          });
-        } else {
-          const existing = map.get(key)!;
-          existing.count += count;
-        }
-      });
+          if (!map.has(key)) {
+            map.set(key, {
+              unit: q.title || q.unit || q.unit_code,
+              unit_code: q.unit_code,
+              count: count,
+              description: q.description || null,
+              course: q.course || null,
+              block: q.block || null,
+              topic: q.topic || null,
+              quiz_type: q.quiz_type || null,
+              is_free: q.is_free || false,
+            });
+          } else {
+            const existing = map.get(key)!;
+            existing.count += count;
+          }
+        });
 
-      const result = Array.from(map.values());
+        const result = Array.from(map.values());
 
-      if (isMounted.current) {
-        writeIfChanged(result);
-        saveCountsToCache(result);
-        setError(null);
-      }
-
-      return result;
-    } catch (err: any) {
-      console.error("Error fetching unit counts:", err);
-
-      const cachedFallback = getCachedCounts(true);
-      if (cachedFallback && cachedFallback.length > 0) {
         if (isMounted.current) {
-          writeIfChanged(cachedFallback);
+          writeIfChanged(result);
+          saveCountsToCache(result);
           setError(null);
         }
-        return cachedFallback;
-      }
 
-      if (isMounted.current) setError(err.message || "Failed to fetch unit counts");
-      return null;
-    } finally {
-      if (isMounted.current) setLoading(false);
-      fetchInProgress = false;
-    }
+        return result;
+      } catch (err: any) {
+        console.error("Error fetching unit counts:", err);
+
+        const cachedFallback = getCachedCounts(true);
+        if (cachedFallback && cachedFallback.length > 0) {
+          if (isMounted.current) {
+            writeIfChanged(cachedFallback);
+            setError(null);
+          }
+          return cachedFallback;
+        }
+
+        if (isMounted.current) setError(err.message || "Failed to fetch unit counts");
+        return null;
+      } finally {
+        if (isMounted.current) setLoading(false);
+        fetchInFlight = null;
+      }
+    })();
+
+    return fetchInFlight;
   }, [writeIfChanged]);
 
   // ============================================

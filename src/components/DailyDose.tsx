@@ -39,6 +39,47 @@ function seededShuffle<T>(arr: T[], seed: number): T[] {
     return a;
 }
 
+// ── Artwork with offline/broken-image fallback ──────────
+// Renders the remote artwork; if the image fails to load (offline,
+// CDN down, 404), falls back to the same Headphones placeholder the
+// component already uses when artwork is missing entirely.
+function ArtworkImage({
+    src,
+    className = '',
+    iconSize = 40,
+    eager = false,
+}: {
+    src?: string;
+    className?: string;
+    iconSize?: number;
+    eager?: boolean;
+}) {
+    const [failed, setFailed] = useState(false);
+
+    // If the src changes (e.g. provider refreshes metadata), retry.
+    useEffect(() => {
+        setFailed(false);
+    }, [src]);
+
+    if (!src || failed) {
+        return (
+            <div className="absolute inset-0 bg-gh-l-hover dark:bg-gh-hover flex items-center justify-center">
+                <Headphones size={iconSize} className="text-gh-l-muted dark:text-gh-muted" />
+            </div>
+        );
+    }
+
+    return (
+        <img
+            src={src}
+            alt=""
+            loading={eager ? 'eager' : 'lazy'}
+            onError={() => setFailed(true)}
+            className={className}
+        />
+    );
+}
+
 // ── props ───────────────────────────────────────────────
 interface DailyDoseProps {
     /** Called when a user taps an episode. Parent should open the Studify overlay. */
@@ -166,19 +207,13 @@ function FeaturedCard({
         >
             {/* ── Artwork — square, fixed width, left side ── */}
             <div className="relative shrink-0 w-[150px] sm:w-[180px] md:w-[200px] overflow-hidden">
-                {track.artwork ? (
-                    <img
-                        src={track.artwork}
-                        alt=""
-                        loading="eager"
-                        className="absolute inset-0 w-full h-full object-cover
-                                   group-hover:scale-105 transition-transform duration-500"
-                    />
-                ) : (
-                    <div className="absolute inset-0 bg-gh-l-hover dark:bg-gh-hover flex items-center justify-center">
-                        <Headphones size={40} className="text-gh-l-muted dark:text-gh-muted" />
-                    </div>
-                )}
+                <ArtworkImage
+                    src={track.artwork}
+                    eager
+                    iconSize={40}
+                    className="absolute inset-0 w-full h-full object-cover
+                               group-hover:scale-105 transition-transform duration-500"
+                />
 
                 {/* Gradient blend into the card body */}
                 <div className="absolute inset-y-0 right-0 w-8 bg-gradient-to-l
@@ -313,17 +348,11 @@ function TopPickCard({
             className="group w-full text-left rounded-xl bg-gh-l-card dark:bg-gh-card overflow-hidden font-sans antialiased"
         >
             <div className="relative w-full aspect-square overflow-hidden">
-                {track.artwork ? (
-                    <img
-                        src={track.artwork}
-                        alt=""
-                        className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                    />
-                ) : (
-                    <div className="absolute inset-0 bg-gh-l-hover dark:bg-gh-hover flex items-center justify-center">
-                        <Headphones size={40} className="text-gh-l-muted dark:text-gh-muted" />
-                    </div>
-                )}
+                <ArtworkImage
+                    src={track.artwork}
+                    iconSize={40}
+                    className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                />
                 <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
                     <div className="w-12 h-12 rounded-full bg-blue-600 flex items-center justify-center">
                         <Play size={20} fill="white" className="text-white ml-0.5" />

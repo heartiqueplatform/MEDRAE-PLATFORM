@@ -15,6 +15,7 @@ import {
 import { GlobalLoader } from "@/components/GlobalLoader";
 import CommentsModal from "@/components/Feed/CommentsModal";
 import { CenteredModal } from "@/components/ui/CenteredModal";
+import { UserAvatar } from "@/components/ui/Avatar";
 import { playSound } from "@/lib/soundManager";
 import { uploadProgressStore, type UploadSnapshot } from "@/lib/uploadProgressStore";
 /* ------------------------------------------------------------------ */
@@ -80,6 +81,19 @@ const COMMENTS_TIMEOUT_MS = 6000;
 const MAX_FILES = 10;
 const MAX_FILE_MB = 12;
 const MAX_FILE_BYTES = MAX_FILE_MB * 1024 * 1024;
+
+// ── cache config ───────────────────────────────────────────
+const STATS_TTL_MS = 5 * 60 * 1000;     // 5 min
+const COMMENTS_TTL_MS = 60 * 1000;      // 1 min
+const STATS_CACHE_PREFIX = "feed_img_stats_v1_";
+const COMMENTS_CACHE_PREFIX = "feed_img_comments_v1_";
+const ASPECT_CACHE_PREFIX = "feed_img_aspect_v1_";
+const SEEN_SESSION_PREFIX = "feed_img_seen_v1_";
+
+function isOffline(): boolean {
+    return typeof navigator !== "undefined" && navigator.onLine === false;
+}
+
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
     return Promise.race([
         promise,
@@ -90,7 +104,7 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
 }
 
 /* ------------------------------------------------------------------ */
-/*  Caches                                                            */
+/*  Caches — in-memory + localStorage backed                          */
 /* ------------------------------------------------------------------ */
 
 const statsCache = new Map<
@@ -112,6 +126,65 @@ function getStatsCacheKey(userId: string, imageId: string) {
     return `${userId}_${imageId}`;
 }
 
+// ── localStorage persistence helpers ──────────────────────
+function readLS<T>(key: string): T | null {
+    if (typeof window === "undefined") return null;
+    try {
+        const raw = localStorage.getItem(key);
+        if (!raw) return null;
+        return JSON.parse(raw) as T;
+    } catch {
+        return null;
+    }
+}
+
+function writeLS(key: string, value: any) {
+    if (typeof window === "undefined") return;
+    try {
+        localStorage.setItem(key, JSON.stringify(value));
+    } catch { /* quota */ }
+}
+
+function readStatsFromLS(userId: string, imageId: string) {
+    return readLS<{ likes: number; comments: number; hasLiked: boolean; at: number }>(
+        STATS_CACHE_PREFIX + getStatsCacheKey(userId, imageId)
+    );
+}
+
+function writeStatsToLS(
+    userId: string,
+    imageId: string,
+    stats: { likes: number; comments: number; hasLiked: boolean; at: number }
+) {
+    writeLS(STATS_CACHE_PREFIX + getStatsCacheKey(userId, imageId), stats);
+}
+
+function readCommentsFromLS(imageId: string) {
+    return readLS<{ data: any[]; at: number }>(COMMENTS_CACHE_PREFIX + imageId);
+}
+
+function writeCommentsToLS(imageId: string, data: any[], at: number) {
+    writeLS(COMMENTS_CACHE_PREFIX + imageId, { data, at });
+}
+
+function readAspectFromLS(groupKey: string): number | null {
+    const v = readLS<{ ratio: number }>(ASPECT_CACHE_PREFIX + groupKey);
+    return v?.ratio ?? null;
+}
+
+function writeAspectToLS(groupKey: string, ratio: number) {
+    writeLS(ASPECT_CACHE_PREFIX + groupKey, { ratio });
+}
+
+// ── TTL helpers ────────────────────────────────────────────
+function isStatsFresh(at: number): boolean {
+    return Date.now() - at < STATS_TTL_MS;
+}
+
+function isCommentsFresh(at: number): boolean {
+    return Date.now() - at < COMMENTS_TTL_MS;
+}
+
 /* ------------------------------------------------------------------ */
 /*  Data layer                                                        */
 /* ------------------------------------------------------------------ */
@@ -122,6 +195,28 @@ async function fetchStatsBatch(
     imageIds: string[]
 ) {
     if (!userId || imageIds.length === 0) return new Map();
+
+    // Offline → serve from cache only.
+    if (isOffline()) {
+        const map = new Map<
+            string,
+            { likes: number; comments: number; hasLiked: boolean }
+        >();
+        for (const id of imageIds) {
+            const cached =
+                statsCache.get(getStatsCacheKey(userId, id)) ??
+                readStatsFromLS(userId, id);
+            if (cached) {
+                map.set(id, {
+                    likes: cached.likes,
+                    comments: cached.comments,
+                    hasLiked: cached.hasLiked,
+                });
+            }
+        }
+        return map;
+    }
+
     const key = `stats_batch_${userId}_${imageIds.join(",")}`;
     if (pendingRequests.has(key)) return pendingRequests.get(key);
 
@@ -149,17 +244,18 @@ async function fetchStatsBatch(
                         hasLiked: !!row.has_liked,
                     };
                     map.set(row.image_id, stats);
-                    statsCache.set(getStatsCacheKey(userId, row.image_id), {
-                        ...stats,
-                        at: Date.now(),
-                    });
+                    const envelope = { ...stats, at: Date.now() };
+                    statsCache.set(getStatsCacheKey(userId, row.image_id), envelope);
+                    writeStatsToLS(userId, row.image_id, envelope);
                 }
             }
             return map;
         } catch {
             const fallback = new Map();
             for (const id of imageIds) {
-                const cached = statsCache.get(getStatsCacheKey(userId, id));
+                const cached =
+                    statsCache.get(getStatsCacheKey(userId, id)) ??
+                    readStatsFromLS(userId, id);
                 if (cached) {
                     fallback.set(id, {
                         likes: cached.likes,
@@ -179,9 +275,21 @@ async function fetchStatsBatch(
 }
 
 async function fetchComments(supabase: any, imageId: string): Promise<any[]> {
-    const cacheKey = `comments_${imageId}`;
-    const cached = commentsCache.get(cacheKey);
-    if (cached && Date.now() - cached.at < 60000) return cached.data;
+    // 1) In-memory cache
+    const memCached = commentsCache.get(imageId);
+    if (memCached && isCommentsFresh(memCached.at)) return memCached.data;
+
+    // 2) localStorage cache
+    const lsCached = readCommentsFromLS(imageId);
+    if (lsCached && isCommentsFresh(lsCached.at)) {
+        commentsCache.set(imageId, lsCached);
+        return lsCached.data;
+    }
+
+    // 3) Offline → serve whatever stale cache exists, else []
+    if (isOffline()) {
+        return lsCached?.data ?? memCached?.data ?? [];
+    }
 
     try {
         const { data } = await withTimeout(
@@ -198,21 +306,32 @@ async function fetchComments(supabase: any, imageId: string): Promise<any[]> {
             COMMENTS_TIMEOUT_MS
         );
         const rows = data || [];
-        commentsCache.set(cacheKey, { data: rows, at: Date.now() });
+        const envelope = { data: rows, at: Date.now() };
+        commentsCache.set(imageId, envelope);
+        writeCommentsToLS(imageId, rows, envelope.at);
         return rows;
     } catch {
-        return [];
+        // Fall back to stale cache if present
+        return lsCached?.data ?? memCached?.data ?? [];
     }
 }
 
 function markImageSeen(supabase: any, userId: string, imageId: string) {
+    if (isOffline()) return;
+    // One-shot per image per session — avoids refire on remount.
+    const key = SEEN_SESSION_PREFIX + imageId;
+    try {
+        if (sessionStorage.getItem(key)) return;
+        sessionStorage.setItem(key, "1");
+    } catch { /* storage blocked — fall through */ }
+
     supabase
         .rpc("mark_feed_group_seen", {
             p_user_id: userId,
             p_image_id: imageId,
         })
         .then(({ error }: any) => {
-            if (error) {
+            if (error && !isOffline()) {
                 console.warn(
                     "[MediaPanel] mark_feed_group_seen failed:",
                     error.message
@@ -298,7 +417,7 @@ export default function FeedMediaPanel({
             setLockedAspect(null);
             return;
         }
-        const cached = groupAspectCache.get(groupKey);
+        const cached = groupAspectCache.get(groupKey) ?? readAspectFromLS(groupKey);
         setLockedAspect(cached ?? null);
     }, [groupKey]);
 
@@ -348,22 +467,26 @@ export default function FeedMediaPanel({
         isMounted.current = true;
 
         const load = async () => {
-            const cached = statsCache.get(
-                getStatsCacheKey(user.id, img!.id)
-            );
+            // Cache-first: check memory, then LS.
+            const mem = statsCache.get(getStatsCacheKey(user.id, img!.id));
+            const ls = readStatsFromLS(user.id, img!.id);
+            const cached = mem ?? ls;
+
             if (cached) {
                 setLikesCount(cached.likes);
                 setCommentsCount(cached.comments);
                 setHasLiked(cached.hasLiked);
+                // Paint from cache immediately.
                 setIsLoadingData(false);
+                // If fresh → skip network.
+                if (isStatsFresh(cached.at)) return;
             } else {
                 setIsLoadingData(true);
             }
 
+            // Stale or missing → fetch in background.
             try {
-                const map = await fetchStatsBatch(supabase, user.id, [
-                    img!.id,
-                ]);
+                const map = await fetchStatsBatch(supabase, user.id, [img!.id]);
                 const stats = map.get(img!.id);
                 if (stats && isMounted.current) {
                     setLikesCount(stats.likes);
@@ -386,9 +509,13 @@ export default function FeedMediaPanel({
         if (!group || group.length <= 1 || !user?.id) return;
 
         const ids = group.map((g) => g.id);
-        const uncached = ids.filter(
-            (id) => !statsCache.get(getStatsCacheKey(user.id, id))
-        );
+        const uncached = ids.filter((id) => {
+            const mem = statsCache.get(getStatsCacheKey(user.id, id));
+            if (mem && isStatsFresh(mem.at)) return false;
+            const ls = readStatsFromLS(user.id, id);
+            if (ls && isStatsFresh(ls.at)) return false;
+            return true;
+        });
         if (uncached.length === 0) return;
 
         let cancelled = false;
@@ -446,15 +573,19 @@ export default function FeedMediaPanel({
         const cacheKey = getStatsCacheKey(user.id, img.id);
         const existing = statsCache.get(cacheKey);
         if (existing) {
-            statsCache.set(cacheKey, {
+            const next = {
                 ...existing,
                 likes: currentlyLiked
                     ? Math.max(0, existing.likes - 1)
                     : existing.likes + 1,
                 hasLiked: !currentlyLiked,
                 at: Date.now(),
-            });
+            };
+            statsCache.set(cacheKey, next);
+            writeStatsToLS(user.id, img.id, next);
         }
+
+        if (isOffline()) return; // optimistic stays; sync on reconnect
 
         try {
             if (currentlyLiked) {
@@ -474,7 +605,10 @@ export default function FeedMediaPanel({
             setLikesCount((prev) =>
                 currentlyLiked ? prev + 1 : Math.max(0, prev - 1)
             );
-            if (existing) statsCache.set(cacheKey, existing);
+            if (existing) {
+                statsCache.set(cacheKey, existing);
+                writeStatsToLS(user.id, img.id, existing);
+            }
         }
     };
 
@@ -529,6 +663,7 @@ export default function FeedMediaPanel({
 
     /* ── Comment actions ────────────────────────────────── */
     const handleDeleteComment = async (commentId: string) => {
+        if (isOffline()) return;
         const { error } = await supabase
             .from("qfeed_images_comments")
             .delete()
@@ -536,7 +671,8 @@ export default function FeedMediaPanel({
             .eq("user_id", user.id);
         if (error) throw error;
         if (img?.id) {
-            commentsCache.delete(`comments_${img.id}`);
+            commentsCache.delete(img.id);
+            try { localStorage.removeItem(COMMENTS_CACHE_PREFIX + img.id); } catch { /* */ }
             setComments((prev) =>
                 prev.filter(
                     (c) => c.id !== commentId && c.parent_id !== commentId
@@ -550,6 +686,7 @@ export default function FeedMediaPanel({
         commentId: string,
         currentContent: string
     ) => {
+        if (isOffline()) return;
         const newContent = prompt("Edit your comment:", currentContent);
         if (
             newContent === null ||
@@ -563,7 +700,8 @@ export default function FeedMediaPanel({
             .eq("id", commentId)
             .eq("user_id", user.id);
         if (!error && img?.id) {
-            commentsCache.delete(`comments_${img.id}`);
+            commentsCache.delete(img.id);
+            try { localStorage.removeItem(COMMENTS_CACHE_PREFIX + img.id); } catch { /* */ }
             setIsCommentsLoaded(false);
             loadComments();
         }
@@ -591,6 +729,10 @@ export default function FeedMediaPanel({
 
     const handlePostComment = async () => {
         if (!img || !commentText.trim() || !user || isSubmittingComment) return;
+        if (isOffline()) {
+            // Offline → skip network, keep text so user can retry.
+            return;
+        }
         setIsSubmittingComment(true);
         try {
             const { data: inserted, error } = await supabase
@@ -612,10 +754,13 @@ export default function FeedMediaPanel({
                 setCommentsCount((prev) => prev + 1);
                 setCommentText("");
                 markImageSeen(supabase, user.id, img.id);
-                commentsCache.delete(`comments_${img.id}`);
+                commentsCache.delete(img.id);
+                try { localStorage.removeItem(COMMENTS_CACHE_PREFIX + img.id); } catch { /* */ }
             }
         } catch (err) {
-            console.warn("[MediaPanel] post comment failed:", err);
+            if (!isOffline()) {
+                console.warn("[MediaPanel] post comment failed:", err);
+            }
         } finally {
             setIsSubmittingComment(false);
         }
@@ -623,7 +768,7 @@ export default function FeedMediaPanel({
 
     /* ── Locked aspect ──────────────────────────────────── */
     const containerAspect =
-        lockedAspect ?? groupAspectCache.get(groupKey ?? "");
+        lockedAspect ?? groupAspectCache.get(groupKey ?? "") ?? readAspectFromLS(groupKey ?? "");
 
     const handleFirstSlideLoad = (
         e: React.SyntheticEvent<HTMLImageElement>,
@@ -640,6 +785,7 @@ export default function FeedMediaPanel({
         ) {
             const ratio = el.naturalWidth / el.naturalHeight;
             groupAspectCache.set(groupKey ?? "", ratio);
+            writeAspectToLS(groupKey ?? "", ratio);
             setLockedAspect(ratio);
         }
     };
@@ -714,15 +860,15 @@ export default function FeedMediaPanel({
                     {/* ── Composer prompt (Facebook-style) ───────────── */}
                     <div className="rounded-2xl bg-white dark:bg-[#161b22] p-3 mb-3">
                         <div className="flex gap-2.5 items-center">
-                            <img
-                                src={
-                                    user?.user_metadata?.avatar_url ||
-                                    "/UsersAvatar.jpg"
+                            <UserAvatar
+                                src={user?.user_metadata?.avatar_url}
+                                name={
+                                    user?.user_metadata?.full_name ||
+                                    user?.email?.split("@")[0] ||
+                                    "You"
                                 }
-                                className="w-9 h-9 rounded-full object-cover shrink-0
-                                       ring-2 ring-slate-200 dark:ring-white/[0.08]"
-                                alt="User"
-                                loading="lazy"
+                                size="sm"
+                                className="!w-9 !h-9 shrink-0 ring-2 ring-slate-200 dark:ring-white/[0.08]"
                             />
                             <button
                                 onClick={() => {
@@ -772,15 +918,11 @@ export default function FeedMediaPanel({
                         {/* Header */}
                         <div className="flex items-center justify-between px-3 py-2.5">
                             <div className="flex items-center gap-2.5 min-w-0">
-                                <img
-                                    src={
-                                        img.profiles?.avatar_url ||
-                                        "/UsersAvatar.jpg"
-                                    }
-                                    className="w-9 h-9 rounded-full object-cover shrink-0
-                                           ring-2 ring-slate-200 dark:ring-white/[0.08]"
-                                    alt="Profile"
-                                    loading="lazy"
+                                <UserAvatar
+                                    src={img.profiles?.avatar_url}
+                                    name={img.profiles?.name || "Member"}
+                                    size="sm"
+                                    className="!w-9 !h-9 shrink-0 ring-2 ring-slate-200 dark:ring-white/[0.08]"
                                 />
                                 <div className="flex flex-col min-w-0">
                                     <span className="text-[13px] font-bold leading-tight text-slate-900 dark:text-white truncate">
@@ -885,19 +1027,13 @@ export default function FeedMediaPanel({
                                                         }%`,
                                                 }}
                                             >
-                                                <img
+                                                <SlideImage
                                                     src={src}
                                                     alt={
                                                         g.title ||
                                                         `Slide ${i + 1}`
                                                     }
-                                                    draggable={false}
-                                                    loading={
-                                                        i === 0
-                                                            ? "eager"
-                                                            : "lazy"
-                                                    }
-                                                    decoding="async"
+                                                    eager={i === 0}
                                                     onLoad={(e) =>
                                                         handleFirstSlideLoad(
                                                             e,
@@ -917,7 +1053,6 @@ export default function FeedMediaPanel({
                                                             handleImageClick();
                                                         }
                                                     }}
-                                                    className="max-w-full max-h-full object-contain cursor-pointer select-none"
                                                 />
 
                                                 {!loadedImages[g.id] && (
@@ -931,7 +1066,7 @@ export default function FeedMediaPanel({
                                 </div>
                             ) : (
                                 <div className="absolute inset-0 flex items-center justify-center">
-                                    <img
+                                    <SlideImage
                                         src={
                                             img.image_url.includes("cloudinary")
                                                 ? img.image_url.replace(
@@ -941,13 +1076,11 @@ export default function FeedMediaPanel({
                                                 : img.image_url
                                         }
                                         alt={img.title || "Feed image"}
-                                        draggable={false}
-                                        decoding="async"
+                                        eager
                                         onLoad={(e) =>
                                             handleFirstSlideLoad(e, img.id)
                                         }
                                         onClick={handleImageClick}
-                                        className="max-w-full max-h-full object-contain cursor-pointer select-none"
                                     />
                                     {!loadedImages[img.id] && (
                                         <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
@@ -1351,7 +1484,6 @@ export default function FeedMediaPanel({
                     </div>
 
                     {/* Related toggle */}
-                    {/* Related toggle */}
                     {uploadFiles.length > 1 && (
                         <button
                             type="button"
@@ -1447,6 +1579,53 @@ export default function FeedMediaPanel({
                 />
             )}
         </div>
+    );
+}
+
+/* ------------------------------------------------------------------ */
+/*  Slide image with offline / broken-image fallback                  */
+/* ------------------------------------------------------------------ */
+
+function SlideImage({
+    src,
+    alt,
+    eager,
+    onLoad,
+    onClick,
+}: {
+    src: string;
+    alt: string;
+    eager?: boolean;
+    onLoad: (e: React.SyntheticEvent<HTMLImageElement>) => void;
+    onClick: (e: React.MouseEvent) => void;
+}) {
+    const [failed, setFailed] = useState(false);
+
+    useEffect(() => {
+        setFailed(false);
+    }, [src]);
+
+    if (failed) {
+        return (
+            <div className="flex flex-col items-center justify-center text-slate-400 dark:text-slate-500 pointer-events-none">
+                <ImageIcon size={28} />
+                <span className="text-[10px] mt-1">Image unavailable offline</span>
+            </div>
+        );
+    }
+
+    return (
+        <img
+            src={src}
+            alt={alt}
+            draggable={false}
+            loading={eager ? "eager" : "lazy"}
+            decoding="async"
+            onLoad={onLoad}
+            onError={() => setFailed(true)}
+            onClick={onClick}
+            className="max-w-full max-h-full object-contain cursor-pointer select-none"
+        />
     );
 }
 

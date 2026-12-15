@@ -1,6 +1,7 @@
 import { memo } from "react";
 import { Trophy } from "lucide-react";
 import { useRecentWins } from "@/hooks/useRecentWins";
+import { UserAvatar } from "@/components/ui/Avatar";
 
 function relTime(iso: string): string {
     const diff = Date.now() - new Date(iso).getTime();
@@ -31,7 +32,7 @@ export const RecentWinsStrip = memo(function RecentWinsStrip({
             {/* Header */}
             <div className="flex items-center gap-1.5 px-1 mb-2">
                 <Trophy size={12} className="text-amber-600 dark:text-amber-400" />
-                <h3 className="text-[10px] font-bold uppercase tracking-wider
+                <h3 className="text-[10px] font-bold tracking-wider
                                text-slate-500 dark:text-slate-400">
                     Recent wins
                 </h3>
@@ -66,14 +67,12 @@ export const RecentWinsStrip = memo(function RecentWinsStrip({
                                     }`}
                                 style={{ touchAction: "manipulation" }}
                             >
-                                <div className="relative">
-                                    <img
-                                        src={w.winner_avatar || "/pwa-512x512.png"}
-                                        alt={w.winner_name}
-                                        loading="lazy"
-                                        decoding="async"
-                                        className="h-14 w-14 rounded-full object-cover mx-auto
-                                                   bg-slate-100 dark:bg-white/[0.06]"
+                                <div className="relative w-14 h-14 mx-auto">
+                                    <UserAvatar
+                                        src={w.winner_avatar}
+                                        name={w.winner_name || "Winner"}
+                                        size="md"
+                                        className="!w-14 !h-14"
                                     />
                                     <span className="absolute -bottom-0.5 -right-0.5 h-5 w-5 rounded-full
                                                      bg-amber-500 flex items-center justify-center

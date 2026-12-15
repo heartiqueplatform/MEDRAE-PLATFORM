@@ -2,7 +2,7 @@
 
 "use client";
 
-import React, { useEffect, useState, useMemo, useCallback } from "react";
+import React, { useEffect, useState, useMemo, useCallback, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
     CheckCircle2, Trophy, ArrowRight, TrendingUp, Zap, Award,
@@ -165,6 +165,13 @@ export function CheckpointOverlay({
     const [showShareCard, setShowShareCard] = useState(false);
     const [copied, setCopied] = useState(false);
 
+    // ✅ In-flight / dedupe guard — prevents duplicate `quiz_results`
+    //    inserts when the modal is re-opened with the same checkpoint data
+    //    (e.g. tab focus changes, accidental re-open). Keyed by
+    //    `${quizId}:${lastCheckpoint}`. Preserves the first insert, skips
+    //    re-inserts for the same checkpoint.
+    const syncedRef = useRef<Set<string>>(new Set());
+
     const stats = useMemo(() => {
         if (!checkpointOverlay) return { score: 0, probability: 0 };
         const startIndex = lastCheckpoint - checkpointOverlay.total;
@@ -195,17 +202,33 @@ export function CheckpointOverlay({
         });
     };
 
-    /* Auto-submit on open */
+    /* Auto-submit on open — with dedupe guard */
     useEffect(() => {
         if (!checkpointOverlay?.visible || !quizId || !userId) return;
 
         setShowShareCard(false);
         setCopied(false);
 
+        // ✅ Dedupe key — same quiz + same checkpoint = skip re-insert.
+        const dedupeKey = `${quizId}:${lastCheckpoint}`;
+        const alreadySynced = syncedRef.current.has(dedupeKey);
+
         const autoSubmit = async () => {
             setIsSyncing(true);
             triggerHaptic([30, 15, 30]);
             playSound("start");
+
+            if (alreadySynced) {
+                // Same checkpoint already synced — show the celebration without re-inserting.
+                setTimeout(() => {
+                    setIsSyncing(false);
+                    setShowToast(true);
+                    playSound("success");
+                    triggerHaptic([20, 10, 30]);
+                    if (stats.probability >= 70) triggerCelebration();
+                }, 300);
+                return;
+            }
 
             try {
                 await supabase.from("quiz_results").insert([
@@ -218,6 +241,7 @@ export function CheckpointOverlay({
                         created_at: new Date().toISOString(),
                     },
                 ]);
+                syncedRef.current.add(dedupeKey);
                 setTimeout(() => {
                     setIsSyncing(false);
                     setShowToast(true);

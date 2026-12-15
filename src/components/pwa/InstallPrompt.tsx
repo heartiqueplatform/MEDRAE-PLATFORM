@@ -1,4 +1,4 @@
-"use client";
+// src/components/pwa/InstallPrompt.tsx
 
 import { useEffect, useState, useCallback } from "react";
 import { toast } from "sonner";
@@ -33,9 +33,7 @@ const STORAGE_KEYS = {
 };
 
 const CONFIG = {
-    /** Seconds of engaged time in the app before we consider prompting */
     minEngagedSeconds: 30,
-    /** Days to hide after "Not now" */
     dismissDays: 3,
 };
 
@@ -87,7 +85,6 @@ function canShowPrompt(): boolean {
         const until = localStorage.getItem(STORAGE_KEYS.dismissedUntil);
         if (until && Date.now() < parseInt(until, 10)) return false;
 
-        // Only once per browser session — prevents nagging on every route
         if (sessionStorage.getItem(STORAGE_KEYS.sessionSeen) === "1") return false;
 
         return true;
@@ -159,7 +156,7 @@ export default function InstallPrompt() {
                 localStorage.setItem(STORAGE_KEYS.installed, "1");
             } catch { }
             setOpen(false);
-            toast.success("Medrae installed 🎉", {
+            toast.success("Medrae installed", {
                 description: "You can now open it from your home screen.",
             });
         };
@@ -171,21 +168,14 @@ export default function InstallPrompt() {
     useEffect(() => {
         setPlatform(detectPlatform());
 
-        // Track active time (tab-focused only)
         let activeMs = 0;
         let lastTick = Date.now();
-        let intervalId: NodeJS.Timeout | null = null;
-
-        const tryFire = () => {
-            if (!canShowPrompt()) return;
-            setOpen(true);
-            try {
-                sessionStorage.setItem(STORAGE_KEYS.sessionSeen, "1");
-            } catch { }
-            if (intervalId) clearInterval(intervalId);
-        };
+        let intervalId: ReturnType<typeof setInterval> | null = null;
+        let fired = false;
 
         const tick = () => {
+            if (fired) return;
+
             if (document.hidden) {
                 lastTick = Date.now();
                 return;
@@ -194,9 +184,24 @@ export default function InstallPrompt() {
             activeMs += now - lastTick;
             lastTick = now;
 
-            if (activeMs >= CONFIG.minEngagedSeconds * 1000) {
-                tryFire();
+            if (activeMs < CONFIG.minEngagedSeconds * 1000) return;
+
+            // Engaged time reached. Stop the interval regardless of whether
+            // we actually show the prompt. Previously the interval kept
+            // running forever whenever canShowPrompt() returned false
+            // (e.g. on /quiz pages), causing 4 storage reads every 2s.
+            fired = true;
+            if (intervalId) {
+                clearInterval(intervalId);
+                intervalId = null;
             }
+
+            if (!canShowPrompt()) return;
+
+            setOpen(true);
+            try {
+                sessionStorage.setItem(STORAGE_KEYS.sessionSeen, "1");
+            } catch { }
         };
 
         intervalId = setInterval(tick, 2000);
@@ -234,7 +239,7 @@ export default function InstallPrompt() {
             } catch (err) {
                 console.warn("Install prompt failed:", err);
                 toast.error("Couldn't open install dialog", {
-                    description: "Please use your browser menu → 'Install app'.",
+                    description: "Please use your browser menu and choose 'Install app'.",
                 });
             } finally {
                 setDeferredPrompt(null);
@@ -247,12 +252,11 @@ export default function InstallPrompt() {
 
         toast.info("Install Medrae", {
             description:
-                "Open your browser menu (⋮ or ⋯) and choose 'Install Medrae' or 'Add to Home Screen'.",
+                "Open your browser menu and choose 'Install Medrae' or 'Add to Home Screen'.",
             duration: 8000,
         });
     }, [deferredPrompt, platform, dismiss]);
 
-    /* ---- Empty platform render (nothing to show) ---- */
     if (platform === "other") return null;
 
     const showNativeButton = !!deferredPrompt;
@@ -266,12 +270,10 @@ export default function InstallPrompt() {
             maxHeight="85vh"
         >
             <div className="px-4 pb-4 pt-1 space-y-4">
-                {/* Subtitle */}
                 <p className="text-[12px] text-slate-500 dark:text-slate-400 leading-snug text-center">
                     Faster, offline-ready, one tap from your home screen.
                 </p>
 
-                {/* Benefit grid */}
                 <div className="grid grid-cols-2 gap-2">
                     <BenefitPill icon={<WifiOff className="h-3.5 w-3.5" />} label="Works offline" />
                     <BenefitPill icon={<Rocket className="h-3.5 w-3.5" />} label="Faster loads" />
@@ -279,10 +281,8 @@ export default function InstallPrompt() {
                     <BenefitPill icon={<Smartphone className="h-3.5 w-3.5" />} label="Study on the go" />
                 </div>
 
-                {/* Divider */}
                 <div className="h-px bg-slate-100 dark:bg-white/[0.04]" />
 
-                {/* iOS */}
                 {platform === "ios" && (
                     <div className="space-y-3">
                         <p className="text-[12px] font-bold text-slate-900 dark:text-white">
@@ -294,11 +294,11 @@ export default function InstallPrompt() {
                         <Step n={2} icon={<Plus className="h-3.5 w-3.5" />}>
                             Scroll and tap <strong>Add to Home Screen</strong>.
                         </Step>
-                        <Step n={3}>Tap <strong>Add</strong>. Done! 🎉</Step>
+                        <Step n={3}>Tap <strong>Add</strong>. Done.</Step>
 
                         <div className="rounded-xl bg-amber-50 dark:bg-amber-400/10 p-3
                                         text-[11px] font-bold text-amber-700 dark:text-amber-400">
-                            ⚠️ Must be done in <strong>Safari</strong>. Chrome on iOS can't install PWAs.
+                            Must be done in <strong>Safari</strong>. Chrome on iOS can't install PWAs.
                         </div>
 
                         <button
@@ -314,7 +314,6 @@ export default function InstallPrompt() {
                     </div>
                 )}
 
-                {/* Android + native prompt */}
                 {platform === "android" && showNativeButton && (
                     <div className="space-y-3">
                         <button
@@ -326,7 +325,7 @@ export default function InstallPrompt() {
                             style={{ touchAction: "manipulation" }}
                         >
                             <Download className="h-4 w-4" />
-                            {installing ? "Installing…" : "Install Medrae"}
+                            {installing ? "Installing..." : "Install Medrae"}
                         </button>
                         <p className="text-center text-[10px] text-slate-400 dark:text-slate-500">
                             One tap. Works offline instantly.
@@ -334,19 +333,18 @@ export default function InstallPrompt() {
                     </div>
                 )}
 
-                {/* Android without native prompt */}
                 {platform === "android" && !showNativeButton && (
                     <div className="space-y-3">
                         <p className="text-[12px] font-bold text-slate-900 dark:text-white">
                             To install on Android:
                         </p>
                         <Step n={1} icon={<MoreVertical className="h-3.5 w-3.5" />}>
-                            Tap the <strong>⋮ menu</strong> in Chrome.
+                            Tap the <strong>menu</strong> icon in Chrome.
                         </Step>
                         <Step n={2}>
                             Tap <strong>Install app</strong> or <strong>Add to Home screen</strong>.
                         </Step>
-                        <Step n={3}>Confirm. Done! </Step>
+                        <Step n={3}>Confirm. Done.</Step>
 
                         <button
                             onClick={dismiss}
@@ -361,7 +359,6 @@ export default function InstallPrompt() {
                     </div>
                 )}
 
-                {/* Desktop */}
                 {platform === "desktop" && (
                     <div className="space-y-3">
                         {showNativeButton && (
@@ -374,7 +371,7 @@ export default function InstallPrompt() {
                                 style={{ touchAction: "manipulation" }}
                             >
                                 <Download className="h-4 w-4" />
-                                {installing ? "Installing…" : "Install on this computer"}
+                                {installing ? "Installing..." : "Install on this computer"}
                             </button>
                         )}
 

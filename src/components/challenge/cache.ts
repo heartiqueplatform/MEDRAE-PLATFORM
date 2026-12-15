@@ -4,6 +4,7 @@ import {
     PLAYERS_CACHE_KEY,
     CHALLENGES_CACHE_KEY,
     CACHE_VERSION,
+    CACHE_DURATION,
     SCHOOL_SLUG_KEY,
 } from "./constants";
 import type { CachedUser } from "./types";
@@ -45,6 +46,29 @@ export const saveCache = <T,>(key: string, data: T): void => {
     } catch (error) {
         console.error("Failed to save cache:", error);
     }
+};
+
+// ── NEW: TTL check for the cache ──────────────────────────
+// Reads the stored `timestamp` and compares against the
+// existing CACHE_DURATION constant. Callers use this to skip
+// a network refetch when the cache is still fresh.
+export const readCacheTimestamp = (key: string): number | null => {
+    try {
+        const cached = localStorage.getItem(key);
+        if (!cached) return null;
+        const parsed = JSON.parse(cached);
+        if (parsed.version !== CACHE_VERSION) return null;
+        const ts = Number(parsed.timestamp ?? 0);
+        return ts > 0 ? ts : null;
+    } catch {
+        return null;
+    }
+};
+
+export const isCacheFresh = (key: string): boolean => {
+    const ts = readCacheTimestamp(key);
+    if (!ts) return false;
+    return Date.now() - ts < CACHE_DURATION;
 };
 
 export const clearAllCache = () => {
