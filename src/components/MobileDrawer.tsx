@@ -49,7 +49,7 @@ import {
 import { supabase } from "@/lib/supabaseClient";
 import { useProfileData } from "@/hooks/useProfileData";
 import { useSession } from "@supabase/auth-helpers-react";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/Avatar";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { useOnlineStatus } from "@/hooks/useOnlineStatus";
 import { CenteredModal } from "@/components/ui/CenteredModal";

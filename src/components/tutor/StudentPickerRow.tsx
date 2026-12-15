@@ -1,6 +1,6 @@
 // components/tutor/StudentPickerRow.tsx
 import { Check } from "lucide-react";
-import { Avatar, AvatarFallback } from "@/components/ui/Avatar";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { tap } from "@/lib/tutor/tap";
 
 export interface PickableStudent {

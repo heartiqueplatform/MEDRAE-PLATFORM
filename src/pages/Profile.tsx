@@ -12,7 +12,7 @@ import {
 } from "@/components/ui/card";
 import {
   Avatar, AvatarFallback, AvatarImage
-} from "@/components/ui/Avatar";
+} from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {

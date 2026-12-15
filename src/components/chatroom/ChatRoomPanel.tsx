@@ -3,7 +3,7 @@
 import { useState, useRef, useEffect } from "react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { Avatar, AvatarFallback } from "@/components/ui/Avatar";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Send, Check, MessageCircle, X, Edit2, Trash2, CornerUpLeft } from "lucide-react";
 import EmojiPicker from "emoji-picker-react";
 import { cn } from "@/lib/utils";
