@@ -1188,7 +1188,7 @@ export const UserProfileModal = ({ userId, onClose }: Props) => {
                                 src={userData.profile?.avatar_url}
                                 name={userData.profile?.name}
                                 size="xl"
-                                priority
+
                                 alt="User avatar enlarged"
                             />
                         </motion.div>
