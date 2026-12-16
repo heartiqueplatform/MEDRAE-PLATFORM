@@ -18,7 +18,7 @@ import { HelmetProvider } from "react-helmet-async";
  * Medrae version information.
  * This is informational only. The service worker manages asset caching.
  */
-const APP_VERSION = "2.0.23";
+const APP_VERSION = "2.0.223";
 
 const CACHE_NAMES = {
     static: `medrae-static-${APP_VERSION}`,
