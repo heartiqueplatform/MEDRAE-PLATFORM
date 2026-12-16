@@ -59,12 +59,14 @@ export default defineConfig(({ mode }) => {
             },
           ],
         },
+
         injectManifest: {
           globPatterns: [
-            "**/*.{css,html,ico,svg,woff2,woff,png,webmanifest}",
+            "**/*.{js,css,html,ico,svg,woff2,woff,ttf,otf,png,jpg,jpeg,webp,webmanifest}",
           ],
           maximumFileSizeToCacheInBytes: 15 * 1024 * 1024,
         },
+
         devOptions: {
           enabled: true,
           type: "module",
