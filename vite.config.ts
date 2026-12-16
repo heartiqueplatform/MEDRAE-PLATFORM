@@ -61,9 +61,14 @@ export default defineConfig(({ mode }) => {
         },
 
         injectManifest: {
+          // Precache only the application shell and essential styles.
+          // JavaScript, images and fonts are cached when actually requested.
           globPatterns: [
-            "**/*.{js,css,html,ico,svg,woff2,woff,ttf,otf,png,jpg,jpeg,webp,webmanifest}",
+            "index.html",
+            "manifest.webmanifest",
+            "assets/*.css",
           ],
+
           maximumFileSizeToCacheInBytes: 15 * 1024 * 1024,
         },
 
