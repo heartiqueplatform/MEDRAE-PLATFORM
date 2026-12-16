@@ -7,7 +7,7 @@ import {
     CardTitle,
 } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { useUser } from "@supabase/auth-helpers-react";
+import { useAuth } from "@/context/AuthProvider";
 import { supabase } from "@/lib/supabaseClient";
 import { motion, AnimatePresence } from "framer-motion";
 import { toast } from "sonner";
@@ -15,7 +15,6 @@ import Cropper from "react-easy-crop";
 import { useConnectivity } from "@/context/ConnectivityContext";
 import OfflineLottie from "@/components/OfflineLottie";
 import {
-    User,
     ChevronDown,
     ChevronUp,
     Send,
@@ -36,8 +35,9 @@ import {
 import { bumpPulse, clearPulse } from "@/lib/dailystatus/pulseStore";
 import { createPortal } from "react-dom";
 import CreatePostLottie from "./CreatePostLottie";
+import { UserAvatar } from "@/components/ui/Avatar";
 
-import { loadSeenSet, saveSeenSet } from "./dailystatus/seenStore";
+import { loadSeenSet, saveSeenSet, flushSeenWrites } from "./dailystatus/seenStore";
 import {
     uploadToCloudinary,
     getCroppedImg,
@@ -50,13 +50,52 @@ import { CommentsDrawer } from "./dailystatus/CommentsDrawer";
 import { FeedFilterBar } from "./dailystatus/FeedFilterBar";
 import { PostCard } from "./dailystatus/PostCard";
 
+// ---- Module-level cache & in-flight dedupe --------------------------------
+
+const FEED_TTL_MS = 60_000; // 60s fresh window
+const FEED_HARD_STALE_MS = 10 * 60_000; // 10 min hard stale
+
+type FeedCacheEntry = {
+    userId: string;
+    posts: any[];
+    fetchedAt: number;
+    latestCreatedAt: string | null;
+};
+
+const feedCache = new Map<string, FeedCacheEntry>();
+const feedInFlight = new Map<string, Promise<void>>();
+
+function readFeedCache(userId: string): FeedCacheEntry | null {
+    const e = feedCache.get(userId);
+    if (!e) return null;
+    if (Date.now() - e.fetchedAt > FEED_HARD_STALE_MS) return null;
+    return e;
+}
+
+function isFresh(entry: FeedCacheEntry | null): boolean {
+    if (!entry) return false;
+    return Date.now() - entry.fetchedAt < FEED_TTL_MS;
+}
+
+// Keep the in-memory cache in sync with optimistic local mutations so a
+// background refresh doesn't overwrite with stale server data.
+function patchFeedCache(userId: string, updater: (posts: any[]) => any[]) {
+    const e = feedCache.get(userId);
+    if (!e) return;
+    feedCache.set(userId, { ...e, posts: updater(e.posts) });
+}
+
+// ---- Component ------------------------------------------------------------
+
 export default function DailyStatus() {
-    const user = useUser();
+    const { user } = useAuth();
     const { isOnline } = useConnectivity();
+
     const [isOpen, setIsOpen] = useState(false);
     const [dailyContent, setDailyContent] = useState("");
     const [dailyDuration, setDailyDuration] = useState("24h");
     const [dailyImage, setDailyImage] = useState<File | null>(null);
+    const [previewUrl, setPreviewUrl] = useState<string | null>(null);
     const [dailyPosts, setDailyPosts] = useState<any[]>([]);
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
@@ -69,16 +108,17 @@ export default function DailyStatus() {
     const [zoom, setZoom] = useState(1);
     const [croppedAreaPixels, setCroppedAreaPixels] = useState<any>(null);
     const [profileData, setProfileData] = useState<any>(null);
-    const [myAvatarUrl, setMyAvatarUrl] = useState<string | null>(null);
     const [commentsForPost, setCommentsForPost] = useState<any | null>(null);
     const [newPostsBanner, setNewPostsBanner] = useState(0);
     const [editingDurationPostId, setEditingDurationPostId] = useState<number | null>(null);
     const [savingDuration, setSavingDuration] = useState(false);
     const [filter, setFilter] = useState<FeedFilter>("all");
     const [showSeen, setShowSeen] = useState(false);
+    const [confirmDeletePostId, setConfirmDeletePostId] = useState<number | null>(null);
+
+    // Server-truth seen ids (from viewed_by_me), backed by localStorage fast-paint cache.
     const [seenPostIds, setSeenPostIds] = useState<Set<number>>(() => new Set());
 
-    const isFetchingRef = useRef(false);
     const viewedRef = useRef(new Set<number>());
     const seenDwellRef = useRef(new Map<number, ReturnType<typeof setTimeout>>());
     const pendingLikesRef = useRef(new Set<number>());
@@ -87,69 +127,136 @@ export default function DailyStatus() {
     const realtimeRef = useRef<any>(null);
     const hasLoadedOnceRef = useRef(false);
     const cardRef = useRef<HTMLDivElement>(null);
-    const seenSnapshotRef = useRef<Set<number>>(new Set());
 
+    // ---- Hydrate seen state from localStorage fast-paint cache ----
+    // Also flush pending seen writes when logging out.
     useEffect(() => {
         if (!user?.id) {
+            flushSeenWrites();
             setSeenPostIds(new Set());
+            clearPulse(); // reset unread badge on logout/account switch
             return;
         }
         setSeenPostIds(loadSeenSet(user.id));
         viewedRef.current = new Set();
+        seenDwellRef.current.forEach((t) => clearTimeout(t));
         seenDwellRef.current.clear();
     }, [user?.id]);
 
+    // ---- Profile (single fetch per mount, user-scoped) ----
     useEffect(() => {
-        if (user?.id) {
-            supabase
-                .from("profiles")
-                .select("username, name, avatar_url, institution, county")
-                .eq("user_id", user.id)
-                .single()
-                .then(({ data }) => {
-                    if (data) {
-                        setProfileData(data);
-                        setMyAvatarUrl(data.avatar_url);
-                    }
-                });
-        }
-    }, [user]);
-
-    const loadRankedFeed = useCallback(async () => {
         if (!user?.id) return;
-        if (!isOnline) { setLoading(false); return; }
-        if (isFetchingRef.current) return;
-        isFetchingRef.current = true;
-
-        try {
-            const { data, error } = await supabase.rpc("get_daily_feed", {
-                p_limit: 20,
+        let alive = true;
+        supabase
+            .from("profiles")
+            .select("username, name, avatar_url, institution, county")
+            .eq("user_id", user.id)
+            .single()
+            .then(({ data }) => {
+                if (!alive || !data) return;
+                setProfileData(data);
             });
-            if (error) throw error;
+        return () => {
+            alive = false;
+        };
+    }, [user?.id]);
 
-            const list = (data || []).map(normalizePost);
-            setDailyPosts(list);
-            const persisted = loadSeenSet(user.id);
-            seenSnapshotRef.current = new Set(persisted);
+    // ---- Merge server truth into seen set (viewed_by_me wins over localStorage) ----
+    const reconcileServerSeen = useCallback((posts: any[], uid: string) => {
+        setSeenPostIds((prev) => {
+            const next = new Set(prev);
+            let changed = false;
+            for (const p of posts) {
+                const serverSeen = p.viewed_by_me === true;
+                if (serverSeen && !next.has(p.id)) {
+                    next.add(p.id);
+                    changed = true;
+                }
+                // Do not remove locally-seen ids — server may lag.
+            }
+            if (changed) saveSeenSet(uid, next);
+            return changed ? next : prev;
+        });
+    }, []);
 
-            const newest = list.reduce(
-                (acc, p) => (!acc || p.created_at > acc ? p.created_at : acc),
-                null
-            );
-            if (newest) latestCreatedAtRef.current = newest;
+    // ---- Feed load (cache-first, module-level dedupe) ----
+    const loadRankedFeed = useCallback(
+        async (opts?: { force?: boolean }) => {
+            if (!user?.id) return;
+            const uid = user.id;
 
-            hasLoadedOnceRef.current = true;
-            setNewPostsBanner(0);
-        } catch (err) {
-            console.error("Ranked feed load failed:", err);
-        } finally {
-            setLoading(false);
-            isFetchingRef.current = false;
-        }
-    }, [user?.id, isOnline]);
+            // Cache-first: render immediately if we have a valid cache
+            const cached = readFeedCache(uid);
+            if (cached && !opts?.force) {
+                setDailyPosts(cached.posts);
+                latestCreatedAtRef.current = cached.latestCreatedAt;
+                reconcileServerSeen(cached.posts, uid);
+                setLoading(false);
+                hasLoadedOnceRef.current = true;
+                if (isFresh(cached)) return; // fresh → zero network
+                if (!isOnline) return; // stale + offline → keep cache
+            }
 
+            if (!isOnline) {
+                setLoading(false);
+                return;
+            }
+
+            // Module-level in-flight dedupe
+            const existing = feedInFlight.get(uid);
+            if (existing && !opts?.force) {
+                await existing;
+                return;
+            }
+
+            const run = (async () => {
+                try {
+                    const { data, error } = await supabase.rpc("get_daily_feed", {
+                        p_limit: 20,
+                    });
+                    if (error) throw error;
+
+                    const list = (data || []).map(normalizePost);
+
+                    // Server truth: viewed_by_me gates unseen.
+                    reconcileServerSeen(list, uid);
+
+                    setDailyPosts(list);
+
+                    const newest = list.reduce(
+                        (acc, p) => (!acc || p.created_at > acc ? p.created_at : acc),
+                        null
+                    );
+                    if (newest) latestCreatedAtRef.current = newest;
+
+                    feedCache.set(uid, {
+                        userId: uid,
+                        posts: list,
+                        fetchedAt: Date.now(),
+                        latestCreatedAt: latestCreatedAtRef.current,
+                    });
+
+                    hasLoadedOnceRef.current = true;
+                    setNewPostsBanner(0);
+                } catch (err) {
+                    console.error("Ranked feed load failed:", err);
+                    // Keep prior cache/data visible — do NOT blank the feed.
+                } finally {
+                    setLoading(false);
+                    feedInFlight.delete(uid);
+                }
+            })();
+
+            feedInFlight.set(uid, run);
+            await run;
+        },
+        [user?.id, isOnline, reconcileServerSeen]
+    );
+
+    // ---- Pull new posts (on focus / visibility) ----
     const pullNewPosts = useCallback(async () => {
         if (!user?.id) return;
+        if (!isOnline) return;
         try {
             const { data, error } = await supabase.rpc("get_latest_daily_posts", {
                 p_since: latestCreatedAtRef.current,
@@ -167,6 +274,7 @@ export default function DailyStatus() {
                 bumpPulse(fresh.length);
                 return [...fresh, ...prev];
             });
+
             const newest = incoming.reduce(
                 (acc, p) => (!acc || p.created_at > acc ? p.created_at : acc),
                 latestCreatedAtRef.current
@@ -175,25 +283,23 @@ export default function DailyStatus() {
         } catch (err) {
             console.error("Pull new posts failed:", err);
         }
-    }, [user?.id]);
+    }, [user?.id, isOnline]);
 
     const handleManualRefresh = useCallback(async () => {
         setRefreshing(true);
         setNewPostsBanner(0);
-        await loadRankedFeed();
+        await loadRankedFeed({ force: true });
         setRefreshing(false);
         toast.success("Feed refreshed");
     }, [loadRankedFeed]);
 
+    // Initial load
     useEffect(() => {
         if (!user?.id) return;
-        if (!isOnline) {
-            setLoading(false);
-            return;
-        }
         loadRankedFeed();
-    }, [user?.id, loadRankedFeed, isOnline]);
+    }, [user?.id, loadRankedFeed]);
 
+    // Focus / visibility pull — only if we've loaded once and are online
     useEffect(() => {
         const onFocus = () => {
             if (!user?.id || !hasLoadedOnceRef.current) return;
@@ -215,12 +321,13 @@ export default function DailyStatus() {
         };
     }, [user?.id, pullNewPosts]);
 
+    // ---- Realtime (one channel per user, cleaned up) ----
     useEffect(() => {
         if (!user?.id) return;
         if (realtimeRef.current) supabase.removeChannel(realtimeRef.current);
 
         const ch = supabase
-            .channel("daily-feed-realtime")
+            .channel(`daily-feed-realtime:${user.id}`)
             .on(
                 "postgres_changes",
                 { event: "INSERT", schema: "public", table: "daily_posts" },
@@ -279,6 +386,7 @@ export default function DailyStatus() {
         };
     }, [user?.id]);
 
+    // Clear pulse when the card scrolls into view
     useEffect(() => {
         if (!cardRef.current) return;
         const obs = new IntersectionObserver(
@@ -296,6 +404,7 @@ export default function DailyStatus() {
         return () => obs.disconnect();
     }, []);
 
+    // ---- View observer: record server view + dwell for seen ----
     const SEEN_DWELL_MS = 1200;
 
     useEffect(() => {
@@ -361,61 +470,64 @@ export default function DailyStatus() {
         observerRef.current.observe(el);
     }, []);
 
-    const handleToggleLike = useCallback(async (postId: number, currentlyLiked: boolean) => {
-        if (!user?.id) {
-            toast.error("Sign in to like posts");
-            return;
-        }
-        const idNum = Number(postId);
-        if (pendingLikesRef.current.has(idNum)) return;
-        pendingLikesRef.current.add(idNum);
-
-        const delta = currentlyLiked ? -1 : 1;
-        setDailyPosts((prev) =>
-            prev.map((p) =>
-                p.id === idNum
-                    ? {
-                        ...p,
-                        liked_by_me: !currentlyLiked,
-                        like_count: Math.max((p.like_count || 0) + delta, 0),
-                    }
-                    : p
-            )
-        );
-
-        try {
-            const { data: nowLiked, error } = await supabase.rpc("toggle_daily_post_like", {
-                p_post_id: idNum,
-            });
-            if (error) throw error;
-
-            if (Boolean(nowLiked) !== !currentlyLiked) {
-                setDailyPosts((prev) =>
-                    prev.map((p) =>
-                        p.id === idNum ? { ...p, liked_by_me: Boolean(nowLiked) } : p
-                    )
-                );
+    // ---- Likes (optimistic + rollback + cache patch) ----
+    const handleToggleLike = useCallback(
+        async (postId: number, currentlyLiked: boolean) => {
+            if (!user?.id) {
+                toast.error("Sign in to like posts");
+                return;
             }
-        } catch (err) {
-            console.error("Like toggle failed:", err);
-            setDailyPosts((prev) =>
-                prev.map((p) =>
-                    p.id === idNum
-                        ? {
-                            ...p,
-                            liked_by_me: currentlyLiked,
-                            like_count: Math.max((p.like_count || 0) - delta, 0),
-                        }
-                        : p
-                )
-            );
-            toast.error("Couldn't update like");
-        } finally {
-            pendingLikesRef.current.delete(idNum);
-        }
-    }, [user?.id]);
+            const idNum = Number(postId);
+            if (pendingLikesRef.current.has(idNum)) return;
+            pendingLikesRef.current.add(idNum);
 
+            const delta = currentlyLiked ? -1 : 1;
+            const applyLike = (liked: boolean, d: number) => {
+                const updater = (posts: any[]) =>
+                    posts.map((p) =>
+                        p.id === idNum
+                            ? {
+                                ...p,
+                                liked_by_me: liked,
+                                like_count: Math.max((p.like_count || 0) + d, 0),
+                            }
+                            : p
+                    );
+                setDailyPosts(updater);
+                patchFeedCache(user.id, updater);
+            };
+
+            applyLike(!currentlyLiked, delta);
+
+            try {
+                const { data: nowLiked, error } = await supabase.rpc(
+                    "toggle_daily_post_like",
+                    { p_post_id: idNum }
+                );
+                if (error) throw error;
+
+                if (Boolean(nowLiked) !== !currentlyLiked) {
+                    const setLiked = (posts: any[]) =>
+                        posts.map((p) =>
+                            p.id === idNum ? { ...p, liked_by_me: Boolean(nowLiked) } : p
+                        );
+                    setDailyPosts(setLiked);
+                    patchFeedCache(user.id, setLiked);
+                }
+            } catch (err) {
+                console.error("Like toggle failed:", err);
+                applyLike(currentlyLiked, -delta);
+                toast.error("Couldn't update like");
+            } finally {
+                pendingLikesRef.current.delete(idNum);
+            }
+        },
+        [user?.id]
+    );
+
+    // ---- Post ----
     const handlePost = async () => {
+        if (!user?.id) return;
         if (!dailyContent.trim() && !dailyImage) {
             toast.error("Cannot post empty content", {
                 description: "Please write something or attach an image before posting.",
@@ -435,7 +547,7 @@ export default function DailyStatus() {
             const { data: post, error: insertError } = await supabase
                 .from("daily_posts")
                 .insert({
-                    user_id: user!.id,
+                    user_id: user.id,
                     content: dailyContent,
                     image_url,
                     duration: dailyDuration,
@@ -452,6 +564,7 @@ export default function DailyStatus() {
                 comment_count: 0,
                 view_count: 0,
                 liked_by_me: false,
+                viewed_by_me: true,
                 is_forever: isForever,
                 expires_at: isForever ? null : post.expires_at,
                 profiles: {
@@ -464,6 +577,7 @@ export default function DailyStatus() {
             };
 
             setDailyPosts((prev) => [postWithProfile, ...prev]);
+            patchFeedCache(user.id, (posts) => [postWithProfile, ...posts]);
             latestCreatedAtRef.current = post.created_at || new Date().toISOString();
             setDailyContent("");
             setDailyImage(null);
@@ -482,27 +596,48 @@ export default function DailyStatus() {
         }
     };
 
-    const handleDeletePost = useCallback(async (postId: number, postUserId: string) => {
-        if (user?.id !== postUserId) {
-            toast.error("Permission denied", {
-                description: "You can only delete your own posts",
+    // ---- Delete (two-tap inline confirm, no blocking confirm()) ----
+    const handleDeletePost = useCallback(
+        async (postId: number, postUserId: string) => {
+            if (user?.id !== postUserId) {
+                toast.error("Permission denied", {
+                    description: "You can only delete your own posts",
+                });
+                return;
+            }
+            if (confirmDeletePostId !== postId) {
+                setConfirmDeletePostId(postId);
+                // auto-reset after 3s
+                setTimeout(() => {
+                    setConfirmDeletePostId((cur) => (cur === postId ? null : cur));
+                }, 3000);
+                return;
+            }
+            setConfirmDeletePostId(null);
+
+            const prev = dailyPosts;
+            const remove = (posts: any[]) => posts.filter((x) => x.id !== postId);
+            setDailyPosts(remove);
+            patchFeedCache(user.id, remove);
+
+            const { error } = await supabase
+                .from("daily_posts")
+                .delete()
+                .eq("id", postId);
+            if (error) {
+                toast.error("Error", { description: "Could not delete the post." });
+                setDailyPosts(prev);
+                patchFeedCache(user.id, () => prev);
+                return;
+            }
+            toast.success("Deleted", {
+                description: "Your post was successfully deleted.",
             });
-            return;
-        }
-        if (!confirm("Are you sure you want to delete this post?")) return;
+        },
+        [user?.id, dailyPosts, confirmDeletePostId]
+    );
 
-        const prev = dailyPosts;
-        setDailyPosts((p) => p.filter((x) => x.id !== postId));
-
-        const { error } = await supabase.from("daily_posts").delete().eq("id", postId);
-        if (error) {
-            toast.error("Error", { description: "Could not delete the post." });
-            setDailyPosts(prev);
-            return;
-        }
-        toast.success("Deleted", { description: "Your post was successfully deleted." });
-    }, [user?.id, dailyPosts]);
-
+    // ---- Image crop ----
     const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
         const file = e.target.files?.[0];
         if (!file) return;
@@ -529,75 +664,109 @@ export default function DailyStatus() {
         }
     };
 
-    const handleCommentCountChange = useCallback((postId: number, delta: number) => {
-        setDailyPosts((prev) =>
-            prev.map((p) =>
-                p.id === postId
-                    ? { ...p, comment_count: Math.max(0, (p.comment_count || 0) + delta) }
-                    : p
-            )
-        );
-    }, []);
+    // ---- Comment count (with cache patch) ----
+    const handleCommentCountChange = useCallback(
+        (postId: number, delta: number) => {
+            if (!user?.id) return;
+            const updater = (posts: any[]) =>
+                posts.map((p) =>
+                    p.id === postId
+                        ? {
+                            ...p,
+                            comment_count: Math.max(
+                                0,
+                                (p.comment_count || 0) + delta
+                            ),
+                        }
+                        : p
+                );
+            setDailyPosts(updater);
+            patchFeedCache(user.id, updater);
+        },
+        [user?.id]
+    );
 
-    const handleDurationChange = useCallback(async (post: any, newDuration: string) => {
-        if (!user?.id) return;
-        if (post.user_id !== user.id) return;
-        if (newDuration === post.duration) {
-            setEditingDurationPostId(null);
+    // ---- Duration change (with cache patch) ----
+    const handleDurationChange = useCallback(
+        async (post: any, newDuration: string) => {
+            if (!user?.id) return;
+            if (post.user_id !== user.id) return;
+            if (newDuration === post.duration) {
+                setEditingDurationPostId(null);
+                return;
+            }
+
+            setSavingDuration(true);
+            const prevPosts = dailyPosts;
+            const isForever = newDuration === "forever";
+
+            const updater = (posts: any[]) =>
+                posts.map((p) => {
+                    if (p.id !== post.id) return p;
+                    let newExpiresAt = null;
+                    if (!isForever) {
+                        const base = new Date(p.created_at).getTime();
+                        const ms =
+                            {
+                                "24h": 24 * 60 * 60 * 1000,
+                                "1w": 7 * 24 * 60 * 60 * 1000,
+                                "1m": 30 * 24 * 60 * 60 * 1000,
+                                "3m": 90 * 24 * 60 * 60 * 1000,
+                            }[newDuration] || 24 * 60 * 60 * 1000;
+                        newExpiresAt = new Date(base + ms).toISOString();
+                    }
+                    return {
+                        ...p,
+                        duration: newDuration,
+                        is_forever: isForever,
+                        expires_at: newExpiresAt,
+                    };
+                });
+
+            setDailyPosts(updater);
+            patchFeedCache(user.id, updater);
+
+            try {
+                const { error } = await supabase
+                    .from("daily_posts")
+                    .update({ duration: newDuration, is_forever: isForever })
+                    .eq("id", post.id)
+                    .eq("user_id", user.id);
+
+                if (error) throw error;
+
+                toast.success("Duration updated", {
+                    description: isForever
+                        ? "This post will stay forever."
+                        : `Post will now expire in ${prettyDuration(newDuration)}.`,
+                });
+                setEditingDurationPostId(null);
+            } catch (err) {
+                console.error("Duration update failed:", err);
+                toast.error("Couldn't update duration");
+                setDailyPosts(prevPosts);
+                patchFeedCache(user.id, () => prevPosts);
+            } finally {
+                setSavingDuration(false);
+            }
+        },
+        [user?.id, dailyPosts]
+    );
+
+    // ---- Preview blob URL lifecycle (state, not ref) ----
+    useEffect(() => {
+        if (!dailyImage) {
+            setPreviewUrl(null);
             return;
         }
+        const url = URL.createObjectURL(dailyImage);
+        setPreviewUrl(url);
+        return () => {
+            URL.revokeObjectURL(url);
+        };
+    }, [dailyImage]);
 
-        setSavingDuration(true);
-        const prevPosts = dailyPosts;
-        const isForever = newDuration === "forever";
-
-        setDailyPosts((prev) =>
-            prev.map((p) => {
-                if (p.id !== post.id) return p;
-                let newExpiresAt = null;
-                if (!isForever) {
-                    const base = new Date(p.created_at).getTime();
-                    const ms = {
-                        "24h": 24 * 60 * 60 * 1000,
-                        "1w": 7 * 24 * 60 * 60 * 1000,
-                        "1m": 30 * 24 * 60 * 60 * 1000,
-                        "3m": 90 * 24 * 60 * 60 * 1000,
-                    }[newDuration] || 24 * 60 * 60 * 1000;
-                    newExpiresAt = new Date(base + ms).toISOString();
-                }
-                return {
-                    ...p,
-                    duration: newDuration,
-                    is_forever: isForever,
-                    expires_at: newExpiresAt,
-                };
-            })
-        );
-
-        try {
-            const { error } = await supabase
-                .from("daily_posts")
-                .update({ duration: newDuration, is_forever: isForever })
-                .eq("id", post.id)
-                .eq("user_id", user.id);
-
-            if (error) throw error;
-
-            toast.success("Duration updated", {
-                description: isForever
-                    ? "This post will stay forever."
-                    : `Post will now expire in ${prettyDuration(newDuration)}.`,
-            });
-            setEditingDurationPostId(null);
-        } catch (err) {
-            console.error("Duration update failed:", err);
-            toast.error("Couldn't update duration");
-            setDailyPosts(prevPosts);
-        } finally {
-            setSavingDuration(false);
-        }
-    }, [user?.id, dailyPosts]);
-
+    // ---- Derived lists ----
     const mine = useMemo(
         () => dailyPosts.filter((p) => p.user_id === user?.id),
         [dailyPosts, user?.id]
@@ -607,12 +776,12 @@ export default function DailyStatus() {
         [dailyPosts, user?.id]
     );
     const unseenOthers = useMemo(
-        () => others.filter((p) => !seenSnapshotRef.current.has(p.id)),
-        [others]
+        () => others.filter((p) => !p.viewed_by_me && !seenPostIds.has(p.id)),
+        [others, seenPostIds]
     );
     const seenOthers = useMemo(
-        () => others.filter((p) => seenSnapshotRef.current.has(p.id)),
-        [others]
+        () => others.filter((p) => p.viewed_by_me === true || seenPostIds.has(p.id)),
+        [others, seenPostIds]
     );
     const likedPosts = useMemo(
         () => dailyPosts.filter((p) => p.liked_by_me),
@@ -680,7 +849,9 @@ export default function DailyStatus() {
     ]);
 
     const hiddenOtherCount = useMemo(
-        () => others.filter((p) => seenPostIds.has(p.id)).length,
+        () =>
+            others.filter((p) => p.viewed_by_me === true || seenPostIds.has(p.id))
+                .length,
         [others, seenPostIds]
     );
 
@@ -767,19 +938,21 @@ export default function DailyStatus() {
                                     }`}
                             >
                                 <div className="flex items-center gap-3">
-                                    <div className="h-8 w-8 rounded-full bg-slate-200 dark:bg-slate-800 flex items-center justify-center overflow-hidden">
-                                        {myAvatarUrl ? (
-                                            <img
-                                                src={myAvatarUrl}
-                                                alt="avatar"
-                                                className="h-full w-full object-cover"
-                                            />
-                                        ) : (
-                                            <User className="w-4 h-4 text-slate-500" />
-                                        )}
+                                    <div className="h-8 w-8 rounded-full overflow-hidden">
+                                        <UserAvatar
+                                            src={profileData?.avatar_url}
+                                            name={
+                                                profileData?.name ||
+                                                profileData?.username ||
+                                                "You"
+                                            }
+                                            size="sm"
+                                        />
                                     </div>
                                     <span className="text-sm font-bold text-slate-500 dark:text-slate-400">
-                                        {isOpen ? "Drafting your status..." : "What's happening today?"}
+                                        {isOpen
+                                            ? "Drafting your status..."
+                                            : "What's happening today?"}
                                     </span>
                                 </div>
                                 {isOpen ? (
@@ -791,7 +964,10 @@ export default function DailyStatus() {
 
                             <motion.div
                                 initial={{ height: 0, opacity: 0 }}
-                                animate={{ height: isOpen ? "auto" : 0, opacity: isOpen ? 1 : 0 }}
+                                animate={{
+                                    height: isOpen ? "auto" : 0,
+                                    opacity: isOpen ? 1 : 0,
+                                }}
                                 className="overflow-hidden"
                             >
                                 <div className="mt-4 p-2 rounded-2xl bg-slate-50 dark:bg-muted/30 border-0 space-y-4">
@@ -814,13 +990,22 @@ export default function DailyStatus() {
                                                         <SelectValue placeholder="Duration" />
                                                     </SelectTrigger>
                                                     <SelectContent>
-                                                        <SelectItem value="24h">24 Hours</SelectItem>
-                                                        <SelectItem value="1w">1 Week</SelectItem>
-                                                        <SelectItem value="1m">1 Month</SelectItem>
-                                                        <SelectItem value="3m">3 Months</SelectItem>
+                                                        <SelectItem value="24h">
+                                                            24 Hours
+                                                        </SelectItem>
+                                                        <SelectItem value="1w">
+                                                            1 Week
+                                                        </SelectItem>
+                                                        <SelectItem value="1m">
+                                                            1 Month
+                                                        </SelectItem>
+                                                        <SelectItem value="3m">
+                                                            3 Months
+                                                        </SelectItem>
                                                         <SelectItem value="forever">
                                                             <span className="inline-flex items-center gap-1">
-                                                                <InfinityIcon className="w-3 h-3" /> Forever
+                                                                <InfinityIcon className="w-3 h-3" />{" "}
+                                                                Forever
                                                             </span>
                                                         </SelectItem>
                                                     </SelectContent>
@@ -839,7 +1024,9 @@ export default function DailyStatus() {
                                                 className="flex items-center gap-2 px-3 py-1.5 bg-white dark:bg-slate-800 rounded-xl border-0 cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
                                             >
                                                 <Camera className="w-3.5 h-3.5 text-emerald-500" />
-                                                <span className="text-xs font-bold dark:text-white">Photo</span>
+                                                <span className="text-xs font-bold dark:text-white">
+                                                    Photo
+                                                </span>
                                             </label>
                                         </div>
 
@@ -852,22 +1039,24 @@ export default function DailyStatus() {
                                                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
                                             ) : (
                                                 <>
-                                                    <Send className="w-3.5 h-3.5 mr-2" /> Post
+                                                    <Send className="w-3.5 h-3.5 mr-2" />{" "}
+                                                    Post
                                                 </>
                                             )}
                                         </Button>
                                     </div>
 
-                                    {dailyImage && (
+                                    {dailyImage && previewUrl && (
                                         <div className="relative mt-2 w-24 h-24 group">
                                             <img
-                                                src={URL.createObjectURL(dailyImage)}
+                                                src={previewUrl}
                                                 className="w-full h-full object-cover rounded-xl border-0 shadow-md"
                                                 alt="Preview"
                                             />
                                             <button
                                                 onClick={() => setDailyImage(null)}
                                                 className="absolute -top-2 -right-2 bg-red-500 text-white p-1 rounded-full shadow-lg"
+                                                aria-label="Remove image"
                                             >
                                                 <X className="w-3 h-3" />
                                             </button>
@@ -891,8 +1080,9 @@ export default function DailyStatus() {
                                         className="w-full py-2.5 rounded-full bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-lg"
                                     >
                                         <Sparkles className="w-3.5 h-3.5" />
-                                        {newPostsBanner} new post{newPostsBanner === 1 ? "" : "s"} —
-                                        tap to refresh
+                                        {newPostsBanner} new post
+                                        {newPostsBanner === 1 ? "" : "s"} — tap to
+                                        refresh
                                     </button>
                                 </motion.div>
                             )}
@@ -902,7 +1092,7 @@ export default function DailyStatus() {
                         <FeedFilterBar
                             filter={filter}
                             setFilter={setFilter}
-                            counts={counts as any}
+                            counts={counts}
                             hiddenOtherCount={hiddenOtherCount}
                             showSeen={showSeen}
                             setShowSeen={setShowSeen}
@@ -922,7 +1112,6 @@ export default function DailyStatus() {
                                     <PostCard
                                         key={post.id}
                                         post={post}
-                                        index={0}
                                         isMine={user?.id === post.user_id}
                                         openProfileId={openProfileId}
                                         editingDurationPostId={editingDurationPostId}
@@ -931,7 +1120,9 @@ export default function DailyStatus() {
                                         setOpenProfileId={setOpenProfileId}
                                         setCommentsForPost={setCommentsForPost}
                                         setFullscreenImage={setFullscreenImage}
-                                        setEditingDurationPostId={setEditingDurationPostId}
+                                        setEditingDurationPostId={
+                                            setEditingDurationPostId
+                                        }
                                         handleToggleLike={handleToggleLike}
                                         handleDeletePost={handleDeletePost}
                                         handleDurationChange={handleDurationChange}
@@ -947,7 +1138,8 @@ export default function DailyStatus() {
                                             You're offline
                                         </p>
                                         <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-                                            Community Pulse needs a connection. Posts you already loaded will stay visible.
+                                            Community Pulse needs a connection. Posts
+                                            you already loaded will stay visible.
                                         </p>
                                     </div>
                                 </div>
@@ -968,7 +1160,8 @@ export default function DailyStatus() {
                                                 onClick={() => setFilter("mine")}
                                                 className="mt-3 inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[11px] font-bold bg-blue-600 text-white hover:bg-blue-700 transition"
                                             >
-                                                View my {counts.mine} post{counts.mine === 1 ? "" : "s"}
+                                                View my {counts.mine} post
+                                                {counts.mine === 1 ? "" : "s"}
                                             </button>
                                         )}
                                         {filter !== "all" && (
@@ -992,67 +1185,73 @@ export default function DailyStatus() {
                     <CommentsDrawer
                         post={commentsForPost}
                         onClose={() => setCommentsForPost(null)}
-                        currentUser={user}
                         currentProfile={profileData}
                         onCountChange={handleCommentCountChange}
                     />
                 )}
             </AnimatePresence>
 
-            <AnimatePresence>
-                {showCropModal && imageToCrop && (
-                    <motion.div
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 1 }}
-                        exit={{ opacity: 0 }}
-                        className="fixed inset-0 z-[110] bg-black/80 flex items-center justify-center p-0"
-                    >
-                        <div className="w-full max-w-lg rounded-3xl bg-white dark:bg-muted/30 p-4 shadow-2xl">
-                            <div className="relative h-80 w-full rounded-2xl overflow-hidden bg-black">
-                                <Cropper
-                                    image={imageToCrop}
-                                    crop={crop}
-                                    zoom={zoom}
-                                    aspect={1}
-                                    onCropChange={setCrop}
-                                    onZoomChange={setZoom}
-                                    onCropComplete={(_, croppedPixels) =>
-                                        setCroppedAreaPixels(croppedPixels)
-                                    }
-                                />
-                            </div>
-                            <div className="mt-4 space-y-4">
-                                <input
-                                    type="range"
-                                    min={1}
-                                    max={3}
-                                    step={0.1}
-                                    value={zoom}
-                                    onChange={(e) => setZoom(Number(e.target.value))}
-                                    className="w-full"
-                                />
-                                <div className="flex justify-end gap-3">
-                                    <Button
-                                        variant="ghost"
-                                        onClick={() => {
-                                            setShowCropModal(false);
-                                            setImageToCrop(null);
-                                        }}
-                                    >
-                                        Cancel
-                                    </Button>
-                                    <Button
-                                        onClick={handleCropComplete}
-                                        className="bg-blue-600 hover:bg-blue-700"
-                                    >
-                                        Done Cropping
-                                    </Button>
+            {/* Crop modal — portaled so stacking contexts don't clip it */}
+            {typeof document !== "undefined" &&
+                createPortal(
+                    <AnimatePresence>
+                        {showCropModal && imageToCrop && (
+                            <motion.div
+                                initial={{ opacity: 0 }}
+                                animate={{ opacity: 1 }}
+                                exit={{ opacity: 0 }}
+                                className="fixed inset-0 z-[110] bg-black/80 flex items-center justify-center p-0"
+                            >
+                                <div className="w-full max-w-lg rounded-3xl bg-white dark:bg-muted/30 p-4 shadow-2xl">
+                                    <div className="relative h-80 w-full rounded-2xl overflow-hidden bg-black">
+                                        <Cropper
+                                            image={imageToCrop}
+                                            crop={crop}
+                                            zoom={zoom}
+                                            aspect={1}
+                                            onCropChange={setCrop}
+                                            onZoomChange={setZoom}
+                                            onCropComplete={(_, croppedPixels) =>
+                                                setCroppedAreaPixels(croppedPixels)
+                                            }
+                                        />
+                                    </div>
+                                    <div className="mt-4 space-y-4">
+                                        <input
+                                            type="range"
+                                            min={1}
+                                            max={3}
+                                            step={0.1}
+                                            value={zoom}
+                                            onChange={(e) =>
+                                                setZoom(Number(e.target.value))
+                                            }
+                                            className="w-full"
+                                        />
+                                        <div className="flex justify-end gap-3">
+                                            <Button
+                                                variant="ghost"
+                                                onClick={() => {
+                                                    setShowCropModal(false);
+                                                    setImageToCrop(null);
+                                                }}
+                                            >
+                                                Cancel
+                                            </Button>
+                                            <Button
+                                                onClick={handleCropComplete}
+                                                className="bg-blue-600 hover:bg-blue-700"
+                                            >
+                                                Done Cropping
+                                            </Button>
+                                        </div>
+                                    </div>
                                 </div>
-                            </div>
-                        </div>
-                    </motion.div>
+                            </motion.div>
+                        )}
+                    </AnimatePresence>,
+                    document.body
                 )}
-            </AnimatePresence>
 
             {typeof document !== "undefined" &&
                 createPortal(
@@ -1069,6 +1268,10 @@ export default function DailyStatus() {
                                     src={fullscreenImage}
                                     className="max-w-full max-h-full object-contain"
                                     alt="fullscreen"
+                                    onError={(e) => {
+                                        (e.currentTarget as HTMLImageElement).style.display =
+                                            "none";
+                                    }}
                                 />
                                 <button
                                     onClick={(e) => {
@@ -1076,6 +1279,7 @@ export default function DailyStatus() {
                                         setFullscreenImage(null);
                                     }}
                                     className="absolute top-6 right-6 z-[2147483647] text-white p-2 hover:bg-white/10 rounded-full"
+                                    aria-label="Close fullscreen image"
                                 >
                                     <X className="w-8 h-8" />
                                 </button>

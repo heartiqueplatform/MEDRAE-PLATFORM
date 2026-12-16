@@ -1,5 +1,4 @@
-"use client";
-
+import { memo } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Check, Minus } from "lucide-react";
@@ -20,7 +19,7 @@ export interface FreeTierCardProps {
     onOpenInfo: () => void;
 }
 
-export function FreeTierCard({ tier, index, onOpenInfo }: FreeTierCardProps) {
+export const FreeTierCard = memo(function FreeTierCard({ tier, index }: FreeTierCardProps) {
     return (
         <motion.div
             initial={{ opacity: 0, y: 12 }}
@@ -91,4 +90,4 @@ export function FreeTierCard({ tier, index, onOpenInfo }: FreeTierCardProps) {
             </Card>
         </motion.div>
     );
-}
+});

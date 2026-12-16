@@ -1,6 +1,6 @@
-"use client";
+// src/components/MedraeQuizzes/FloatingCategoryButton.tsx
 
-import React, { useState } from "react";
+import React, { memo, useCallback, useEffect, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
     BookOpen,
@@ -15,11 +15,10 @@ import {
     TicketPercent,
 } from "lucide-react";
 import { playSound } from "@/lib/soundManager";
+import { haptic } from "@/lib/haptics";
 import { useNavigate } from "react-router-dom";
+import { setCategoryMenuOpen } from "@/lib/medraeQuizzes/fabMenuStore";
 
-// ─────────────────────────────────────────────────────────
-// Category type — MUST match the one in MedraeQuizzes.tsx
-// ─────────────────────────────────────────────────────────
 type CategoryType =
     | "all"
     | "paper1"
@@ -54,40 +53,73 @@ interface Props {
     onSelect: (category: CategoryType) => void;
 }
 
-export function FloatingCategoryButton({ activeCategory, onSelect }: Props) {
+function feedback(sound: string, vibrateMs: number) {
+    try {
+        playSound(sound);
+    } catch {
+        /* audio blocked — ignore */
+    }
+    try {
+        haptic(vibrateMs);
+    } catch {
+        /* haptic unavailable — ignore */
+    }
+}
+
+export const FloatingCategoryButton = memo(function FloatingCategoryButton({
+    activeCategory,
+    onSelect,
+}: Props) {
     const navigate = useNavigate();
     const [open, setOpen] = useState(false);
+    const firstItemRef = useRef<HTMLButtonElement>(null);
 
-    const handleToggle = () => {
-        playSound("tap");
-        if (typeof navigator !== "undefined" && navigator.vibrate) {
-            navigator.vibrate(15);
-        }
+    // Sync open state to the shared store so the "+" FAB can hide itself.
+    useEffect(() => {
+        setCategoryMenuOpen(open);
+        return () => {
+            if (open) setCategoryMenuOpen(false);
+        };
+    }, [open]);
+
+    const handleToggle = useCallback(() => {
+        feedback("tap", 15);
         setOpen((v) => !v);
-    };
+    }, []);
 
-    const handlePickCategory = (id: CategoryType) => {
-        playSound("tap");
-        if (typeof navigator !== "undefined" && navigator.vibrate) {
-            navigator.vibrate(25);
-        }
-        onSelect(id);
-        setOpen(false);
-    };
+    const handlePickCategory = useCallback(
+        (id: CategoryType) => {
+            feedback("tap", 25);
+            onSelect(id);
+            setOpen(false);
+        },
+        [onSelect]
+    );
 
-    const handleAffordablePapers = () => {
-        playSound("tap");
-        if (typeof navigator !== "undefined" && navigator.vibrate) {
-            navigator.vibrate(20);
-        }
+    const handleAffordablePapers = useCallback(() => {
+        feedback("tap", 20);
         setOpen(false);
         navigate(LAST_MINUTE_ROUTE);
-    };
+    }, [navigate]);
+
+    useEffect(() => {
+        if (!open) return;
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key === "Escape") setOpen(false);
+        };
+        document.addEventListener("keydown", onKey);
+        return () => document.removeEventListener("keydown", onKey);
+    }, [open]);
+
+    useEffect(() => {
+        if (open) {
+            const t = setTimeout(() => firstItemRef.current?.focus(), 60);
+            return () => clearTimeout(t);
+        }
+    }, [open]);
 
     return (
         <>
-            {/* Dim backdrop — no blur (fullscreen backdrop-filter is the
-                most expensive thing on weak phones). Plain tint only. */}
             <AnimatePresence>
                 {open && (
                     <motion.div
@@ -102,19 +134,17 @@ export function FloatingCategoryButton({ activeCategory, onSelect }: Props) {
                 )}
             </AnimatePresence>
 
-            {/* Floating stack — lifted above the 4rem bottom tab bar */}
             <div
                 className="fixed right-4 z-[99999999] flex flex-col items-end gap-2.5 pointer-events-none"
-                style={{
-                    bottom: "calc(6rem + env(safe-area-inset-bottom, 0px))",
-                }}
+                style={{ bottom: "calc(6rem + env(safe-area-inset-bottom, 0px))" }}
             >
                 <AnimatePresence>
                     {open && (
-                        <>
-                            {/* ─── 🎫 AFFORDABLE PAPERS (top of list) ─── */}
+                        <div role="menu" aria-label="Categories" className="flex flex-col items-end gap-2.5">
                             <motion.button
                                 key="affordable-papers"
+                                ref={firstItemRef}
+                                role="menuitem"
                                 initial={{ opacity: 0, y: 10 }}
                                 animate={{ opacity: 1, y: 0 }}
                                 exit={{ opacity: 0, y: 8 }}
@@ -136,7 +166,6 @@ export function FloatingCategoryButton({ activeCategory, onSelect }: Props) {
                                 </span>
                             </motion.button>
 
-                            {/* ─── CATEGORY LIST ─── */}
                             {CATEGORIES.map((cat) => {
                                 const Icon = cat.icon;
                                 const isActive = activeCategory === cat.id;
@@ -144,6 +173,7 @@ export function FloatingCategoryButton({ activeCategory, onSelect }: Props) {
                                 return (
                                     <motion.button
                                         key={cat.id}
+                                        role="menuitem"
                                         initial={{ opacity: 0, y: 10 }}
                                         animate={{ opacity: 1, y: 0 }}
                                         exit={{ opacity: 0, y: 8 }}
@@ -154,7 +184,6 @@ export function FloatingCategoryButton({ activeCategory, onSelect }: Props) {
                                         aria-pressed={isActive}
                                         style={{ touchAction: "manipulation" }}
                                     >
-                                        {/* Label chip — opaque, no backdrop blur */}
                                         <span
                                             className={`px-3 py-1.5 rounded-full text-sm font-semibold whitespace-nowrap
                                                 transition-colors
@@ -166,7 +195,6 @@ export function FloatingCategoryButton({ activeCategory, onSelect }: Props) {
                                             {cat.label}
                                         </span>
 
-                                        {/* Icon circle */}
                                         <span
                                             className={`relative w-12 h-12 rounded-full flex items-center justify-center
                                                 text-white bg-gradient-to-br ${cat.gradient}
@@ -181,11 +209,10 @@ export function FloatingCategoryButton({ activeCategory, onSelect }: Props) {
                                     </motion.button>
                                 );
                             })}
-                        </>
+                        </div>
                     )}
                 </AnimatePresence>
 
-                {/* ─── MAIN FAB BUTTON ─── */}
                 <motion.button
                     onClick={handleToggle}
                     animate={{ rotate: open ? 45 : 0 }}
@@ -196,6 +223,7 @@ export function FloatingCategoryButton({ activeCategory, onSelect }: Props) {
                         active:scale-90 transition-transform touch-manipulation"
                     aria-label={open ? "Close menu" : "Open menu"}
                     aria-expanded={open}
+                    aria-haspopup="menu"
                 >
                     {open ? (
                         <X className="w-6 h-6" strokeWidth={2.5} />
@@ -206,4 +234,4 @@ export function FloatingCategoryButton({ activeCategory, onSelect }: Props) {
             </div>
         </>
     );
-}
+});

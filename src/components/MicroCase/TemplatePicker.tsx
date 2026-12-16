@@ -1,5 +1,4 @@
-"use client";
-
+import { memo } from "react";
 import { motion } from "framer-motion";
 import { TEMPLATES, TemplateId } from "./wardCaseTypes";
 
@@ -8,7 +7,7 @@ interface Props {
     onSelect: (id: TemplateId) => void;
 }
 
-export default function TemplatePicker({ selected, onSelect }: Props) {
+export default memo(function TemplatePicker({ selected, onSelect }: Props) {
     return (
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
             {TEMPLATES.map((t) => {
@@ -41,4 +40,4 @@ export default function TemplatePicker({ selected, onSelect }: Props) {
             })}
         </div>
     );
-}
+});

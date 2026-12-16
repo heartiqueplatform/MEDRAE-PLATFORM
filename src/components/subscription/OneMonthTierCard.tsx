@@ -1,8 +1,6 @@
-"use client";
-
+import { memo } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Check, Loader2, Lock, CheckCircle2, Zap } from "lucide-react";
 import { motion } from "framer-motion";
 
@@ -25,7 +23,7 @@ export interface OneMonthTierCardProps {
     onOpenInfo: () => void;
 }
 
-export function OneMonthTierCard({
+export const OneMonthTierCard = memo(function OneMonthTierCard({
     tier,
     index,
     hasActivePlan,
@@ -121,4 +119,4 @@ export function OneMonthTierCard({
             </Card>
         </motion.div>
     );
-}
+});

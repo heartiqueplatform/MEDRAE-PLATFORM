@@ -1,5 +1,3 @@
-"use client";
-
 import {
     ThumbsUp, Bookmark, Flag, Eye,
     HelpCircle, CheckCircle2, Lightbulb, Stethoscope, Hash, X, AlertCircle,
@@ -11,7 +9,7 @@ import {
     Select, SelectContent, SelectItem,
     SelectTrigger, SelectValue,
 } from "@/components/ui/select";
-import { useEffect, useRef, useState, useCallback, useMemo } from "react";
+import { useEffect, useRef, useState, useCallback, useMemo, memo } from "react";
 import { supabase } from "@/lib/supabaseClient";
 import { useStableSession } from "@/hooks/useStableSession";
 import { useConnectivity } from "@/context/ConnectivityContext";
@@ -56,16 +54,91 @@ const REPORT_REASONS = [
 const RPC_TIMEOUT_MS = 7000;
 const STATS_TIMEOUT_MS = 5000;
 
+const USER_STATE_TTL_MS = 5 * 60 * 1000;
+const USER_STATE_CACHE_PREFIX = "microcase_userstate_v1_";
+const LAST_CARD_CACHE_PREFIX = "microcase_lastcard_v1_";
+
+// Shared single Audio object — one MP3 load, not one per card.
+const tapSound =
+    typeof Audio !== "undefined" ? new Audio("/sounds/tap0.mp3") : null;
+
+// Module-level in-flight dedupe for unseen RPC.
+const inFlightUnseen = new Map<string, Promise<{ card: MicroCaseCardType | null; ok: boolean }>>();
+
+// Session-level viewed set — prevents duplicate view inserts across remounts.
+const viewedCardsSession = new Set<string>();
+
+// ============================================================
+// CACHE HELPERS
+// ============================================================
+interface UserStateCache {
+    isLiked: boolean;
+    isSaved: boolean;
+    isReported: boolean;
+    reportReason: string | null;
+    ts: number;
+}
+
+function readUserStateCache(userId: string, cardId: string): UserStateCache | null {
+    if (typeof window === "undefined") return null;
+    try {
+        const raw = localStorage.getItem(`${USER_STATE_CACHE_PREFIX}${userId}_${cardId}`);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw) as UserStateCache;
+        if (!parsed || typeof parsed !== "object") return null;
+        return parsed;
+    } catch {
+        return null;
+    }
+}
+
+function writeUserStateCache(userId: string, cardId: string, state: Omit<UserStateCache, "ts">) {
+    if (typeof window === "undefined") return;
+    try {
+        localStorage.setItem(
+            `${USER_STATE_CACHE_PREFIX}${userId}_${cardId}`,
+            JSON.stringify({ ...state, ts: Date.now() })
+        );
+    } catch {
+        /* quota — ignore */
+    }
+}
+
+function readLastCard(userId: string): MicroCaseCardType | null {
+    if (typeof window === "undefined") return null;
+    try {
+        const raw = localStorage.getItem(`${LAST_CARD_CACHE_PREFIX}${userId}`);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        return parsed?.card ?? null;
+    } catch {
+        return null;
+    }
+}
+
+function writeLastCard(userId: string, card: MicroCaseCardType) {
+    if (typeof window === "undefined") return;
+    try {
+        localStorage.setItem(
+            `${LAST_CARD_CACHE_PREFIX}${userId}`,
+            JSON.stringify({ card, ts: Date.now() })
+        );
+    } catch {
+        /* quota — ignore */
+    }
+}
+
 // ============================================================
 // HELPERS
 // ============================================================
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
-    return Promise.race([
-        promise,
-        new Promise<T>((_, reject) =>
-            setTimeout(() => reject(new Error("timeout")), ms)
-        ),
-    ]);
+    return new Promise<T>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error("timeout")), ms);
+        promise.then(
+            (v) => { clearTimeout(timer); resolve(v); },
+            (e) => { clearTimeout(timer); reject(e); }
+        );
+    });
 }
 
 const useMobileDetect = () => {
@@ -85,28 +158,51 @@ const useMobileDetect = () => {
 async function fetchUnseenCard(
     userId: string
 ): Promise<{ card: MicroCaseCardType | null; ok: boolean }> {
-    try {
-        const { data, error } = await withTimeout(
-            Promise.resolve(
-                supabase.rpc("get_unseen_micro_case", { p_user_id: userId })
-            ),
-            RPC_TIMEOUT_MS
-        );
-        if (error) {
-            console.warn("[MicroCase] RPC error:", error.message);
+    // Dedupe concurrent calls for the same user.
+    const existing = inFlightUnseen.get(userId);
+    if (existing) return existing;
+
+    const promise = (async () => {
+        try {
+            const { data, error } = await withTimeout(
+                Promise.resolve(supabase.rpc("get_unseen_micro_case", { p_user_id: userId })),
+                RPC_TIMEOUT_MS
+            );
+            if (error) {
+                console.warn("[MicroCase] RPC error:", error.message);
+                return { card: null, ok: false };
+            }
+            if (!data || data.length === 0) {
+                return { card: null, ok: true };
+            }
+            return { card: data[0] as MicroCaseCardType, ok: true };
+        } catch (err) {
+            console.warn("[MicroCase] fetchUnseenCard failed:", err);
             return { card: null, ok: false };
+        } finally {
+            inFlightUnseen.delete(userId);
         }
-        if (!data || data.length === 0) {
-            return { card: null, ok: true };
-        }
-        return { card: data[0] as MicroCaseCardType, ok: true };
-    } catch (err) {
-        console.warn("[MicroCase] fetchUnseenCard failed:", err);
-        return { card: null, ok: false };
-    }
+    })();
+
+    inFlightUnseen.set(userId, promise);
+    return promise;
 }
 
 async function fetchUserStateForCard(userId: string, cardId: string) {
+    // Cache-first: if we have a cached state for this (user, card), return it
+    // immediately and refresh in the background.
+    const cached = readUserStateCache(userId, cardId);
+    const isFresh = cached && Date.now() - cached.ts < USER_STATE_TTL_MS;
+
+    if (isFresh) {
+        return {
+            isLiked: cached!.isLiked,
+            isSaved: cached!.isSaved,
+            isReported: cached!.isReported,
+            reportReason: cached!.reportReason,
+        };
+    }
+
     try {
         const [liked, saved, reported] = await withTimeout(
             Promise.all([
@@ -131,13 +227,25 @@ async function fetchUserStateForCard(userId: string, cardId: string) {
             ]),
             STATS_TIMEOUT_MS
         );
-        return {
+
+        const fresh = {
             isLiked: !!liked.data,
             isSaved: !!saved.data,
             isReported: !!reported.data,
             reportReason: reported.data?.reason ?? null,
         };
+        writeUserStateCache(userId, cardId, fresh);
+        return fresh;
     } catch {
+        // Failed → return cache if available, else empty defaults.
+        if (cached) {
+            return {
+                isLiked: cached.isLiked,
+                isSaved: cached.isSaved,
+                isReported: cached.isReported,
+                reportReason: cached.reportReason,
+            };
+        }
         return { isLiked: false, isSaved: false, isReported: false, reportReason: null };
     }
 }
@@ -175,12 +283,14 @@ const SECTION_STYLES = {
 // ============================================================
 // COMPONENT
 // ============================================================
-export function MicroCaseCard({ cardId, onLoaded }: MicroCaseCardProps = {}) {
+export const MicroCaseCard = memo(function MicroCaseCard({
+    cardId,
+    onLoaded,
+}: MicroCaseCardProps = {}) {
     const { user, ready } = useStableSession();
     const isMobile = useMobileDetect();
     const { isOnline } = useConnectivity();
 
-    // ✅ Stable onLoaded — prevents re-triggering the load effect
     const onLoadedRef = useRef(onLoaded);
     useEffect(() => {
         onLoadedRef.current = onLoaded;
@@ -203,19 +313,45 @@ export function MicroCaseCard({ cardId, onLoaded }: MicroCaseCardProps = {}) {
     const [isSubmittingReport, setIsSubmittingReport] = useState(false);
     const [commentsOpen, setCommentsOpen] = useState(false);
     const [commentsCountState, setCommentsCountState] = useState(0);
-    const tapSound =
-        typeof Audio !== "undefined" ? new Audio("/sounds/tap0.mp3") : null;
-    const isMounted = useRef(true);
-    const viewedCardsRef = useRef<Set<string>>(new Set());
+
+    // Component-lifetime mounted flag — set true once, false only on unmount.
+    const isMountedRef = useRef(true);
+    useEffect(() => {
+        isMountedRef.current = true;
+        return () => {
+            isMountedRef.current = false;
+        };
+    }, []);
+
+    // We track whether we have an "active card" so isOnline toggles don't
+    // re-fetch if we already have one.
+    const hasCardRef = useRef(false);
+    useEffect(() => {
+        hasCardRef.current = !!card;
+    }, [card]);
 
     // ── Load a card ──────────────────────────────────────────
     useEffect(() => {
         if (!ready) return;
 
-        // 🚫 No network → do not attempt to fetch.
+        // Already have a card? Do not re-fetch on connectivity / ready changes.
+        if (hasCardRef.current && !retryTick) return;
+
+        // Offline: try cache first.
         if (!isOnline) {
             if (!card) {
-                setNoCard("offline");
+                const cached = user?.id ? readLastCard(user.id) : null;
+                if (cached) {
+                    setCard(cached);
+                    setNoCard(false);
+                    // Best-effort cached user state
+                    const cs = user?.id ? readUserStateCache(user.id, cached.id) : null;
+                    setLiked(!!cs?.isLiked);
+                    setSaved(!!cs?.isSaved);
+                    setReported(!!cs?.isReported);
+                } else {
+                    setNoCard("offline");
+                }
                 setLoading(false);
             }
             return;
@@ -226,7 +362,6 @@ export function MicroCaseCard({ cardId, onLoaded }: MicroCaseCardProps = {}) {
             return;
         }
 
-        isMounted.current = true;
         let cancelled = false;
 
         const load = async () => {
@@ -235,11 +370,10 @@ export function MicroCaseCard({ cardId, onLoaded }: MicroCaseCardProps = {}) {
             const MAX_ATTEMPTS = 3;
 
             for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-                if (cancelled || !isMounted.current) return;
+                if (cancelled || !isMountedRef.current) return;
 
-                // Bail mid-retry if we went offline
                 if (!navigator.onLine) {
-                    if (isMounted.current && !cancelled) {
+                    if (!cancelled && isMountedRef.current) {
                         setNoCard("offline");
                         setLoading(false);
                     }
@@ -248,6 +382,7 @@ export function MicroCaseCard({ cardId, onLoaded }: MicroCaseCardProps = {}) {
 
                 try {
                     let picked: MicroCaseCardType | null = null;
+
                     if (cardId) {
                         const { data, error } = await withTimeout(
                             Promise.resolve(
@@ -268,7 +403,7 @@ export function MicroCaseCard({ cardId, onLoaded }: MicroCaseCardProps = {}) {
                     }
 
                     if (!picked) {
-                        if (isMounted.current && !cancelled) {
+                        if (!cancelled && isMountedRef.current) {
                             setNoCard("empty");
                             setLoading(false);
                         }
@@ -276,7 +411,7 @@ export function MicroCaseCard({ cardId, onLoaded }: MicroCaseCardProps = {}) {
                     }
 
                     const state = await fetchUserStateForCard(user.id, picked.id);
-                    if (cancelled || !isMounted.current) return;
+                    if (cancelled || !isMountedRef.current) return;
 
                     setCard({ ...picked, views_count: picked.views_count + 1 });
                     setCommentsCountState((picked as any).comments_count ?? 0);
@@ -286,10 +421,14 @@ export function MicroCaseCard({ cardId, onLoaded }: MicroCaseCardProps = {}) {
                     setNoCard(false);
                     setLoading(false);
 
+                    // Persist last card for offline fallback
+                    writeLastCard(user.id, picked);
+
                     onLoadedRef.current?.(picked.id);
 
-                    if (!viewedCardsRef.current.has(picked.id)) {
-                        viewedCardsRef.current.add(picked.id);
+                    // View insert — dedupe at session level
+                    if (!viewedCardsSession.has(picked.id)) {
+                        viewedCardsSession.add(picked.id);
                         supabase
                             .from("micro_case_card_views")
                             .insert({ user_id: user.id, card_id: picked.id })
@@ -311,7 +450,7 @@ export function MicroCaseCard({ cardId, onLoaded }: MicroCaseCardProps = {}) {
                 }
             }
 
-            if (isMounted.current && !cancelled) {
+            if (!cancelled && isMountedRef.current) {
                 setNoCard("offline");
                 setLoading(false);
             }
@@ -321,15 +460,14 @@ export function MicroCaseCard({ cardId, onLoaded }: MicroCaseCardProps = {}) {
 
         return () => {
             cancelled = true;
-            isMounted.current = false;
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [ready, user?.id, cardId, retryTick, isOnline]);
 
     // ── Fire-and-forget RPC helper ───────────────────────────
-    const fireRpc = useCallback((name: string, cardId: string) => {
+    const fireRpc = useCallback((name: string, cid: string) => {
         supabase
-            .rpc(name, { card_id_param: cardId })
+            .rpc(name, { card_id_param: cid })
             .then(({ error }) => {
                 if (error) console.warn(`[MicroCase] ${name} failed:`, error.message);
             })
@@ -368,12 +506,19 @@ export function MicroCaseCard({ cardId, onLoaded }: MicroCaseCardProps = {}) {
                 if (error) throw error;
                 fireRpc("decrement_likes", card.id);
             }
+            // Update user-state cache to reflect the change
+            writeUserStateCache(user.id, card.id, {
+                isLiked: newLiked,
+                isSaved: saved,
+                isReported: reported,
+                reportReason: null,
+            });
         } catch (err) {
             console.warn("[MicroCase] Like failed:", err);
             setLiked(!newLiked);
             setCard(prevCard);
         }
-    }, [card, user?.id, liked, tapSound, isMobile, fireRpc]);
+    }, [card, user?.id, liked, saved, reported, isMobile, fireRpc]);
 
     // ── Save ─────────────────────────────────────────────────
     const handleSave = useCallback(async () => {
@@ -405,12 +550,18 @@ export function MicroCaseCard({ cardId, onLoaded }: MicroCaseCardProps = {}) {
                 if (error) throw error;
                 fireRpc("decrement_saves", card.id);
             }
+            writeUserStateCache(user.id, card.id, {
+                isLiked: liked,
+                isSaved: newSaved,
+                isReported: reported,
+                reportReason: null,
+            });
         } catch (err) {
             console.warn("[MicroCase] Save failed:", err);
             setSaved(!newSaved);
             setCard(prevCard);
         }
-    }, [card, user?.id, saved, tapSound, isMobile, fireRpc]);
+    }, [card, user?.id, saved, liked, reported, isMobile, fireRpc]);
 
     // ── Report ───────────────────────────────────────────────
     const submitReportWithReason = useCallback(async () => {
@@ -436,6 +587,12 @@ export function MicroCaseCard({ cardId, onLoaded }: MicroCaseCardProps = {}) {
                 .upsert({ user_id: user.id, card_id: card.id, reason: finalReason }, { onConflict: "user_id,card_id" });
             if (error) throw error;
             fireRpc("increment_reports", card.id);
+            writeUserStateCache(user.id, card.id, {
+                isLiked: liked,
+                isSaved: saved,
+                isReported: true,
+                reportReason: finalReason,
+            });
         } catch (err) {
             console.warn("[MicroCase] Report failed:", err);
             setReported(prevReported);
@@ -446,7 +603,7 @@ export function MicroCaseCard({ cardId, onLoaded }: MicroCaseCardProps = {}) {
             setCustomReasonText("");
             setIsSubmittingReport(false);
         }
-    }, [card, user?.id, reportReason, customReasonText, reported, fireRpc]);
+    }, [card, user?.id, reportReason, customReasonText, reported, liked, saved, fireRpc]);
 
     // ── Loading skeleton ─────────────────────────────────────
     const LoadingSkeleton = useMemo(
@@ -480,8 +637,6 @@ export function MicroCaseCard({ cardId, onLoaded }: MicroCaseCardProps = {}) {
     if (loading) return LoadingSkeleton;
 
     if (noCard === "offline") {
-        // If the parent is showing its own offline page, silently
-        // disappear to avoid duplicate "offline" messaging.
         if (!isOnline) return null;
 
         return (
@@ -516,7 +671,7 @@ export function MicroCaseCard({ cardId, onLoaded }: MicroCaseCardProps = {}) {
         );
     }
 
-    if (noCard || !card) return null;
+    if (!card) return null;
 
     return (
         <>
@@ -681,7 +836,7 @@ export function MicroCaseCard({ cardId, onLoaded }: MicroCaseCardProps = {}) {
                 </div>
             </Card>
 
-            {/* Report Dialog + View Report Dialog — unchanged from your original */}
+            {/* Report Dialog */}
             {showReportDialog && (
                 <div
                     className="fixed inset-0 z-[2147483647] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
@@ -813,6 +968,6 @@ export function MicroCaseCard({ cardId, onLoaded }: MicroCaseCardProps = {}) {
             )}
         </>
     );
-}
+});
 
 export default MicroCaseCard;

@@ -1,66 +1,82 @@
 // src/components/MedraeQuizzes/FloatingContributeButton.tsx
 
-"use client";
-
+import { memo, useCallback, useEffect, useState } from "react";
 import { Plus } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import { playSound } from "@/lib/soundManager";
 import { haptic } from "@/lib/haptics";
+import {
+    getCategoryMenuOpen,
+    subscribeCategoryMenu,
+} from "@/lib/medraeQuizzes/fabMenuStore";
 
 interface Props {
-    /**
-     * Optional offset override. Default sits the green FAB ABOVE the blue
-     * FloatingCategoryButton (which is at calc(6rem + safe-area)).
-     * Accepts a number (px) or a CSS string like "calc(...)".
-     */
     bottomOffset?: number | string;
 }
 
-export function FloatingContributeButton({
+export const FloatingContributeButton = memo(function FloatingContributeButton({
     bottomOffset = "calc(10.5rem + env(safe-area-inset-bottom, 0px))",
 }: Props) {
     const navigate = useNavigate();
+    const [menuOpen, setMenuOpen] = useState<boolean>(getCategoryMenuOpen);
 
-    const handleTap = () => {
-        playSound("tap");
-        haptic(15);
+    useEffect(() => {
+        const unsub = subscribeCategoryMenu(() => {
+            setMenuOpen(getCategoryMenuOpen());
+        });
+        setMenuOpen(getCategoryMenuOpen());
+        return unsub;
+    }, []);
+
+    const handleTap = useCallback(() => {
+        try {
+            playSound("tap");
+        } catch {
+            /* audio blocked — ignore */
+        }
         navigate("/contribute");
-    };
+    }, [navigate]);
 
     return (
         <motion.button
-            /* entrance */
             initial={{ scale: 0, opacity: 0 }}
-            animate={{
-                scale: 1,
-                opacity: 1,
-                /* idle breathing — very subtle, water-balloon alive */
-                transition: {
-                    scale: {
-                        type: "spring",
-                        stiffness: 260,
-                        damping: 20,
-                    },
-                    opacity: { duration: 0.2 },
-                },
-            }}
-            /* press = squish, release = bounce back past 1 */
-            whileTap={{
-                scale: 0.85,
-                y: 2,
-                transition: {
-                    type: "spring",
-                    stiffness: 500,
-                    damping: 18,
-                    mass: 0.6,
-                },
-            }}
+            animate={
+                menuOpen
+                    ? { scale: 0, opacity: 0 }
+                    : {
+                        scale: 1,
+                        opacity: 1,
+                        transition: {
+                            scale: { type: "spring", stiffness: 260, damping: 20 },
+                            opacity: { duration: 0.2 },
+                        },
+                    }
+            }
+            whileTap={
+                menuOpen
+                    ? undefined
+                    : {
+                        scale: 0.85,
+                        y: 2,
+                        transition: {
+                            type: "spring",
+                            stiffness: 500,
+                            damping: 18,
+                            mass: 0.6,
+                        },
+                    }
+            }
             onPointerDown={(e) => {
-                if (e.pointerType !== "mouse") haptic(20);
+                if (menuOpen) return;
+                if (e.pointerType !== "mouse") {
+                    try { haptic(20); } catch { /* ignore */ }
+                }
             }}
             onClick={handleTap}
             aria-label="Contribute a quiz"
+            aria-hidden={menuOpen}
+            tabIndex={menuOpen ? -1 : 0}
             className="fixed right-4 z-40
                        h-14 w-14 rounded-full
                        bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800
@@ -72,23 +88,18 @@ export function FloatingContributeButton({
                 bottom: bottomOffset,
                 touchAction: "manipulation",
                 WebkitTapHighlightColor: "transparent",
+                pointerEvents: menuOpen ? "none" : "auto",
             }}
         >
-            {/* Halo — pulses out on press like a squeezed balloon */}
             <motion.span
                 aria-hidden
                 className="absolute inset-0 rounded-full bg-emerald-400/50 pointer-events-none"
                 initial={{ scale: 0.6, opacity: 0 }}
                 whileTap={{ scale: 1.6, opacity: 0.45 }}
-                transition={{
-                    type: "spring",
-                    stiffness: 300,
-                    damping: 22,
-                }}
+                transition={{ type: "spring", stiffness: 300, damping: 22 }}
             />
 
-            {/* Icon */}
             <Plus className="relative w-6 h-6" strokeWidth={2.8} />
         </motion.button>
     );
-}
+});

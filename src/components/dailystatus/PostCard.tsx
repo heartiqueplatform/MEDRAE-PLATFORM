@@ -15,10 +15,10 @@ import {
 } from "lucide-react";
 import { formatCount } from "./helpers";
 import { PostImage } from "./PostImage";
+import { UserAvatar } from "@/components/ui/Avatar";
 
 interface PostCardProps {
     post: any;
-    index: number;
     isMine: boolean;
     openProfileId: number | null;
     editingDurationPostId: number | null;
@@ -49,6 +49,9 @@ export const PostCard = memo(function PostCard({
     handleDurationChange,
 }: PostCardProps) {
     const isForever = post.is_forever || post.duration === "forever";
+    const profile = post.profiles || {};
+    const displayName = profile.name || profile.username || "Unknown";
+    const avatarName = profile.name || profile.username || displayName;
 
     return (
         <motion.div
@@ -56,7 +59,7 @@ export const PostCard = memo(function PostCard({
             data-post-id={post.id}
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
-            className="group relative bg-white dark:bg-muted/30 sm:bg-transparent sm:dark:bg-transparent border-0 sm:border-0 last:border-0 overflow-hidden sm:overflow-visible"
+            className="group relative bg-white dark:bg-muted/30 sm:bg-transparent sm:dark:bg-transparent border-0 sm:border-0 last:border-0 overflow-visible"
         >
             <div className="flex flex-col">
                 {/* Header */}
@@ -70,20 +73,15 @@ export const PostCard = memo(function PostCard({
                                     )
                                 }
                                 className="block h-10 w-10 rounded-full overflow-hidden border-0 shadow-none"
+                                aria-label={`Open ${displayName}'s profile`}
                             >
-                                {post.profiles?.avatar_url ? (
-                                    <img
-                                        src={post.profiles.avatar_url}
-                                        className="h-full w-full object-cover"
-                                        alt="avatar"
-                                    />
-                                ) : (
-                                    <div className="h-full w-full bg-slate-200 dark:bg-slate-800 flex items-center justify-center font-bold text-slate-500 text-xs">
-                                        {post.profiles?.username
-                                            ?.charAt(0)
-                                            .toUpperCase()}
-                                    </div>
-                                )}
+                                <UserAvatar
+                                    src={profile.avatar_url}
+                                    name={avatarName}
+                                    size="md"
+                                    className="h-10 w-10"
+                                    alt={displayName}
+                                />
                             </button>
 
                             <AnimatePresence>
@@ -96,20 +94,21 @@ export const PostCard = memo(function PostCard({
                                     >
                                         <div className="space-y-2">
                                             <p className="text-sm dark:text-white truncate">
-                                                {post.profiles?.name}
+                                                {displayName}
                                             </p>
-                                            <p className="text-[10px] font-bold text-blue-500 uppercase">
-                                                @{post.profiles?.username}
-                                            </p>
+                                            {profile.username && (
+                                                <p className="text-[10px] font-bold text-blue-500 uppercase">
+                                                    @{profile.username}
+                                                </p>
+                                            )}
                                             <div className="pt-2 space-y-1.5">
                                                 <div className="flex items-center gap-2 text-[10px] text-slate-500 dark:text-slate-400">
                                                     <School className="w-3 h-3" />{" "}
-                                                    {post.profiles?.institution ||
-                                                        "Medical Student"}
+                                                    {profile.institution || "Medical Student"}
                                                 </div>
                                                 <div className="flex items-center gap-2 text-[10px] text-slate-500 dark:text-slate-400">
                                                     <MapPin className="w-3 h-3" />{" "}
-                                                    {post.profiles?.county || "Kenya"}
+                                                    {profile.county || "Kenya"}
                                                 </div>
                                             </div>
                                         </div>
@@ -120,7 +119,7 @@ export const PostCard = memo(function PostCard({
 
                         <div className="flex flex-col">
                             <span className="text-sm dark:text-white leading-tight inline-flex items-center gap-1.5">
-                                {post.profiles?.name}
+                                {displayName}
                                 {isMine && (
                                     <span className="text-[8px] uppercase tracking-widest font-bold text-blue-500/80 bg-blue-500/10 px-1.5 py-0.5 rounded">
                                         You
@@ -128,20 +127,18 @@ export const PostCard = memo(function PostCard({
                                 )}
                             </span>
                             <span className="text-[10px] font-bold text-slate-400 uppercase tracking-tighter">
-                                {formatDistanceToNow(
-                                    new Date(post.created_at),
-                                    { addSuffix: true }
-                                )}
+                                {formatDistanceToNow(new Date(post.created_at), {
+                                    addSuffix: true,
+                                })}
                             </span>
                         </div>
                     </div>
 
                     {isMine && (
                         <button
-                            onClick={() =>
-                                handleDeletePost(post.id, post.user_id)
-                            }
+                            onClick={() => handleDeletePost(post.id, post.user_id)}
                             className="p-1.5 text-slate-300 hover:text-red-500 transition-colors"
+                            aria-label="Delete post"
                         >
                             <Trash2 className="w-4 h-4" />
                         </button>
@@ -171,9 +168,7 @@ export const PostCard = memo(function PostCard({
                 {/* Action bar */}
                 <div className="px-4 py-2 flex items-center gap-1">
                     <button
-                        onClick={() =>
-                            handleToggleLike(post.id, post.liked_by_me)
-                        }
+                        onClick={() => handleToggleLike(post.id, post.liked_by_me)}
                         className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full transition-all active:scale-95 ${post.liked_by_me
                             ? "text-red-500 bg-red-500/10"
                             : "text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-white/5"
@@ -181,9 +176,7 @@ export const PostCard = memo(function PostCard({
                         aria-label={post.liked_by_me ? "Unlike" : "Like"}
                     >
                         <Heart
-                            className={`w-4 h-4 transition-transform ${post.liked_by_me
-                                ? "fill-current scale-110"
-                                : ""
+                            className={`w-4 h-4 transition-transform ${post.liked_by_me ? "fill-current scale-110" : ""
                                 }`}
                         />
                         <span className="text-xs font-bold tabular-nums">
@@ -274,7 +267,8 @@ export const PostCard = memo(function PostCard({
                                                     <button
                                                         key={opt.v}
                                                         onClick={() =>
-                                                            !savingDuration && handleDurationChange(post, opt.v)
+                                                            !savingDuration &&
+                                                            handleDurationChange(post, opt.v)
                                                         }
                                                         disabled={savingDuration}
                                                         className={`w-full flex items-center justify-between px-3 py-2 text-left text-xs font-semibold transition-colors ${isActive
@@ -290,7 +284,9 @@ export const PostCard = memo(function PostCard({
                                                             )}
                                                             {opt.label}
                                                         </span>
-                                                        {isActive && <span className="text-[9px]">Current</span>}
+                                                        {isActive && (
+                                                            <span className="text-[9px]">Current</span>
+                                                        )}
                                                     </button>
                                                 );
                                             })}

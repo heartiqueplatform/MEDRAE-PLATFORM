@@ -1,6 +1,4 @@
-"use client";
-
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useEffect, useRef, useState, useCallback, useMemo, memo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
     Heart, Send, Trash2, CornerDownRight,
@@ -8,6 +6,7 @@ import {
 } from "lucide-react";
 import { supabase } from "@/lib/supabaseClient";
 import { playSound } from "@/lib/soundManager";
+import { haptic } from "@/lib/haptics";
 import { UserAvatar } from "@/components/ui/avatar";
 
 type CommentNode = {
@@ -32,15 +31,15 @@ interface Props {
     onCountChange: (next: number) => void;
     open: boolean;
     onToggleOpen: () => void;
-    /** "micro" = official micro case, "ward" = user-posted case */
     variant?: "micro" | "ward";
 }
 
 // ── cache config ───────────────────────────────────────────
-// Comments are public content, but has_liked is per-user. We scope
-// the whole cache by userId so switching users never leaks flags.
 const COMMENTS_CACHE_PREFIX = "micro_comments_v1_";
-const COMMENTS_TTL_MS = 2 * 60 * 1000; // 2 minutes
+const COMMENTS_TTL_MS = 2 * 60 * 1000;
+const PROFILE_CACHE_PREFIX = "comment_profile_v1_";
+const PROFILE_TTL_MS = 30 * 60 * 1000;
+const CACHE_WRITE_DEBOUNCE_MS = 400;
 
 function cacheKey(variant: "micro" | "ward", userId: string | null, cardId: string) {
     return `${COMMENTS_CACHE_PREFIX}${variant}_${userId ?? "anon"}_${cardId}`;
@@ -49,6 +48,36 @@ function cacheKey(variant: "micro" | "ward", userId: string | null, cardId: stri
 interface CommentsCacheEnvelope {
     tree: CommentNode[];
     ts: number;
+}
+
+// Module-level in-flight dedupe, keyed by cache key.
+const inFlightByKey = new Map<string, Promise<void>>();
+
+// Module-level profile cache.
+const profileCache = new Map<string, { name: string; avatar_url: string | null; ts: number }>();
+
+async function getProfileCached(userId: string): Promise<{ name: string; avatar_url: string | null } | null> {
+    const cached = profileCache.get(userId);
+    if (cached && Date.now() - cached.ts < PROFILE_TTL_MS) {
+        return { name: cached.name, avatar_url: cached.avatar_url };
+    }
+    try {
+        const { data } = await supabase
+            .from("profiles")
+            .select("name, avatar_url")
+            .eq("user_id", userId)
+            .maybeSingle();
+        if (data) {
+            const entry = {
+                name: data.name ?? "You",
+                avatar_url: data.avatar_url ?? null,
+                ts: Date.now(),
+            };
+            profileCache.set(userId, entry);
+            return { name: entry.name, avatar_url: entry.avatar_url };
+        }
+    } catch { /* ignore */ }
+    return null;
 }
 
 function readCommentsCache(key: string): CommentsCacheEnvelope | null {
@@ -65,7 +94,7 @@ function readCommentsCache(key: string): CommentsCacheEnvelope | null {
     }
 }
 
-function writeCommentsCache(key: string, tree: CommentNode[]) {
+function writeCommentsCacheNow(key: string, tree: CommentNode[]) {
     if (typeof window === "undefined") return;
     try {
         localStorage.setItem(key, JSON.stringify({ tree, ts: Date.now() }));
@@ -76,7 +105,11 @@ function isOffline(): boolean {
     return typeof navigator !== "undefined" && navigator.onLine === false;
 }
 
-// ── RPC/table resolver per variant ──────────────────────────
+function safeHaptic(ms: number) {
+    try { haptic(ms); } catch { /* ignore */ }
+}
+
+// ── Endpoint resolver ──
 function resolveEndpoints(variant: "micro" | "ward") {
     if (variant === "ward") {
         return {
@@ -115,7 +148,54 @@ function buildTree(flat: any[], likedSet: Set<string>): CommentNode[] {
     return roots;
 }
 
-export default function MicroCaseComments({
+// ── Immutable tree-update helpers (clone only along the path) ──
+// Replaces the previous JSON.parse(JSON.stringify(prev)) approach, which
+// cloned every node on every like/edit. These clone only the ancestors of
+// the target node, leaving all sibling subtrees intact by reference.
+
+function clonePathToNode(
+    nodes: CommentNode[],
+    predicate: (n: CommentNode) => boolean,
+    updater: (n: CommentNode) => CommentNode
+): CommentNode[] {
+    let changed = false;
+    const next = nodes.map((n) => {
+        if (predicate(n)) {
+            changed = true;
+            return updater(n);
+        }
+        if (n.children.length > 0) {
+            const childClone = clonePathToNode(n.children, predicate, updater);
+            if (childClone !== n.children) {
+                changed = true;
+                return { ...n, children: childClone };
+            }
+        }
+        return n;
+    });
+    return changed ? next : nodes;
+}
+
+function removeNodeById(nodes: CommentNode[], id: string): CommentNode[] {
+    let changed = false;
+    const next = nodes
+        .filter((n) => {
+            if (n.id === id) { changed = true; return false; }
+            return true;
+        })
+        .map((n) => {
+            if (n.children.length === 0) return n;
+            const childClone = removeNodeById(n.children, id);
+            if (childClone !== n.children) {
+                changed = true;
+                return { ...n, children: childClone };
+            }
+            return n;
+        });
+    return changed ? next : nodes;
+}
+
+export default memo(function MicroCaseComments({
     cardId,
     user,
     commentsCount,
@@ -137,14 +217,27 @@ export default function MicroCaseComments({
 
     const inputRef = useRef<HTMLTextAreaElement>(null);
     const loadedRef = useRef(false);
-    const isMounted = useRef(true);
-    const inFlightRef = useRef(false);
-
+    const isMountedRef = useRef(true);
     const key = cacheKey(variant, userId, cardId);
 
+    // Debounced cache writes.
+    const persistTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const scheduleCacheWrite = useCallback(
+        (nextTree: CommentNode[]) => {
+            if (persistTimerRef.current) clearTimeout(persistTimerRef.current);
+            persistTimerRef.current = setTimeout(() => {
+                writeCommentsCacheNow(key, nextTree);
+            }, CACHE_WRITE_DEBOUNCE_MS);
+        },
+        [key]
+    );
+
     useEffect(() => {
-        isMounted.current = true;
-        return () => { isMounted.current = false; };
+        isMountedRef.current = true;
+        return () => {
+            isMountedRef.current = false;
+            if (persistTimerRef.current) clearTimeout(persistTimerRef.current);
+        };
     }, []);
 
     useEffect(() => { setTotal(commentsCount); }, [commentsCount]);
@@ -153,14 +246,13 @@ export default function MicroCaseComments({
     useEffect(() => {
         if (!open) return;
         if (loadedRef.current) return;
-        loadedRef.current = true;
 
         // 1) Try cache first.
         const cached = readCommentsCache(key);
         if (cached) {
             setTree(cached.tree);
             setOfflineEmpty(false);
-            // Fresh cache → skip the network entirely (egress win).
+            loadedRef.current = true; // cache counts as loaded
             return;
         }
 
@@ -171,12 +263,24 @@ export default function MicroCaseComments({
             return;
         }
 
-        if (inFlightRef.current) return;
-        inFlightRef.current = true;
-        setOfflineEmpty(false);
+        // 3) Dedupe concurrent fetches across hook instances.
+        if (inFlightByKey.has(key)) {
+            // Another instance is already fetching this key — wait for it,
+            // then read the cache it wrote.
+            inFlightByKey.get(key)!.then(() => {
+                if (!isMountedRef.current) return;
+                const fresh = readCommentsCache(key);
+                if (fresh) {
+                    setTree(fresh.tree);
+                    loadedRef.current = true;
+                }
+            });
+            return;
+        }
 
-        (async () => {
+        const p = (async () => {
             setLoading(true);
+            setOfflineEmpty(false);
             try {
                 const idParam = variant === "ward" ? { p_case_id: cardId } : { p_card_id: cardId };
                 const [{ data: rows }, { data: likes }] = await Promise.all([
@@ -190,32 +294,34 @@ export default function MicroCaseComments({
                 });
                 const flat = rows ?? [];
                 const built = buildTree(flat, likedSet);
-                if (isMounted.current) {
+                if (isMountedRef.current) {
                     setTree(built);
                     setTotal(flat.length);
-                    writeCommentsCache(key, built);
+                    loadedRef.current = true; // only on success
                 }
+                writeCommentsCacheNow(key, built);
             } catch (err) {
-                // Offline failures are expected; avoid console spam.
                 if (!isOffline()) {
                     console.warn(`[Comments:${variant}] load failed:`, err);
                 }
-                // If the fetch failed and we have no cache, show offline-ish message.
-                if (isMounted.current && isOffline()) {
+                if (isMountedRef.current && isOffline()) {
                     setOfflineEmpty(true);
                 }
+                // Note: loadedRef stays false → next open retries.
             } finally {
-                inFlightRef.current = false;
-                if (isMounted.current) setLoading(false);
+                if (isMountedRef.current) setLoading(false);
             }
         })();
+
+        inFlightByKey.set(key, p);
+        p.finally(() => inFlightByKey.delete(key));
     }, [open, cardId, variant, ep.rpcList, ep.rpcLikes, key]);
 
     const handlePost = useCallback(async () => {
         const body = input.trim();
         if (!body || !userId || posting) return;
         setPosting(true);
-        if (navigator.vibrate) navigator.vibrate(15);
+        safeHaptic(15);
         try {
             const parent_id = replyTo?.id ?? null;
             const { data: inserted, error } = await supabase
@@ -225,11 +331,7 @@ export default function MicroCaseComments({
                 .single();
             if (error) throw error;
 
-            const { data: profile } = await supabase
-                .from("profiles")
-                .select("name, avatar_url")
-                .eq("user_id", userId)
-                .maybeSingle();
+            const profile = await getProfileCached(userId);
 
             const optimistic: CommentNode = {
                 id: inserted!.id,
@@ -245,22 +347,20 @@ export default function MicroCaseComments({
                 has_liked: false,
             };
             setTree((prev) => {
-                const nextTree = parent_id
-                    ? (() => {
-                        const clone = JSON.parse(JSON.stringify(prev)) as CommentNode[];
-                        const stack: CommentNode[] = [...clone];
-                        while (stack.length) {
-                            const n = stack.pop()!;
-                            if (n.id === parent_id) { n.children.push(optimistic); break; }
-                            stack.push(...n.children);
-                        }
-                        return clone;
-                    })()
-                    : [...prev, optimistic];
-                writeCommentsCache(key, nextTree);
+                let nextTree: CommentNode[];
+                if (parent_id) {
+                    nextTree = clonePathToNode(
+                        prev,
+                        (n) => n.id === parent_id,
+                        (n) => ({ ...n, children: [...n.children, optimistic] })
+                    );
+                } else {
+                    nextTree = [...prev, optimistic];
+                }
+                scheduleCacheWrite(nextTree);
                 return nextTree;
             });
-            if (!isMounted.current) return;
+            if (!isMountedRef.current) return;
             setInput("");
             setReplyTo(null);
             setTotal((t) => {
@@ -268,45 +368,36 @@ export default function MicroCaseComments({
                 onCountChange(next);
                 return next;
             });
-            playSound("tap-correct", false);
+            try { playSound("tap-correct", false); } catch { /* ignore */ }
         } catch (err) {
             if (!isOffline()) {
                 console.warn(`[Comments:${variant}] post failed:`, err);
             }
         } finally {
-            if (isMounted.current) setPosting(false);
+            if (isMountedRef.current) setPosting(false);
         }
-    }, [input, userId, posting, replyTo, cardId, onCountChange, variant, ep.table, key]);
+    }, [input, userId, posting, replyTo, cardId, onCountChange, variant, ep.table, scheduleCacheWrite]);
 
     const handleLikeComment = useCallback(
         async (comment: CommentNode) => {
             if (!userId) return;
-            if (navigator.vibrate) navigator.vibrate(10);
+            safeHaptic(10);
             const wasLiked = comment.has_liked;
             const delta = wasLiked ? -1 : 1;
 
-            const applyDelta = (prev: CommentNode[]): CommentNode[] => {
-                const clone = JSON.parse(JSON.stringify(prev)) as CommentNode[];
-                const stack: CommentNode[] = [...clone];
-                while (stack.length) {
-                    const n = stack.pop()!;
-                    if (n.id === comment.id) {
-                        n.has_liked = !wasLiked;
-                        n.likes_count = Math.max(0, n.likes_count + delta);
-                        break;
-                    }
-                    stack.push(...n.children);
-                }
-                return clone;
-            };
+            const applyToggle = (n: CommentNode): CommentNode => ({
+                ...n,
+                has_liked: !wasLiked,
+                likes_count: Math.max(0, n.likes_count + delta),
+            });
 
             setTree((prev) => {
-                const next = applyDelta(prev);
-                writeCommentsCache(key, next);
+                const next = clonePathToNode(prev, (n) => n.id === comment.id, applyToggle);
+                scheduleCacheWrite(next);
                 return next;
             });
 
-            if (isOffline()) return; // optimistic stays
+            if (isOffline()) return;
 
             try {
                 if (wasLiked) {
@@ -323,25 +414,22 @@ export default function MicroCaseComments({
                 if (!isOffline()) {
                     console.warn(`[Comments:${variant}] like failed:`, err);
                 }
-                // Rollback + re-cache.
                 setTree((prev) => {
-                    const clone = JSON.parse(JSON.stringify(prev)) as CommentNode[];
-                    const stack: CommentNode[] = [...clone];
-                    while (stack.length) {
-                        const n = stack.pop()!;
-                        if (n.id === comment.id) {
-                            n.has_liked = wasLiked;
-                            n.likes_count = Math.max(0, n.likes_count - delta);
-                            break;
-                        }
-                        stack.push(...n.children);
-                    }
-                    writeCommentsCache(key, clone);
-                    return clone;
+                    const next = clonePathToNode(
+                        prev,
+                        (n) => n.id === comment.id,
+                        (n) => ({
+                            ...n,
+                            has_liked: wasLiked,
+                            likes_count: Math.max(0, n.likes_count - delta),
+                        })
+                    );
+                    scheduleCacheWrite(next);
+                    return next;
                 });
             }
         },
-        [userId, variant, ep.likesTable, key]
+        [userId, variant, ep.likesTable, scheduleCacheWrite]
     );
 
     const handleDelete = useCallback(
@@ -355,11 +443,8 @@ export default function MicroCaseComments({
                     .update({ is_deleted: true })
                     .eq("id", comment.id);
                 setTree((prev) => {
-                    const filter = (nodes: CommentNode[]): CommentNode[] =>
-                        nodes.filter((n) => n.id !== comment.id)
-                            .map((n) => ({ ...n, children: filter(n.children) }));
-                    const next = filter(prev);
-                    writeCommentsCache(key, next);
+                    const next = removeNodeById(prev, comment.id);
+                    scheduleCacheWrite(next);
                     return next;
                 });
                 setTotal((t) => {
@@ -373,7 +458,7 @@ export default function MicroCaseComments({
                 }
             }
         },
-        [userId, onCountChange, variant, ep.table, key]
+        [userId, onCountChange, variant, ep.table, scheduleCacheWrite]
     );
 
     const handleSaveEdit = useCallback(
@@ -383,28 +468,19 @@ export default function MicroCaseComments({
             if (!trimmed) return false;
             if (trimmed === comment.body) return true;
 
-            const applyEdit = (prev: CommentNode[]): CommentNode[] => {
-                const clone = JSON.parse(JSON.stringify(prev)) as CommentNode[];
-                const stack: CommentNode[] = [...clone];
-                while (stack.length) {
-                    const n = stack.pop()!;
-                    if (n.id === comment.id) {
-                        n.body = trimmed;
-                        n.updated_at = new Date().toISOString();
-                        break;
-                    }
-                    stack.push(...n.children);
-                }
-                return clone;
-            };
+            const applyEdit = (n: CommentNode): CommentNode => ({
+                ...n,
+                body: trimmed,
+                updated_at: new Date().toISOString(),
+            });
 
             setTree((prev) => {
-                const next = applyEdit(prev);
-                writeCommentsCache(key, next);
+                const next = clonePathToNode(prev, (n) => n.id === comment.id, applyEdit);
+                scheduleCacheWrite(next);
                 return next;
             });
 
-            if (isOffline()) return true; // optimistic
+            if (isOffline()) return true;
 
             try {
                 const { error } = await supabase
@@ -413,31 +489,25 @@ export default function MicroCaseComments({
                     .eq("id", comment.id)
                     .eq("user_id", userId);
                 if (error) throw error;
-                if (navigator.vibrate) navigator.vibrate(12);
+                safeHaptic(12);
                 return true;
             } catch (err) {
                 if (!isOffline()) {
                     console.warn(`[Comments:${variant}] edit failed:`, err);
                 }
                 setTree((prev) => {
-                    const clone = JSON.parse(JSON.stringify(prev)) as CommentNode[];
-                    const stack: CommentNode[] = [...clone];
-                    while (stack.length) {
-                        const n = stack.pop()!;
-                        if (n.id === comment.id) {
-                            n.body = comment.body;
-                            n.updated_at = comment.updated_at;
-                            break;
-                        }
-                        stack.push(...n.children);
-                    }
-                    writeCommentsCache(key, clone);
-                    return clone;
+                    const next = clonePathToNode(
+                        prev,
+                        (n) => n.id === comment.id,
+                        (n) => ({ ...n, body: comment.body, updated_at: comment.updated_at })
+                    );
+                    scheduleCacheWrite(next);
+                    return next;
                 });
                 return false;
             }
         },
-        [userId, variant, ep.table, key]
+        [userId, variant, ep.table, scheduleCacheWrite]
     );
 
     const startReply = useCallback((comment: CommentNode) => {
@@ -490,7 +560,7 @@ export default function MicroCaseComments({
                                         key={c.id}
                                         node={c}
                                         depth={0}
-                                        user={user}
+                                        userId={userId}
                                         onReply={startReply}
                                         onLike={handleLikeComment}
                                         onDelete={handleDelete}
@@ -544,21 +614,23 @@ export default function MicroCaseComments({
             </AnimatePresence>
         </div>
     );
-}
+});
 
 // ── One row (recursive, with inline edit) ───────────────────
-function CommentRow({
-    node, depth, user, onReply, onLike, onDelete, onSaveEdit,
-}: {
+interface CommentRowProps {
     node: CommentNode;
     depth: number;
-    user: any;
+    userId: string | null;
     onReply: (c: CommentNode) => void;
     onLike: (c: CommentNode) => void;
     onDelete: (c: CommentNode) => void;
     onSaveEdit: (c: CommentNode, newBody: string) => Promise<boolean>;
-}) {
-    const isMine = user?.id && node.user_id === user.id;
+}
+
+const CommentRow = memo(function CommentRow({
+    node, depth, userId, onReply, onLike, onDelete, onSaveEdit,
+}: CommentRowProps) {
+    const isMine = userId && node.user_id === userId;
     const maxDepth = 4;
     const indent = Math.min(depth, maxDepth) * 14;
     const [editing, setEditing] = useState(false);
@@ -720,7 +792,7 @@ function CommentRow({
                             key={child.id}
                             node={child}
                             depth={depth + 1}
-                            user={user}
+                            userId={userId}
                             onReply={onReply}
                             onLike={onLike}
                             onDelete={onDelete}
@@ -731,4 +803,4 @@ function CommentRow({
             )}
         </div>
     );
-}
+});

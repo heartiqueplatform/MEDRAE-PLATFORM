@@ -1,21 +1,22 @@
-"use client";
-
 import { TermsButton } from "@/components/ui/TermsButton";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback, useRef, useMemo } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { supabase } from "@/lib/supabaseClient";
 import { toast } from "react-hot-toast";
 import {
-    ChevronLeft,
-    CheckCircle,
-    Heart,
-    Info,
-    Phone,
-    ShieldAlert,
-    X,
+    ChevronLeft, CheckCircle, Heart, Info, Phone, ShieldAlert, X,
 } from "lucide-react";
 import { CenteredModal } from "@/components/ui/CenteredModal";
 import { playSound } from "@/lib/soundManager";
+import { haptic } from "@/lib/haptics";
+import { useAuth } from "@/context/AuthProvider";
+import { useConnectivity } from "@/context/ConnectivityContext";
+import { UserAvatar } from "@/components/ui/Avatar";
+import {
+    useSavedSet, useReportedSet,
+    toggleSave, markReported,
+    hydrateSaved, hydrateReported,
+} from "./marketStore";
 
 /* ------------------------------------------------------------------ */
 /*  Types                                                             */
@@ -42,22 +43,70 @@ interface Listing {
     views_count?: number;
     saves_count?: number;
     contact_clicks?: number;
+    expires_at?: string | null;
 }
+
+interface DetailCache {
+    listing: Listing;
+    ts: number;
+}
+
+const CACHE_FRESH_MS = 3 * 60 * 1000;
+const CACHE_HARD_STALE_MS = 30 * 60 * 1000;
+const REPORT_REASONS = [
+    "Incorrect or misleading information",
+    "Spam or promotional content",
+    "Prohibited or unsafe item",
+    "Copyright violation",
+    "Duplicate listing",
+    "Other",
+];
 
 /* ------------------------------------------------------------------ */
 /*  Tap helper                                                        */
 /* ------------------------------------------------------------------ */
 
-const vibrate = (p: number | number[] = 12) => {
-    if (typeof navigator !== "undefined" && "vibrate" in navigator) navigator.vibrate(p);
+const tap = (type: "light" | "success" | "warning" = "light") => {
+    try { playSound("ui-tap"); } catch { }
+    try {
+        if (type === "success") haptic(30);
+        else if (type === "warning") haptic(40);
+        else haptic(12);
+    } catch { }
 };
 
-const tap = (type: "light" | "success" | "warning" = "light") => {
-    playSound("ui-tap");
-    if (type === "success") vibrate([15, 30, 15]);
-    else if (type === "warning") vibrate(40);
-    else vibrate(12);
-};
+/* ------------------------------------------------------------------ */
+/*  Detail cache (user-scoped, TTL, shape-validated)                  */
+/* ------------------------------------------------------------------ */
+
+function cacheKey(userId: string, listingId: string): string {
+    return `market_detail_v1_${userId}_${listingId}`;
+}
+
+function readCache(key: string): DetailCache | null {
+    try {
+        const raw = localStorage.getItem(key);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw) as DetailCache;
+        if (!parsed || typeof parsed.ts !== "number" || !parsed.listing) return null;
+        if (Date.now() - parsed.ts > CACHE_HARD_STALE_MS) {
+            localStorage.removeItem(key);
+            return null;
+        }
+        if (typeof parsed.listing.id !== "string" || typeof parsed.listing.title !== "string") return null;
+        return parsed;
+    } catch { return null; }
+}
+
+function writeCache(key: string, listing: Listing): void {
+    try {
+        localStorage.setItem(key, JSON.stringify({ listing, ts: Date.now() }));
+    } catch { }
+}
+
+function isFresh(c: DetailCache | null): boolean {
+    return !!c && Date.now() - c.ts < CACHE_FRESH_MS;
+}
 
 /* ------------------------------------------------------------------ */
 /*  Skeleton                                                          */
@@ -67,23 +116,16 @@ function DetailSkeleton({ onBack }: { onBack: () => void }) {
     return (
         <div className="fixed inset-0 flex flex-col bg-slate-50 dark:bg-[#0d1117]">
             <Header onBack={onBack} title="Listing" subtitle="Loading…" />
-
             <main className="flex-1 min-h-0 overflow-y-auto no-scrollbar">
                 <div className="w-full max-w-3xl mx-auto px-4 py-4 pb-24 space-y-3 safe-bottom animate-pulse">
-                    {/* Image */}
                     <div className="rounded-2xl bg-white dark:bg-[#161b22] overflow-hidden">
                         <div className="aspect-square w-full bg-slate-100 dark:bg-white/[0.06]" />
                         <div className="flex gap-1.5 p-2">
                             {[1, 2, 3, 4].map((i) => (
-                                <div
-                                    key={i}
-                                    className="w-14 h-14 rounded-lg bg-slate-100 dark:bg-white/[0.06]"
-                                />
+                                <div key={i} className="w-14 h-14 rounded-lg bg-slate-100 dark:bg-white/[0.06]" />
                             ))}
                         </div>
                     </div>
-
-                    {/* Price card */}
                     <div className="rounded-2xl bg-white dark:bg-[#161b22] p-4 space-y-3">
                         <div className="h-3 w-20 rounded bg-slate-100 dark:bg-white/[0.06]" />
                         <div className="h-5 w-3/4 rounded bg-slate-100 dark:bg-white/[0.06]" />
@@ -94,16 +136,12 @@ function DetailSkeleton({ onBack }: { onBack: () => void }) {
                             <div className="h-10 rounded-xl bg-slate-100 dark:bg-white/[0.06]" />
                         </div>
                     </div>
-
-                    {/* Description card */}
                     <div className="rounded-2xl bg-white dark:bg-[#161b22] p-4 space-y-2">
                         <div className="h-4 w-24 rounded bg-slate-100 dark:bg-white/[0.06]" />
                         <div className="h-3 w-full rounded bg-slate-100 dark:bg-white/[0.06]" />
                         <div className="h-3 w-5/6 rounded bg-slate-100 dark:bg-white/[0.06]" />
                         <div className="h-3 w-4/6 rounded bg-slate-100 dark:bg-white/[0.06]" />
                     </div>
-
-                    {/* Seller card */}
                     <div className="rounded-2xl bg-white dark:bg-[#161b22] p-4 space-y-3">
                         <div className="h-3 w-20 rounded bg-slate-100 dark:bg-white/[0.06]" />
                         <div className="flex items-center gap-3">
@@ -127,208 +165,205 @@ function DetailSkeleton({ onBack }: { onBack: () => void }) {
 export default function ListingDetail() {
     const { id } = useParams();
     const navigate = useNavigate();
+    const { user } = useAuth();
+    const userId = user?.id ?? null;
+    const { isOnline } = useConnectivity();
+
+    const savedSet = useSavedSet(userId);
+    const reportedSet = useReportedSet(userId);
+    const saved = id ? savedSet.has(id) : false;
+    const reported = id ? reportedSet.has(id) : false;
+
     const [listing, setListing] = useState<Listing | null>(null);
     const [loading, setLoading] = useState(true);
-    const [saved, setSaved] = useState(false);
-    const [fullscreenImage, setFullscreenImage] = useState<string | null>(null);
-    const [user, setUser] = useState<any>(null);
-    const [reported, setReported] = useState(false);
     const [saving, setSaving] = useState(false);
     const [reporting, setReporting] = useState(false);
+    const [fullscreenImage, setFullscreenImage] = useState<string | null>(null);
     const [activeImage, setActiveImage] = useState<string | null>(null);
+    const [showReportDialog, setShowReportDialog] = useState(false);
+    const [reportReason, setReportReason] = useState(REPORT_REASONS[0]);
+    const [reportDetails, setReportDetails] = useState("");
+
+    const mountedRef = useRef(true);
+    const viewRecordedRef = useRef(false);
 
     useEffect(() => {
-        const getUser = async () => {
-            const { data } = await supabase.auth.getUser();
-            setUser(data.user);
-        };
-        getUser();
+        mountedRef.current = true;
+        return () => { mountedRef.current = false; };
     }, []);
 
     useEffect(() => {
-        const checkUserActions = async () => {
-            if (!user?.id || !listing?.id) return;
-            const { data: savedData } = await supabase
-                .from("market_saves")
-                .select("id")
-                .eq("user_id", user.id)
-                .eq("listing_id", listing.id)
-                .maybeSingle();
-            setSaved(!!savedData);
-
-            const { data: reportData } = await supabase
-                .from("market_reports")
-                .select("id")
-                .eq("reporter_id", user.id)
-                .eq("listing_id", listing.id)
-                .maybeSingle();
-            setReported(!!reportData);
-        };
-        checkUserActions();
-    }, [user, listing]);
-
-    useEffect(() => {
-        if (id) fetchListing();
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [id]);
-
-    const fetchListing = async () => {
-        setLoading(true);
-        try {
-            const { data, error } = await supabase
-                .from("market_listings")
-                .select("*")
-                .eq("id", id)
-                .single();
-
-            if (error || !data) {
-                toast.error("Listing not found or expired.");
-                navigate("/market");
-                return;
-            }
-
-            const expired =
-                data.status !== "active" ||
-                (data.expires_at && new Date(data.expires_at) < new Date());
-            if (expired) {
-                toast.error("This listing has expired or been removed.");
-                navigate("/market");
-                return;
-            }
-
-            if (data.image_urls && data.image_urls.length > 0) {
-                setActiveImage(data.image_urls[0]);
-            } else {
-                setActiveImage(data.thumbnail_url);
-            }
-            setListing(data);
-
-            if (user?.id && data?.id) {
-                const { data: savedData } = await supabase
-                    .from("market_saves")
-                    .select("id")
-                    .eq("user_id", user.id)
-                    .eq("listing_id", data.id)
-                    .maybeSingle();
-                if (savedData) setSaved(true);
-
-                const { data: reportData } = await supabase
-                    .from("market_reports")
-                    .select("id")
-                    .eq("reporter_id", user.id)
-                    .eq("listing_id", data.id)
-                    .maybeSingle();
-                if (reportData) setReported(true);
-            }
-
-            await supabase
-                .from("market_listings")
-                .update({ views_count: (data.views_count || 0) + 1 })
-                .eq("id", id);
-
-            await supabase.from("market_activity").insert({
-                listing_id: id,
-                user_id: user?.id || null,
-                action: "view",
-            });
-        } catch (err) {
-            console.error(err);
-            toast.error("Failed to load listing.");
-        } finally {
-            setLoading(false);
+        if (userId) {
+            hydrateSaved(userId).catch(() => { });
+            hydrateReported(userId).catch(() => { });
         }
-    };
+    }, [userId]);
 
-    const handleSave = async () => {
-        if (!listing || !user?.id) return;
+    const ckey = useMemo(
+        () => (userId && id ? cacheKey(userId, id) : ""),
+        [userId, id]
+    );
+
+    /* ── Fetch listing: cache-first ── */
+    useEffect(() => {
+        if (!id) return;
+        let cancelled = false;
+        const cached = readCache(ckey);
+
+        if (cached) {
+            setListing(cached.listing);
+            setActiveImage(
+                cached.listing.image_urls?.length
+                    ? cached.listing.image_urls[0]
+                    : cached.listing.thumbnail_url
+            );
+            setLoading(false);
+        } else {
+            setLoading(true);
+        }
+
+        if (isFresh(cached)) return () => { cancelled = true; };
+        if (!isOnline) {
+            if (!cached) setLoading(false);
+            return () => { cancelled = true; };
+        }
+
+        (async () => {
+            try {
+                const { data, error } = await supabase
+                    .from("market_listings")
+                    .select(
+                        "id,title,description,category,condition,price,negotiable,currency,thumbnail_url,image_urls,seller_name,seller_role,seller_phone,seller_avatar,status,is_featured,created_at,expires_at,views_count,saves_count,contact_clicks"
+                    )
+                    .eq("id", id)
+                    .single();
+
+                if (cancelled) return;
+
+                if (error || !data) {
+                    if (!cached) {
+                        toast.error("Listing not found or expired.");
+                        navigate("/market");
+                    }
+                    return;
+                }
+
+                const expired =
+                    data.status !== "active" ||
+                    (data.expires_at && new Date(data.expires_at) < new Date());
+                if (expired) {
+                    if (!cached) {
+                        toast.error("This listing has expired or been removed.");
+                        navigate("/market");
+                    }
+                    return;
+                }
+
+                setListing(data);
+                setActiveImage(
+                    data.image_urls?.length ? data.image_urls[0] : data.thumbnail_url
+                );
+
+                if (userId && ckey) writeCache(ckey, data);
+
+                if (!viewRecordedRef.current) {
+                    viewRecordedRef.current = true;
+                    try {
+                        await supabase.rpc("record_market_action", {
+                            p_listing_id: id,
+                            p_action: "view",
+                        });
+                    } catch (e: any) {
+                        console.warn("[ListingDetail] view record failed:", e?.message);
+                    }
+                }
+            } catch (err: any) {
+                console.error("[ListingDetail] fetch failed:", err?.message);
+                if (!cancelled && !cached) {
+                    toast.error("Failed to load listing.");
+                }
+            } finally {
+                if (!cancelled) setLoading(false);
+            }
+        })();
+
+        return () => { cancelled = true; };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [id, userId, ckey, isOnline]);
+
+    /* ── Save: delegated to store, optimistic ── */
+    const handleSave = useCallback(async () => {
+        if (!listing || !userId || saving || saved) return;
         tap();
         setSaving(true);
         try {
-            const { error } = await supabase
-                .from("market_saves")
-                .insert({ user_id: user.id, listing_id: listing.id })
-                .select();
-
-            if (error) throw error;
-            setSaved(true);
+            await toggleSave(userId, listing.id);
             toast.success("Saved to your wishlist");
-        } catch (err) {
-            console.error(err);
+        } catch {
             toast.error("Failed to save listing.");
         } finally {
-            setSaving(false);
+            if (mountedRef.current) setSaving(false);
         }
-    };
+    }, [listing, userId, saving, saved]);
 
-    const handleContact = async () => {
+    /* ── Contact ── */
+    const handleContact = useCallback(async () => {
         if (!listing) return;
-        if (!user?.id) {
-            toast.error("Sign in to contact the seller");
-            return;
-        }
-        if (!listing.seller_phone) {
-            toast.error("Seller has not provided a phone number.");
-            return;
-        }
+        if (!userId) { toast.error("Sign in to contact the seller"); return; }
+        if (!listing.seller_phone) { toast.error("Seller has not provided a phone number."); return; }
         tap("success");
 
+        const prevListing = listing;
+        setListing({
+            ...listing,
+            contact_clicks: (listing.contact_clicks || 0) + 1,
+        });
+
         try {
-            const { error } = await supabase
-                .from("market_listings")
-                .update({ contact_clicks: (listing.contact_clicks || 0) + 1 })
-                .eq("id", listing.id);
-            if (error) {
-                toast.error("Failed to register contact");
-                return;
-            }
-            await supabase.from("market_activity").insert({
-                listing_id: listing.id,
-                user_id: user.id,
-                action: "contact",
+            const { error } = await supabase.rpc("record_market_action", {
+                p_listing_id: listing.id,
+                p_action: "contact",
             });
-
-            setListing({
-                ...listing,
-                contact_clicks: (listing.contact_clicks || 0) + 1,
-            });
-
-            const phone = listing.seller_phone.replace(/\D/g, "");
-            const message = encodeURIComponent(
-                `Hi ${listing.seller_name}, I am interested in your "${listing.title}" listed on NursMartt. Could we discuss?`
-            );
-            window.open(`https://wa.me/${phone}?text=${message}`, "_blank");
-        } catch (err) {
-            console.error(err);
-            toast.error("Failed to contact seller.");
+            if (error) throw error;
+        } catch (err: any) {
+            console.error("[ListingDetail] contact failed:", err?.message);
+            setListing(prevListing);
+            toast.error("Failed to register contact");
+            return;
         }
-    };
 
-    const handleReport = async () => {
-        if (!listing || !user?.id) return;
-        const reason = prompt("Why are you reporting this listing?");
-        if (!reason) return;
+        const phone = listing.seller_phone.replace(/\D/g, "");
+        const message = encodeURIComponent(
+            `Hi ${listing.seller_name}, I am interested in your "${listing.title}" listed on NursMartt. Could we discuss?`
+        );
+        window.open(`https://wa.me/${phone}?text=${message}`, "_blank");
+    }, [listing, userId]);
+
+    /* ── Report: delegated to store ── */
+    const submitReport = useCallback(async () => {
+        if (!listing || !userId) return;
+        const finalReason = reportDetails.trim()
+            ? `${reportReason}: ${reportDetails.trim()}`
+            : reportReason;
         tap("warning");
         setReporting(true);
         try {
-            await supabase.from("market_reports").insert({
-                reporter_id: user.id,
-                listing_id: listing.id,
-                reason,
-            });
-            setReported(true);
+            await markReported(userId, listing.id, finalReason);
             toast.success("Report submitted");
-        } catch (err) {
-            console.error(err);
+            setShowReportDialog(false);
+            setReportDetails("");
+            setReportReason(REPORT_REASONS[0]);
+        } catch {
             toast.error("Failed to report.");
         } finally {
-            setReporting(false);
+            if (mountedRef.current) setReporting(false);
         }
-    };
+    }, [listing, userId, reportReason, reportDetails]);
 
-    const handleBack = () => {
+    const handleBack = useCallback(() => {
         tap();
-        navigate("/dashboard", { replace: true });
-    };
+        navigate("/market", { replace: true });
+    }, [navigate]);
 
     if (loading || !listing) return <DetailSkeleton onBack={handleBack} />;
 
@@ -339,24 +374,17 @@ export default function ListingDetail() {
 
     return (
         <div className="fixed inset-0 flex flex-col bg-slate-50 dark:bg-[#0d1117]">
-            {/* ── Header ──────────────────────────────────────── */}
-            <header className="shrink-0 flex items-center gap-2 px-2 h-14
-                               bg-white dark:bg-[#0d1117]
-                            border-0
-                               z-30 safe-top">
+            <header className="shrink-0 flex items-center gap-2 px-2 h-14 bg-white dark:bg-[#0d1117] border-0 z-30 safe-top">
                 <button
                     onClick={handleBack}
-                    aria-label="Back to dashboard"
-                    className="h-10 w-10 rounded-full flex items-center justify-center
-                               text-slate-700 dark:text-slate-200
-                               active:bg-slate-100 dark:active:bg-white/5"
+                    aria-label="Back to marketplace"
+                    className="h-10 w-10 rounded-full flex items-center justify-center text-slate-700 dark:text-slate-200 active:bg-slate-100 dark:active:bg-white/5"
                     style={{ touchAction: "manipulation" }}
                 >
                     <ChevronLeft className="h-5 w-5" strokeWidth={2.5} />
                 </button>
                 <div className="flex-1 min-w-0">
-                    <h1 className="text-base font-bold leading-tight truncate
-                                   text-slate-900 dark:text-white">
+                    <h1 className="text-base font-bold leading-tight truncate text-slate-900 dark:text-white">
                         {listing.title}
                     </h1>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-tight truncate tabular-nums">
@@ -368,30 +396,19 @@ export default function ListingDetail() {
                     onClick={handleSave}
                     disabled={saving || saved}
                     aria-label="Save listing"
-                    className={`h-10 w-10 rounded-full flex items-center justify-center
-                                active:scale-[0.92] transition-transform shrink-0
-                                ${saved
-                            ? "text-rose-600 dark:text-rose-400"
-                            : "text-slate-600 dark:text-slate-300"}`}
+                    className={`h-10 w-10 rounded-full flex items-center justify-center active:scale-[0.92] transition-transform shrink-0 ${saved ? "text-rose-600 dark:text-rose-400" : "text-slate-600 dark:text-slate-300"}`}
                     style={{ touchAction: "manipulation" }}
                 >
                     <Heart className="h-5 w-5" fill={saved ? "currentColor" : "none"} strokeWidth={2.25} />
                 </button>
             </header>
 
-            {/* ── Body ────────────────────────────────────────── */}
             <main className="flex-1 min-h-0 overflow-y-auto no-scrollbar">
                 <div className="w-full max-w-3xl mx-auto px-4 py-4 pb-24 space-y-3 safe-bottom">
-                    {/* Image card */}
                     <section className="rounded-2xl bg-white dark:bg-[#161b22] overflow-hidden">
                         <button
-                            onClick={() => {
-                                tap();
-                                setFullscreenImage(activeImage || listing.thumbnail_url);
-                            }}
-                            className="relative w-full aspect-square
-                                       bg-slate-100 dark:bg-white/[0.03]
-                                       flex items-center justify-center"
+                            onClick={() => { tap(); setFullscreenImage(activeImage || listing.thumbnail_url); }}
+                            className="relative w-full aspect-square bg-slate-100 dark:bg-white/[0.03] flex items-center justify-center"
                             style={{ touchAction: "manipulation" }}
                             aria-label="View full-size image"
                         >
@@ -399,13 +416,10 @@ export default function ListingDetail() {
                                 src={activeImage || listing.thumbnail_url}
                                 alt={listing.title}
                                 className="w-full h-full object-contain"
+                                onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
                             />
-
                             {listing.is_featured && (
-                                <span className="absolute top-3 left-3
-                                                 bg-amber-500 text-white
-                                                 text-[9px] font-bold uppercase tracking-wider
-                                                 px-2 py-0.5 rounded-full">
+                                <span className="absolute top-3 left-3 bg-amber-500 text-white text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full">
                                     Featured
                                 </span>
                             )}
@@ -418,15 +432,8 @@ export default function ListingDetail() {
                                     return (
                                         <button
                                             key={idx}
-                                            onClick={() => {
-                                                tap();
-                                                setActiveImage(url);
-                                            }}
-                                            className={`relative flex-shrink-0 h-14 w-14 rounded-lg overflow-hidden
-                                                        transition-all
-                                                        ${active
-                                                    ? "ring-2 ring-blue-600 dark:ring-blue-400"
-                                                    : "opacity-70"}`}
+                                            onClick={() => { tap(); setActiveImage(url); }}
+                                            className={`relative flex-shrink-0 h-14 w-14 rounded-lg overflow-hidden transition-all ${active ? "ring-2 ring-blue-600 dark:ring-blue-400" : "opacity-70"}`}
                                             style={{ touchAction: "manipulation" }}
                                             aria-label={`View image ${idx + 1}`}
                                         >
@@ -435,6 +442,8 @@ export default function ListingDetail() {
                                                 className="w-full h-full object-cover"
                                                 alt={`Image ${idx + 1}`}
                                                 loading="lazy"
+                                                decoding="async"
+                                                onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
                                             />
                                         </button>
                                     );
@@ -443,41 +452,30 @@ export default function ListingDetail() {
                         )}
                     </section>
 
-                    {/* Price card */}
                     <section className="rounded-2xl bg-white dark:bg-[#161b22] p-4 space-y-3">
                         <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0 flex-1">
-                                <p className="text-[10px] font-bold uppercase tracking-wider
-                                              text-blue-600 dark:text-blue-400 leading-none mb-1">
+                                <p className="text-[10px] font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400 leading-none mb-1">
                                     {listing.category.replace(/_/g, " ")}
                                 </p>
-                                <h2 className="text-[16px] font-bold
-                                               text-slate-900 dark:text-white
-                                               leading-snug">
+                                <h2 className="text-[16px] font-bold text-slate-900 dark:text-white leading-snug">
                                     {listing.title}
                                 </h2>
                             </div>
-                            <span className="shrink-0 text-[9px] font-bold uppercase tracking-wider
-                                             bg-slate-100 dark:bg-white/[0.06]
-                                             text-slate-600 dark:text-slate-300
-                                             px-2 py-1 rounded-full">
+                            <span className="shrink-0 text-[9px] font-bold uppercase tracking-wider bg-slate-100 dark:bg-white/[0.06] text-slate-600 dark:text-slate-300 px-2 py-1 rounded-full">
                                 {listing.condition.replace(/_/g, " ")}
                             </span>
                         </div>
 
                         <div className="flex items-baseline gap-2">
-                            <span className="text-2xl font-bold
-                                             text-slate-900 dark:text-white tabular-nums">
-                                <span className="text-[11px] font-bold uppercase tracking-wider
-                                                 text-slate-500 dark:text-slate-400 mr-1">
+                            <span className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
+                                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mr-1">
                                     {listing.currency}
                                 </span>
                                 {Number(listing.price).toLocaleString()}
                             </span>
                             {listing.negotiable && (
-                                <span className="inline-flex items-center gap-1
-                                                 text-[10px] font-bold uppercase tracking-wider
-                                                 text-emerald-600 dark:text-emerald-400">
+                                <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
                                     <CheckCircle className="h-3 w-3" />
                                     Negotiable
                                 </span>
@@ -486,11 +484,7 @@ export default function ListingDetail() {
 
                         <button
                             onClick={handleContact}
-                            className="w-full h-11 rounded-xl
-                                       bg-emerald-600 text-white
-                                       text-sm font-bold
-                                       flex items-center justify-center gap-2
-                                       active:scale-[0.97] transition-transform"
+                            className="w-full h-11 rounded-xl bg-emerald-600 text-white text-sm font-bold flex items-center justify-center gap-2 active:scale-[0.97] transition-transform"
                             style={{ touchAction: "manipulation" }}
                         >
                             <Phone className="h-4 w-4" />
@@ -501,14 +495,7 @@ export default function ListingDetail() {
                             <button
                                 onClick={handleSave}
                                 disabled={saving || saved}
-                                className={`h-10 rounded-xl
-                                            text-[12px] font-bold
-                                            flex items-center justify-center gap-1.5
-                                            active:scale-[0.97] transition-transform
-                                            disabled:cursor-default
-                                            ${saved
-                                        ? "bg-rose-50 dark:bg-rose-400/10 text-rose-700 dark:text-rose-400"
-                                        : "bg-slate-100 dark:bg-white/[0.06] text-slate-700 dark:text-slate-200"}`}
+                                className={`h-10 rounded-xl text-[12px] font-bold flex items-center justify-center gap-1.5 active:scale-[0.97] transition-transform disabled:cursor-default ${saved ? "bg-rose-50 dark:bg-rose-400/10 text-rose-700 dark:text-rose-400" : "bg-slate-100 dark:bg-white/[0.06] text-slate-700 dark:text-slate-200"}`}
                                 style={{ touchAction: "manipulation" }}
                             >
                                 <Heart className="h-3.5 w-3.5" fill={saved ? "currentColor" : "none"} strokeWidth={2.25} />
@@ -516,16 +503,13 @@ export default function ListingDetail() {
                             </button>
 
                             <button
-                                onClick={handleReport}
+                                onClick={() => {
+                                    if (!userId) { toast.error("Sign in to report a listing"); return; }
+                                    tap();
+                                    setShowReportDialog(true);
+                                }}
                                 disabled={reporting || reported}
-                                className={`h-10 rounded-xl
-                                            text-[12px] font-bold
-                                            flex items-center justify-center gap-1.5
-                                            active:scale-[0.97] transition-transform
-                                            disabled:cursor-default
-                                            ${reported
-                                        ? "bg-slate-100 dark:bg-white/[0.06] text-slate-400 dark:text-slate-500"
-                                        : "bg-rose-50 dark:bg-rose-400/10 text-rose-700 dark:text-rose-400"}`}
+                                className={`h-10 rounded-xl text-[12px] font-bold flex items-center justify-center gap-1.5 active:scale-[0.97] transition-transform disabled:cursor-default ${reported ? "bg-slate-100 dark:bg-white/[0.06] text-slate-400 dark:text-slate-500" : "bg-rose-50 dark:bg-rose-400/10 text-rose-700 dark:text-rose-400"}`}
                                 style={{ touchAction: "manipulation" }}
                             >
                                 <ShieldAlert className="h-3.5 w-3.5" />
@@ -534,56 +518,37 @@ export default function ListingDetail() {
                         </div>
                     </section>
 
-                    {/* Description */}
                     <section className="rounded-2xl bg-white dark:bg-[#161b22] p-4 space-y-2">
-                        <p className="text-[10px] font-bold uppercase tracking-wider
-                                      text-slate-500 dark:text-slate-400">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                             Description
                         </p>
-                        <p className="text-[13px] text-slate-700 dark:text-slate-300
-                                      leading-relaxed whitespace-pre-wrap">
+                        <p className="text-[13px] text-slate-700 dark:text-slate-300 leading-relaxed whitespace-pre-wrap">
                             {listing.description}
                         </p>
                     </section>
 
-                    {/* Seller */}
                     <section className="rounded-2xl bg-white dark:bg-[#161b22] p-4 space-y-3">
-                        <p className="text-[10px] font-bold uppercase tracking-wider
-                                      text-slate-500 dark:text-slate-400">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                             Seller
                         </p>
 
                         <div className="flex items-center gap-3">
-                            {listing.seller_avatar ? (
-                                <img
-                                    src={listing.seller_avatar}
-                                    className="h-12 w-12 rounded-xl object-cover shrink-0
-                                               ring-2 ring-slate-200 dark:ring-white/[0.08]"
-                                    alt={listing.seller_name}
-                                />
-                            ) : (
-                                <div className="h-12 w-12 rounded-xl
-                                                bg-blue-100 dark:bg-blue-400/10
-                                                flex items-center justify-center
-                                                text-blue-600 dark:text-blue-400
-                                                text-base font-bold shrink-0">
-                                    {listing.seller_name?.[0] || "?"}
-                                </div>
-                            )}
+                            <UserAvatar
+                                src={listing.seller_avatar}
+                                name={listing.seller_name}
+                                size="lg"
+                            />
                             <div className="min-w-0">
                                 <p className="text-[13px] font-bold text-slate-900 dark:text-white truncate">
                                     {listing.seller_name}
                                 </p>
-                                <p className="text-[11px] font-bold uppercase tracking-wider
-                                              text-blue-600 dark:text-blue-400 truncate mt-0.5">
+                                <p className="text-[11px] font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400 truncate mt-0.5">
                                     {listing.seller_role}
                                 </p>
                             </div>
                         </div>
 
-                        <div className="flex items-center gap-1.5
-                                        text-[10px] font-bold uppercase tracking-wider
-                                        text-slate-500 dark:text-slate-400">
+                        <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                             <Info className="h-3 w-3" />
                             Verified student / nurse professional
                         </div>
@@ -595,7 +560,73 @@ export default function ListingDetail() {
                 </div>
             </main>
 
-            {/* ── Fullscreen image viewer — CenteredModal ──────── */}
+            {showReportDialog && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm"
+                    onClick={() => !reporting && setShowReportDialog(false)}>
+                    <div className="bg-white dark:bg-gray-900 rounded-xl max-w-md w-full p-5 shadow-2xl"
+                        onClick={(e) => e.stopPropagation()}>
+                        <div className="flex items-center justify-between mb-4">
+                            <div className="flex items-center gap-3">
+                                <div className="p-2 rounded-lg bg-rose-100 dark:bg-rose-400/10">
+                                    <ShieldAlert className="w-5 h-5 text-rose-600 dark:text-rose-400" />
+                                </div>
+                                <h3 className="text-lg font-bold text-gray-900 dark:text-gray-100">Report Listing</h3>
+                            </div>
+                            <button
+                                onClick={() => !reporting && setShowReportDialog(false)}
+                                className="p-1 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-lg transition-colors"
+                            >
+                                <X className="w-5 h-5 text-gray-500" />
+                            </button>
+                        </div>
+                        <div className="space-y-3">
+                            <div>
+                                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
+                                    Reason *
+                                </label>
+                                <select
+                                    value={reportReason}
+                                    onChange={(e) => setReportReason(e.target.value)}
+                                    className="w-full px-3 py-2 rounded-lg bg-gray-50 dark:bg-gray-800 text-gray-900 dark:text-gray-100 border border-gray-200 dark:border-gray-700"
+                                >
+                                    {REPORT_REASONS.map((r) => (
+                                        <option key={r} value={r}>{r}</option>
+                                    ))}
+                                </select>
+                            </div>
+                            <div>
+                                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
+                                    Details (optional)
+                                </label>
+                                <textarea
+                                    value={reportDetails}
+                                    onChange={(e) => setReportDetails(e.target.value)}
+                                    rows={3}
+                                    placeholder="Anything else we should know?"
+                                    className="w-full px-3 py-2 rounded-lg bg-gray-50 dark:bg-gray-800 text-gray-900 dark:text-gray-100 border border-gray-200 dark:border-gray-700 resize-none"
+                                />
+                            </div>
+                        </div>
+                        <div className="flex gap-2 mt-5">
+                            <button
+                                onClick={() => !reporting && setShowReportDialog(false)}
+                                disabled={reporting}
+                                className="flex-1 h-10 rounded-lg bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 text-sm font-bold disabled:opacity-60"
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                onClick={submitReport}
+                                disabled={reporting}
+                                className="flex-1 h-10 rounded-lg bg-rose-600 text-white text-sm font-bold disabled:opacity-60"
+                            >
+                                {reporting ? "Submitting…" : "Submit"}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
             <CenteredModal
                 open={!!fullscreenImage}
                 onClose={() => setFullscreenImage(null)}
@@ -607,21 +638,13 @@ export default function ListingDetail() {
             >
                 <div className="relative flex-1 flex items-center justify-center p-2">
                     <button
-                        onClick={() => {
-                            tap();
-                            setFullscreenImage(null);
-                        }}
+                        onClick={() => { tap(); setFullscreenImage(null); }}
                         aria-label="Close image"
-                        className="absolute top-2 right-2 z-10
-                                   h-10 w-10 rounded-full
-                                   bg-white/[0.12] text-white
-                                   flex items-center justify-center
-                                   active:scale-[0.92] transition-transform"
+                        className="absolute top-2 right-2 z-10 h-10 w-10 rounded-full bg-white/[0.12] text-white flex items-center justify-center active:scale-[0.92] transition-transform"
                         style={{ touchAction: "manipulation" }}
                     >
                         <X className="h-5 w-5" strokeWidth={2.5} />
                     </button>
-
                     {fullscreenImage && (
                         <img
                             src={fullscreenImage}
@@ -635,37 +658,25 @@ export default function ListingDetail() {
     );
 }
 
-/* ------------------------------------------------------------------ */
-/*  Header                                                            */
-/* ------------------------------------------------------------------ */
-
 function Header({
-    onBack,
-    title,
-    subtitle,
+    onBack, title, subtitle,
 }: {
     onBack: () => void;
     title: string;
     subtitle: string;
 }) {
     return (
-        <header className="shrink-0 flex items-center gap-2 px-2 h-14
-                           bg-white dark:bg-[#0d1117]
-                        border-0
-                           z-30 safe-top">
+        <header className="shrink-0 flex items-center gap-2 px-2 h-14 bg-white dark:bg-[#0d1117] border-0 z-30 safe-top">
             <button
                 onClick={onBack}
-                aria-label="Back to dashboard"
-                className="h-10 w-10 rounded-full flex items-center justify-center
-                           text-slate-700 dark:text-slate-200
-                           active:bg-slate-100 dark:active:bg-white/5"
+                aria-label="Back"
+                className="h-10 w-10 rounded-full flex items-center justify-center text-slate-700 dark:text-slate-200 active:bg-slate-100 dark:active:bg-white/5"
                 style={{ touchAction: "manipulation" }}
             >
                 <ChevronLeft className="h-5 w-5" strokeWidth={2.5} />
             </button>
             <div className="flex-1 min-w-0">
-                <h1 className="text-base font-bold leading-tight truncate
-                               text-slate-900 dark:text-white">
+                <h1 className="text-base font-bold leading-tight truncate text-slate-900 dark:text-white">
                     {title}
                 </h1>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-tight truncate">

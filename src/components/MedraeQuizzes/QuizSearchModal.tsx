@@ -7,6 +7,7 @@ import React, {
     useRef,
     useState,
     useDeferredValue,
+    useCallback,
     memo,
 } from "react";
 import { createPortal } from "react-dom";
@@ -52,7 +53,7 @@ type RowProps = {
     title: string;
     subtitle: string;
     onHover: (idx: number) => void;
-    onPick: () => void;
+    onPick: (idx: number) => void;
 };
 
 const ResultRow = memo(function ResultRow({
@@ -67,7 +68,7 @@ const ResultRow = memo(function ResultRow({
         <button
             data-idx={idx}
             onMouseEnter={() => onHover(idx)}
-            onClick={onPick}
+            onClick={() => onPick(idx)}
             className={`w-full flex items-center gap-3 px-2.5 sm:px-3 py-2.5 rounded-xl text-left transition-colors ${active
                 ? "bg-blue-50 dark:bg-blue-500/10"
                 : "hover:bg-gray-50 dark:hover:bg-white/5"
@@ -104,6 +105,7 @@ export function QuizSearchModal({
     const [showHelp, setShowHelp] = useState(false);
     const inputRef = useRef<HTMLInputElement>(null);
     const listRef = useRef<HTMLDivElement>(null);
+    const wasOpenRef = useRef(false);
 
     // ✅ Defer filtering so typing stays 60fps
     const deferredQuery = useDeferredValue(query);
@@ -119,6 +121,16 @@ export function QuizSearchModal({
         return out;
     }, [papers]);
 
+    // Precompute question counts per unit code once per allUnits change.
+    // Turns O(rows × units) linear scans into O(1) lookups on every render.
+    const countByCode = useMemo(() => {
+        const m = new Map<string, number>();
+        for (const { unit } of allUnits) {
+            m.set(unit.code, questionCountFor(unit.code));
+        }
+        return m;
+    }, [allUnits, questionCountFor]);
+
     const results = useMemo(() => {
         const q = deferredQuery.trim().toLowerCase();
         if (!q) return allUnits.slice(0, 40);
@@ -132,36 +144,82 @@ export function QuizSearchModal({
             .slice(0, 60);
     }, [allUnits, deferredQuery]);
 
+    // Total match count before slicing — used to tell the user when the list
+    // is truncated. Cheap: same filter, no slice. Reuses the same predicate.
+    const totalMatches = useMemo(() => {
+        const q = deferredQuery.trim().toLowerCase();
+        if (!q) return allUnits.length;
+        let n = 0;
+        for (const { unit } of allUnits) {
+            if (
+                (unit.title ?? "").toLowerCase().includes(q) ||
+                (unit.code ?? "").toLowerCase().includes(q) ||
+                (unit.description ?? "").toLowerCase().includes(q) ||
+                (unit.topic ?? "").toLowerCase().includes(q)
+            ) n++;
+        }
+        return n;
+    }, [allUnits, deferredQuery]);
+
+    // Refs mirrored for the keyboard handler so it can be registered once
+    // per `open` transition instead of on every keystroke / arrow press.
+    const resultsRef = useRef(results);
+    resultsRef.current = results;
+    const activeIdxRef = useRef(activeIdx);
+    activeIdxRef.current = activeIdx;
+
+    // Derived clamp — prevents a one-frame "no row highlighted" flicker
+    // when the list shrinks and activeIdx is temporarily out of range.
+    const safeActiveIdx =
+        results.length === 0
+            ? -1
+            : Math.min(activeIdx, results.length - 1);
+
     // Reset when opening — ✅ vibrate + rAF focus (no janky setTimeout)
+    // Only fires on the false → true transition, so a new initialQuery
+    // identity while the modal is already open does not wipe the input.
     useEffect(() => {
-        if (!open) return;
-        setQuery(initialQuery);
-        setActiveIdx(0);
-        setShowHelp(false);
-
-        vibrate(12);
-
-        const id = requestAnimationFrame(() => inputRef.current?.focus());
-        return () => cancelAnimationFrame(id);
+        if (open && !wasOpenRef.current) {
+            setQuery(initialQuery);
+            setActiveIdx(0);
+            setShowHelp(false);
+            vibrate(12);
+            const id = requestAnimationFrame(() => inputRef.current?.focus());
+            wasOpenRef.current = true;
+            return () => cancelAnimationFrame(id);
+        }
+        if (!open) {
+            wasOpenRef.current = false;
+        }
     }, [open, initialQuery]);
 
-    // Keep activeIdx in-range
+    // Keep activeIdx in-range in state (so the next arrow press starts from
+    // the clamped value). The render uses safeActiveIdx so there is no
+    // flicker frame in between.
     useEffect(() => {
+        if (results.length === 0) {
+            if (activeIdx !== 0) setActiveIdx(0);
+            return;
+        }
         if (activeIdx >= results.length) {
-            setActiveIdx(Math.max(0, results.length - 1));
+            setActiveIdx(results.length - 1);
         }
     }, [results.length, activeIdx]);
 
-    // Scroll active row into view — only when activeIdx REALLY changes
+    // Scroll active row into view — only when activeIdx REALLY changes,
+    // and only while the modal is open (not while it animates out).
     useEffect(() => {
+        if (!open) return;
         if (!listRef.current) return;
+        if (safeActiveIdx < 0) return;
         const el = listRef.current.querySelector<HTMLElement>(
-            `[data-idx="${activeIdx}"]`
+            `[data-idx="${safeActiveIdx}"]`
         );
         el?.scrollIntoView({ block: "nearest" });
-    }, [activeIdx]);
+    }, [open, safeActiveIdx]);
 
-    // Keyboard nav
+    // Keyboard nav — listener registered once per open transition.
+    // Reads latest results / activeIdx from refs, so no churn on keystrokes.
     useEffect(() => {
         if (!open) return;
         const onKey = (e: KeyboardEvent) => {
@@ -170,12 +228,18 @@ export function QuizSearchModal({
                 onClose();
             } else if (e.key === "ArrowDown") {
                 e.preventDefault();
-                setActiveIdx((i) => Math.min(results.length - 1, i + 1));
+                const len = resultsRef.current.length;
+                if (len === 0) return;
+                setActiveIdx((i) => Math.min(len - 1, i + 1));
             } else if (e.key === "ArrowUp") {
                 e.preventDefault();
                 setActiveIdx((i) => Math.max(0, i - 1));
             } else if (e.key === "Enter") {
-                const pick = results[activeIdx];
+                const idx = Math.min(
+                    activeIdxRef.current,
+                    resultsRef.current.length - 1
+                );
+                const pick = resultsRef.current[idx];
                 if (pick) {
                     e.preventDefault();
                     vibrate(10);
@@ -186,7 +250,7 @@ export function QuizSearchModal({
         };
         window.addEventListener("keydown", onKey);
         return () => window.removeEventListener("keydown", onKey);
-    }, [open, results, activeIdx, onSelectUnit, onClose]);
+    }, [open, onSelectUnit, onClose]);
 
     // Scroll lock
     useEffect(() => {
@@ -201,7 +265,21 @@ export function QuizSearchModal({
         };
     }, [open]);
 
+    // Stable pick handler — ResultRow's memo stays effective across keystrokes.
+    const handlePick = useCallback(
+        (idx: number) => {
+            const pick = resultsRef.current[idx];
+            if (!pick) return;
+            vibrate(10);
+            onSelectUnit(pick.unit);
+            onClose();
+        },
+        [onSelectUnit, onClose]
+    );
+
     if (typeof document === "undefined") return null;
+
+    const truncated = totalMatches > results.length;
 
     return createPortal(
         <AnimatePresence>
@@ -379,23 +457,19 @@ export function QuizSearchModal({
                                 </div>
                             ) : (
                                 results.map(({ unit, paperLabel }, idx) => {
-                                    const count = questionCountFor(unit.code);
+                                    const count = countByCode.get(unit.code) ?? 0;
                                     const subtitle =
                                         `${unit.code}${paperLabel ? ` · ${paperLabel}` : ""
                                         }${count > 0 ? ` · ${count} Qs` : ""}`;
                                     return (
                                         <ResultRow
-                                            key={`${unit.id ?? unit.code}-${idx}`}
+                                            key={unit.id ?? unit.code}
                                             idx={idx}
-                                            active={idx === activeIdx}
+                                            active={idx === safeActiveIdx}
                                             title={unit.title || unit.code}
                                             subtitle={subtitle}
                                             onHover={setActiveIdx}
-                                            onPick={() => {
-                                                vibrate(10);
-                                                onSelectUnit(unit);
-                                                onClose();
-                                            }}
+                                            onPick={handlePick}
                                         />
                                     );
                                 })
@@ -410,7 +484,14 @@ export function QuizSearchModal({
                                 <kbd className="px-1 py-0.5 rounded bg-gray-100 dark:bg-white/10">↵</kbd> to open
                             </span>
                             <span>
-                                {results.length} result{results.length === 1 ? "" : "s"}
+                                {/* Footer count: shows "N of M results" when the
+                                    list is truncated, otherwise "N results".
+                                    To revert to the old text, replace the
+                                    expression below with:
+                                      {results.length} result{results.length === 1 ? "" : "s"} */}
+                                {truncated
+                                    ? `${results.length} of ${totalMatches} result${totalMatches === 1 ? "" : "s"}`
+                                    : `${results.length} result${results.length === 1 ? "" : "s"}`}
                             </span>
                         </div>
 

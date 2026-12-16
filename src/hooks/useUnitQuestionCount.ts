@@ -22,8 +22,9 @@ export type UnitQuestionCount = {
 // ============================================
 
 const CACHE_KEY = "unitQuestionCounts_v5_full";
-const CACHE_DURATION = 5 * 60 * 1000;
-const MIN_FETCH_INTERVAL = 30 * 1000;
+const CACHE_DURATION = 5 * 60 * 1000;          // 5 minutes
+const MIN_FETCH_INTERVAL = 30 * 1000;          // 30 seconds
+const MAX_ROWS = 1000;                          // safety cap
 
 let cachedData: UnitQuestionCount[] | null = null;
 let fetchInFlight: Promise<UnitQuestionCount[] | null> | null = null;
@@ -64,14 +65,17 @@ const saveCountsToCache = (data: UnitQuestionCount[]) => {
   }
 };
 
-// ✅ shallow equality for one row — used to skip no-op array replacement
 function eqRow(a: UnitQuestionCount, b: UnitQuestionCount): boolean {
   return (
     a.unit === b.unit &&
     a.unit_code === b.unit_code &&
     a.count === b.count &&
     a.is_free === b.is_free &&
-    a.quiz_type === b.quiz_type
+    a.quiz_type === b.quiz_type &&
+    a.description === b.description &&
+    a.course === b.course &&
+    a.block === b.block &&
+    a.topic === b.topic
   );
 }
 
@@ -99,17 +103,13 @@ export function useUnitQuestionCount() {
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [version, setVersion] = useState(0);
 
-  // ✅ Ref mirror for stable getters
   const dataRef = useRef(data);
   useEffect(() => {
     dataRef.current = data;
-    setVersion((v) => v + 1);
   }, [data]);
 
   const isMounted = useRef(true);
-
   useEffect(() => {
     isMounted.current = true;
     return () => {
@@ -117,7 +117,6 @@ export function useUnitQuestionCount() {
     };
   }, []);
 
-  // ✅ Only write if list actually changed
   const writeIfChanged = useCallback((next: UnitQuestionCount[]) => {
     setData((prev) => (eqList(prev, next) ? prev : next));
   }, []);
@@ -127,6 +126,7 @@ export function useUnitQuestionCount() {
   // ============================================
 
   const fetchCounts = useCallback(async (force = false) => {
+    // Offline: always serve from cache, never attempt network
     if (isOffline()) {
       const cached = getCachedCounts(true);
       if (cached && isMounted.current) {
@@ -139,18 +139,24 @@ export function useUnitQuestionCount() {
 
     const now = Date.now();
 
-    if (!force && cachedData && cachedData.length > 0) {
+    // Respect TTL unless forced. This is the fix: getCachedCounts()
+    // returns null when the cache is expired, so we fall through to fetch.
+    if (!force) {
+      const fresh = getCachedCounts(); // respects TTL
+      if (fresh) {
+        writeIfChanged(fresh);
+        setError(null);
+        return fresh;
+      }
+    }
+
+    // Rate-limit forced refreshes to avoid hammering the network
+    if (force && cachedData && now - lastFetchTime < MIN_FETCH_INTERVAL) {
       writeIfChanged(cachedData);
       return cachedData;
     }
 
-    if (!force && now - lastFetchTime < MIN_FETCH_INTERVAL && cachedData) {
-      writeIfChanged(cachedData);
-      return cachedData;
-    }
-
-    // ✅ Dedupe concurrent calls with one shared promise.
-    //    No polling loop, no hang risk — waiters await the real result.
+    // Deduplicate concurrent calls
     if (fetchInFlight) {
       return fetchInFlight;
     }
@@ -178,7 +184,8 @@ export function useUnitQuestionCount() {
           `
           )
           .eq("is_active", true)
-          .order("unit_code", { ascending: true });
+          .order("unit_code", { ascending: true })
+          .limit(MAX_ROWS);
 
         if (error) throw error;
 
@@ -219,6 +226,7 @@ export function useUnitQuestionCount() {
       } catch (err: any) {
         console.error("Error fetching unit counts:", err);
 
+        // Never discard valid cache on failure
         const cachedFallback = getCachedCounts(true);
         if (cachedFallback && cachedFallback.length > 0) {
           if (isMounted.current) {
@@ -228,7 +236,9 @@ export function useUnitQuestionCount() {
           return cachedFallback;
         }
 
-        if (isMounted.current) setError(err.message || "Failed to fetch unit counts");
+        if (isMounted.current) {
+          setError(err.message || "Failed to fetch unit counts");
+        }
         return null;
       } finally {
         if (isMounted.current) setLoading(false);
@@ -255,15 +265,16 @@ export function useUnitQuestionCount() {
   // ============================================
 
   useEffect(() => {
-    let visibilityTimeout: NodeJS.Timeout;
+    let visibilityTimeout: ReturnType<typeof setTimeout>;
 
     const handleVisibilityChange = () => {
       if (!document.hidden && isMounted.current) {
         if (isOffline()) return;
         clearTimeout(visibilityTimeout);
         visibilityTimeout = setTimeout(() => {
-          const cached = getCachedCounts();
-          if (!cached) fetchCounts();
+          // fetchCounts() now respects TTL, so this only refetches when stale
+          const fresh = getCachedCounts();
+          if (!fresh) fetchCounts();
         }, 500);
       }
     };
@@ -281,7 +292,10 @@ export function useUnitQuestionCount() {
 
   useEffect(() => {
     const handleOnline = () => {
-      if (isMounted.current) fetchCounts(true);
+      if (!isMounted.current) return;
+      // Only refresh if cache is actually stale — prevents reconnect storms
+      const fresh = getCachedCounts();
+      if (!fresh) fetchCounts();
     };
     window.addEventListener("online", handleOnline);
     return () => window.removeEventListener("online", handleOnline);
@@ -321,9 +335,14 @@ export function useUnitQuestionCount() {
           ? { ...u, count: u.count + 1 }
           : u
       );
-      saveCountsToCache(updated);
       return updated;
     });
+    // Side effect outside the updater — runs once, not twice in StrictMode
+    saveCountsToCache(dataRef.current.map((u) =>
+      u.unit_code?.toLowerCase() === unitCode.toLowerCase()
+        ? { ...u, count: u.count + 1 }
+        : u
+    ));
   }, []);
 
   const getCountByUnitCode = useCallback(
@@ -393,17 +412,13 @@ export function useUnitQuestionCount() {
   }, []);
 
   const refreshCounts = useCallback(async () => {
-    if (!isOffline()) {
-      localStorage.removeItem(CACHE_KEY);
-      cachedData = null;
-    }
+    // Do NOT delete the cache first — keep it as a fallback if fetch fails
     setLoading(true);
     await fetchCounts(true);
   }, [fetchCounts]);
 
   return {
     data,
-    version,           // ✅ NEW
     loading,
     error,
     incrementCount,

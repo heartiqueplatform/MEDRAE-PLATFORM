@@ -67,6 +67,7 @@ import { workbenchRoutes } from "./workbench/routes";
 // IMPORTS — lazy route imports (single source of truth)
 // ─────────────────────────────────────────────────────────────
 import * as RI from "@/navigation/routeImports";
+import MarketHistory from "./pages/market/MarketHistory";
 
 // ─────────────────────────────────────────────────────────────
 // LAZY COMPONENTS — every route component now code-split
@@ -355,7 +356,7 @@ const FOOTER_HIDDEN_PREFIXES = [
   "/help", "/profile", "/notifications", "/announcements", "/exam",
   "/survival-hub", "/live-classes", "/nursing/quiz", "/streak/restore",
   "/share", "/neldes", "/workbench", "/wrapped", "/challenge", "/nsc",
-  "/contribute",
+  "/contribute", "/market",
 ];
 
 const PLAYER_HIDDEN_PREFIXES = [
@@ -827,6 +828,8 @@ const AppContent = () => {
                           <Route path="/market/create" element={<PrivateRoute><CreateListingPage user={user} profile={profile} /></PrivateRoute>} />
                           <Route path="/market/my-listings" element={<PrivateRoute><MyListings /></PrivateRoute>} />
                           <Route path="/market/:id" element={<PrivateRoute><ListingDetail /></PrivateRoute>} />
+                          <Route path="/market/history" element={<PrivateRoute><MarketHistory /></PrivateRoute>} />
+
 
                           {/* ── Assessments ── */}
                           <Route path="/assessments" element={<PrivateRoute><AssessmentHome /></PrivateRoute>} />

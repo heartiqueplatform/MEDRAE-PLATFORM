@@ -1,6 +1,3 @@
-// components/subscription/SubscriptionInfoModal.tsx
-"use client";
-
 import { useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -33,25 +30,39 @@ interface SubscriptionInfoModalProps {
     staffPrice?: number;
 }
 
+/* Defaults mirror the live PRICES in Subscription.tsx so the modal
+   never shows a price that disagrees with the plan card. */
+const DEFAULT_STUDENT_1MO = 249;
+const DEFAULT_STUDENT_2MO = 399;
+const DEFAULT_TUTOR_1MO = 1249;
+const DEFAULT_TUTOR_2MO = 1999;
+const DEFAULT_STAFF_1MO = 679;
+const DEFAULT_STAFF_2MO = 999;
+
+const GROUP_STUDENT_1MO = 199;
+const GROUP_STUDENT_2MO = 299;
+
 export function SubscriptionInfoModal({
     onClose,
     durationMonths = 2,
-    tutorPrice = 1999,
-    studentPrice = 399,
-    staffPrice = 999,
+    tutorPrice,
+    studentPrice,
+    staffPrice,
 }: SubscriptionInfoModalProps) {
     const is1Month = durationMonths === 1;
     const selectedLabelCap = is1Month ? "1 Month" : "2 Months";
 
-    const student1mo = 229;
-    const student2mo = 399;
-    const tutor1mo = 1149;
-    const tutor2mo = 1999;
-    const staff1mo = 579;
-    const staff2mo = 999;
+    /* 2-month prices: prefer the props passed by the parent (authoritative),
+       fall back to the same defaults Subscription.tsx uses. */
+    const student2mo = typeof studentPrice === "number" ? studentPrice : DEFAULT_STUDENT_2MO;
+    const tutor2mo = typeof tutorPrice === "number" ? tutorPrice : DEFAULT_TUTOR_2MO;
+    const staff2mo = typeof staffPrice === "number" ? staffPrice : DEFAULT_STAFF_2MO;
 
-    const groupStudent1mo = 199;
-    const groupStudent2mo = 299;
+    /* 1-month prices: not passed in props today; use the same defaults as
+       Subscription.tsx's PRICES so the modal stays consistent. */
+    const student1mo = DEFAULT_STUDENT_1MO;
+    const tutor1mo = DEFAULT_TUTOR_1MO;
+    const staff1mo = DEFAULT_STAFF_1MO;
 
     useEffect(() => {
         const handleEscape = (e: KeyboardEvent) => {
@@ -88,10 +99,7 @@ export function SubscriptionInfoModal({
                     <button
                         onClick={onClose}
                         aria-label="Close"
-                        className="h-9 w-9 rounded-full flex items-center justify-center shrink-0
-                                   text-slate-700 dark:text-slate-200
-                                   active:bg-slate-100 dark:active:bg-white/5
-                                   transition-colors"
+                        className="h-9 w-9 rounded-full flex items-center justify-center shrink-0 text-slate-700 dark:text-slate-200 active:bg-slate-100 dark:active:bg-white/5 transition-colors"
                         style={{ touchAction: "manipulation" }}
                     >
                         <X className="h-4 w-4" strokeWidth={2.5} />
@@ -100,9 +108,7 @@ export function SubscriptionInfoModal({
 
                 {/* ── BODY ──────────────────────────────────────── */}
                 <div
-                    className="flex-1 min-h-0 overflow-y-auto no-scrollbar overscroll-contain
-                               px-4 pt-3 pb-4 space-y-4
-                               text-slate-700 dark:text-slate-300"
+                    className="flex-1 min-h-0 overflow-y-auto no-scrollbar overscroll-contain px-4 pt-3 pb-4 space-y-4 text-slate-700 dark:text-slate-300"
                     style={{ WebkitOverflowScrolling: "touch" }}
                 >
                     {/* Plans */}
@@ -263,30 +269,26 @@ export function SubscriptionInfoModal({
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                             <div className="rounded-xl bg-white/80 dark:bg-black/20 p-3">
                                 <div className="flex items-center justify-between mb-1">
-                                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                                        1 Month
-                                    </span>
+                                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">1 Month</span>
                                     <TrendingDown className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
                                 </div>
                                 <p className="text-[13px] text-slate-700 dark:text-slate-300">
-                                    From <span className="font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">KSh {groupStudent1mo}</span> per member
+                                    From <span className="font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">KSh {GROUP_STUDENT_1MO}</span> per member
                                 </p>
                                 <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                                    Saves <span className="font-semibold text-emerald-600 dark:text-emerald-400">KSh {student1mo - groupStudent1mo}</span> compared to paying alone
+                                    Saves <span className="font-semibold text-emerald-600 dark:text-emerald-400">KSh {student1mo - GROUP_STUDENT_1MO}</span> compared to paying alone
                                 </p>
                             </div>
                             <div className="rounded-xl bg-white/80 dark:bg-black/20 p-3">
                                 <div className="flex items-center justify-between mb-1">
-                                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                                        2 Months
-                                    </span>
+                                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">2 Months</span>
                                     <TrendingDown className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
                                 </div>
                                 <p className="text-[13px] text-slate-700 dark:text-slate-300">
-                                    From <span className="font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">KSh {groupStudent2mo}</span> per member
+                                    From <span className="font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">KSh {GROUP_STUDENT_2MO}</span> per member
                                 </p>
                                 <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                                    Saves <span className="font-semibold text-emerald-600 dark:text-emerald-400">KSh {student2mo - groupStudent2mo}</span> compared to paying alone
+                                    Saves <span className="font-semibold text-emerald-600 dark:text-emerald-400">KSh {student2mo - GROUP_STUDENT_2MO}</span> compared to paying alone
                                 </p>
                             </div>
                         </div>
@@ -360,27 +362,48 @@ export function SubscriptionInfoModal({
                         </div>
                     </section>
 
-                    {/* No refund */}
+                    {/* Refunds & billing fairness — rewritten to be fair and professional */}
                     <section className="rounded-2xl bg-slate-100 dark:bg-white/[0.04] p-4">
                         <h3 className="text-sm font-bold text-slate-900 dark:text-white mb-2 flex items-center gap-2">
                             <AlertCircle className="h-4 w-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
-                            No refund policy, legally binding
+                            Refunds & billing fairness
                         </h3>
-                        <div className="space-y-1.5 text-[13px] leading-relaxed text-slate-700 dark:text-slate-300">
-                            <p className="font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
-                                <AlertTriangle className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
-                                By completing this purchase you agree to a strict no refund policy.
+                        <div className="space-y-2 text-[13px] leading-relaxed text-slate-700 dark:text-slate-300">
+                            <p>
+                                We keep billing simple and fair. If something goes wrong on our side, we will make it right.
                             </p>
-                            <p>Once you complete your M-Pesa payment and your subscription is activated:</p>
+
+                            <p className="font-semibold text-slate-900 dark:text-white">
+                                What we will always help with
+                            </p>
                             <ul className="list-disc list-inside space-y-0.5">
-                                <li>No refunds will be issued for any reason</li>
-                                <li>No partial refunds for unused time</li>
-                                <li>No refunds for change of mind, accidental purchases or dissatisfaction</li>
-                                <li>No refunds if you stop using the service early</li>
-                                <li>Chargebacks will be contested and may result in account termination</li>
+                                <li><strong>You paid but never got access</strong> — we investigate and either restore access or refund you in full.</li>
+                                <li><strong>A billing error charged you twice</strong> — the duplicate amount is refunded in full.</li>
+                                <li><strong>A technical fault on our side prevented you from using the service</strong> — contact support within 7 days of the payment and we will either extend your access to cover the lost time, or refund the affected portion — your choice.</li>
+                                <li><strong>Safaricom reversed the payment</strong> — M-Pesa automatically returns the amount to you within 24 to 48 hours.</li>
                             </ul>
-                            <p className="text-[12px] italic text-slate-500 dark:text-slate-400">
-                                For technical issues where you paid but received no access, contact support within 24 hours for resolution, not a refund.
+
+                            <p className="font-semibold text-slate-900 dark:text-white pt-1">
+                                What is not refundable
+                            </p>
+                            <ul className="list-disc list-inside space-y-0.5">
+                                <li>Change of mind after access has been granted and used.</li>
+                                <li>Unused time if you simply stop using the service early — we are happy to review your case, but a refund is not automatic.</li>
+                                <li>Purchases made in error after the subscription has already been activated and used.</li>
+                            </ul>
+
+                            <p className="text-[12px] text-slate-600 dark:text-slate-400 pt-1 flex items-start gap-1.5">
+                                <AlertTriangle className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5" />
+                                <span>
+                                    If you believe a payment was charged unfairly, email{" "}
+                                    <a
+                                        href="mailto:medraenursing@gmail.com"
+                                        className="font-semibold text-indigo-600 dark:text-indigo-400 underline underline-offset-2"
+                                    >
+                                        medraenursing@gmail.com
+                                    </a>{" "}
+                                    before raising a dispute with your bank or M-Pesa. We will always try to resolve billing issues fairly and quickly first.
+                                </span>
                             </p>
                         </div>
                     </section>
@@ -420,9 +443,7 @@ export function SubscriptionInfoModal({
                 <div className="shrink-0 px-4 py-3 border-t border-slate-100 dark:border-white/[0.06]">
                     <Button
                         onClick={onClose}
-                        className="w-full h-12 rounded-xl text-sm font-bold
-                                   bg-indigo-600 hover:bg-indigo-700 text-white
-                                   active:scale-[0.98] transition-transform"
+                        className="w-full h-12 rounded-xl text-sm font-bold bg-indigo-600 hover:bg-indigo-700 text-white active:scale-[0.98] transition-transform"
                         style={{ touchAction: "manipulation" }}
                     >
                         Got it, thanks

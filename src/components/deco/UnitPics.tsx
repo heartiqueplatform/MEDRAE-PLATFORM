@@ -1,59 +1,87 @@
-"use client";
-
+// src/components/UnitPics.tsx
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { supabase } from "@/lib/supabaseClient";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
-    Upload, Trash2, X, Image as ImageIcon, Loader2, Crown,
-    Lock, Sparkles, Eye,
+    Upload,
+    Trash2,
+    X,
+    Image as ImageIcon,
+    Loader2,
+    Crown,
+    Lock,
+    Sparkles,
+    Eye,
 } from "lucide-react";
-import { useUser } from "@supabase/auth-helpers-react";
+import { useAuth } from "@/context/AuthProvider";
 import { toast } from "@/hooks/use-toast";
 import { usePremiumFeature } from "@/hooks/usePremiumFeature";
 import { motion, AnimatePresence } from "framer-motion";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardFooter } from "@/components/ui/card";
 import { playSound } from "@/lib/soundManager";
+import { haptic } from "@/lib/haptics";
 import { useConnectivity } from "@/context/ConnectivityContext";
-import OfflineLottie from "@/components/OfflineLottie"; // ← SAME global component
-// Cache helpers
+import OfflineLottie from "@/components/OfflineLottie";
 import {
-    getCachedImage, cacheImage, pruneCache, deleteCachedImage,
+    getCachedImage,
+    cacheImage,
+    pruneCache,
+    deleteCachedImage,
 } from "@/lib/imageCache";
 import {
-    fetchUnitImages, getCachedList, invalidateListCache, UnitImage,
+    fetchUnitImages,
+    getCachedList,
+    invalidateListCache,
+    UnitImage,
 } from "@/lib/unitImagesCache";
-
-// Global event bus
 import { onImagesChanged, emitImagesChanged } from "@/lib/imageEvents";
 
 /* ------------------------------------------------------------------ */
-/*  Tap helper                                                        */
+/*  Tap helper — uses haptic() + playSound() (both wrapped)           */
 /* ------------------------------------------------------------------ */
 
-const vibrate = (pattern: number | number[] = 20) => {
-    if (typeof navigator !== "undefined" && "vibrate" in navigator) {
-        navigator.vibrate(pattern);
+const tap = (type: "light" | "success" | "warning" = "light") => {
+    try {
+        playSound("ui-tap");
+    } catch {
+        /* ignore */
+    }
+    try {
+        if (type === "success") haptic(30);
+        else if (type === "warning") haptic(60);
+        else haptic(12);
+    } catch {
+        /* ignore */
     }
 };
 
-const tap = (type: "light" | "success" | "warning" = "light") => {
-    playSound("ui-tap");
-    if (type === "success") vibrate([15, 30, 15]);
-    else if (type === "warning") vibrate(60);
-    else vibrate(12);
-};
+/* ------------------------------------------------------------------ */
+/*  Upload constants — extracted (were duplicated)                    */
+/* ------------------------------------------------------------------ */
 
-interface UnitPicsProps {
-    position: number;
-}
+const CLOUDINARY_CLOUD_NAME = "dpj5vprwf";
+const CLOUDINARY_UPLOAD_PRESET = "medrae_uploads";
+const CLOUDINARY_FOLDER = "unit_images";
+const UPLOAD_TIMEOUT_MS = 30_000;
 
-/* ============================================================
-   PROGRESSIVE IMAGE — unchanged logic, token colors
-   ============================================================ */
+/* ------------------------------------------------------------------ */
+/*  Module-level list dedupe (prevents N parallel fetches)            */
+/* ------------------------------------------------------------------ */
+
+let listInFlight: Promise<UnitImage[]> | null = null;
+
+/* ------------------------------------------------------------------ */
+/*  ProgressiveImage — unchanged logic                                */
+/* ------------------------------------------------------------------ */
+
 const ProgressiveImage = ({
-    src, alt, className, style, onClick,
+    src,
+    alt,
+    className,
+    style,
+    onClick,
 }: {
     src: string;
     alt: string;
@@ -65,6 +93,7 @@ const ProgressiveImage = ({
     const [isInView, setIsInView] = useState(false);
     const [lowQualitySrc, setLowQualitySrc] = useState<string>("");
     const [highQualityLoaded, setHighQualityLoaded] = useState(false);
+    const [failed, setFailed] = useState(false);
     const containerRef = useRef<HTMLDivElement>(null);
     const objectUrlRef = useRef<string | null>(null);
 
@@ -99,6 +128,7 @@ const ProgressiveImage = ({
         setLowQualitySrc(getLowQualityUrl(src));
         setHighQualityLoaded(false);
         setObjectUrl(null);
+        setFailed(false);
 
         (async () => {
             const cached = await getCachedImage(src);
@@ -151,6 +181,13 @@ const ProgressiveImage = ({
         >
             {!isInView ? (
                 <div className="w-full h-full bg-slate-200 dark:bg-white/[0.08]" />
+            ) : failed ? (
+                <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-4">
+                    <ImageIcon className="h-6 w-6 text-slate-400" />
+                    <p className="mt-1.5 text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                        Image unavailable
+                    </p>
+                </div>
             ) : (
                 <>
                     {!highQualityLoaded && (
@@ -163,12 +200,14 @@ const ProgressiveImage = ({
                                 objectFit: "cover",
                                 filter: "blur(20px)",
                                 transform: "scale(1.02)",
-                                transition: "filter 0.8s ease-out, transform 0.8s ease-out",
+                                transition:
+                                    "filter 0.8s ease-out, transform 0.8s ease-out",
                                 width: "100%",
                                 height: "100%",
                             }}
                             loading="lazy"
                             decoding="async"
+                            onError={() => setFailed(true)}
                         />
                     )}
                     <img
@@ -185,6 +224,7 @@ const ProgressiveImage = ({
                         onClick={onClick}
                         loading="lazy"
                         decoding="async"
+                        onError={() => setFailed(true)}
                     />
                 </>
             )}
@@ -196,9 +236,10 @@ const ProgressiveImage = ({
    MAIN COMPONENT
    ============================================================ */
 export function UnitPics({ position }: UnitPicsProps) {
-    const user = useUser();
+    const { user } = useAuth();
     const { isPremium } = usePremiumFeature();
-    const { isOnline, justRecovered } = useConnectivity();   // ✅ ADD
+    const { isOnline, justRecovered } = useConnectivity();
+
     const [loadFailed, setLoadFailed] = useState(false);
     const [image, setImage] = useState<UnitImage | null>(null);
     const [loading, setLoading] = useState(true);
@@ -212,11 +253,32 @@ export function UnitPics({ position }: UnitPicsProps) {
     const [showFullscreen, setShowFullscreen] = useState(false);
     const [uploadQueue, setUploadQueue] = useState<File[]>([]);
     const [isUploadingMultiple, setIsUploadingMultiple] = useState(false);
+    const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
     const usedIndicesRef = useRef<number[]>([]);
+    const aliveRef = useRef(true);
+    const previewUrlsRef = useRef<string[]>([]);
+
+    useEffect(() => {
+        aliveRef.current = true;
+        return () => {
+            aliveRef.current = false;
+        };
+    }, []);
+
     useEffect(() => {
         usedIndicesRef.current = usedIndices;
     }, [usedIndices]);
+
+    // Revoke preview blob URLs when queue changes or on unmount
+    useEffect(() => {
+        previewUrlsRef.current.forEach((u) => URL.revokeObjectURL(u));
+        previewUrlsRef.current = uploadQueue.map((f) => URL.createObjectURL(f));
+        return () => {
+            previewUrlsRef.current.forEach((u) => URL.revokeObjectURL(u));
+            previewUrlsRef.current = [];
+        };
+    }, [uploadQueue]);
 
     const shouldShow = position % 4 === 0;
     const canUpload = isPremium && user;
@@ -252,12 +314,24 @@ export function UnitPics({ position }: UnitPicsProps) {
                 setImage(picked);
                 setUsedIndices(used);
                 setLoading(false);
+                if (!forceRefresh) {
+                    // TTL is enforced inside fetchUnitImages / getCachedList;
+                    // if cached exists, still allow a quiet refresh only when forced.
+                    return;
+                }
             } else {
                 setLoading(true);
             }
 
             try {
-                const data = await fetchUnitImages(forceRefresh);
+                // Module-level dedupe: N instances → 1 fetch
+                if (!listInFlight) {
+                    listInFlight = fetchUnitImages(forceRefresh).finally(() => {
+                        listInFlight = null;
+                    });
+                }
+                const data = await listInFlight;
+                if (!aliveRef.current) return;
                 setLoadFailed(false);
 
                 if (data.length > 0) {
@@ -279,7 +353,7 @@ export function UnitPics({ position }: UnitPicsProps) {
                     setLoadFailed(true);
                 }
             } finally {
-                setLoading(false);
+                if (aliveRef.current) setLoading(false);
             }
         },
         [pickRandomFrom]
@@ -321,11 +395,13 @@ export function UnitPics({ position }: UnitPicsProps) {
         return () => unsubscribe();
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [shouldShow, fetchAllImages]);
+
     useEffect(() => {
         if (!shouldShow || !justRecovered) return;
         fetchAllImages(true);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [justRecovered, shouldShow]);
+
     useEffect(() => {
         if (shouldShow && allImages.length > 0) {
             const { image: picked, used } = pickRandomFrom(
@@ -352,6 +428,48 @@ export function UnitPics({ position }: UnitPicsProps) {
         };
     }, [showFullscreen]);
 
+    // ---- Upload one file, shared by single + batch ----
+    const uploadOne = async (f: File): Promise<void> => {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), UPLOAD_TIMEOUT_MS);
+        try {
+            const formData = new FormData();
+            formData.append("file", f);
+            formData.append("upload_preset", CLOUDINARY_UPLOAD_PRESET);
+            formData.append("folder", CLOUDINARY_FOLDER);
+            const res = await fetch(
+                `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/image/upload`,
+                { method: "POST", body: formData, signal: controller.signal }
+            );
+            if (!res.ok) {
+                let msg = "Upload failed";
+                try {
+                    const errorData = await res.json();
+                    msg = errorData?.error?.message || msg;
+                } catch {
+                    /* ignore */
+                }
+                throw new Error(msg);
+            }
+            const data = await res.json();
+            const { error } = await supabase.from("unit_images").insert({
+                unit_code: "GENERAL",
+                image_url: data.secure_url,
+                cloudinary_public_id: data.public_id,
+                caption: caption || "Medrae Nursing Platform",
+                user_id: user?.id,
+            });
+            if (error) throw error;
+        } catch (err: any) {
+            if (err?.name === "AbortError") {
+                throw new Error("Upload timed out");
+            }
+            throw err;
+        } finally {
+            clearTimeout(timer);
+        }
+    };
+
     const handleMultipleUpload = async (files: File[]) => {
         if (files.length === 0) {
             toast({ title: "Error", description: "Please select images" });
@@ -368,31 +486,12 @@ export function UnitPics({ position }: UnitPicsProps) {
         setIsUploadingMultiple(true);
         let successCount = 0;
         let failCount = 0;
-        const cloudName = "dpj5vprwf";
-        const uploadPreset = "medrae_uploads";
 
         for (const f of files) {
             try {
-                const formData = new FormData();
-                formData.append("file", f);
-                formData.append("upload_preset", uploadPreset);
-                formData.append("folder", "unit_images");
-                const res = await fetch(
-                    `https://api.cloudinary.com/v1_1/${cloudName}/image/upload`,
-                    { method: "POST", body: formData }
-                );
-                if (!res.ok) throw new Error("Upload failed");
-                const data = await res.json();
-                const { error } = await supabase.from("unit_images").insert({
-                    unit_code: "GENERAL",
-                    image_url: data.secure_url,
-                    cloudinary_public_id: data.public_id,
-                    caption: caption || "Medrae Nursing Platform",
-                    user_id: user?.id,
-                });
-                if (error) throw error;
+                await uploadOne(f);
                 successCount++;
-            } catch (error: any) {
+            } catch (error) {
                 failCount++;
                 console.error("Upload error:", error);
             }
@@ -433,29 +532,7 @@ export function UnitPics({ position }: UnitPicsProps) {
         tap("success");
         setUploading(true);
         try {
-            const cloudName = "dpj5vprwf";
-            const uploadPreset = "medrae_uploads";
-            const formData = new FormData();
-            formData.append("file", file);
-            formData.append("upload_preset", uploadPreset);
-            formData.append("folder", "unit_images");
-            const res = await fetch(
-                `https://api.cloudinary.com/v1_1/${cloudName}/image/upload`,
-                { method: "POST", body: formData }
-            );
-            if (!res.ok) {
-                const errorData = await res.json();
-                throw new Error(errorData.error?.message || "Upload failed");
-            }
-            const data = await res.json();
-            const { error } = await supabase.from("unit_images").insert({
-                unit_code: "GENERAL",
-                image_url: data.secure_url,
-                cloudinary_public_id: data.public_id,
-                caption: caption || "Medrae Nursing Platform",
-                user_id: user?.id,
-            });
-            if (error) throw error;
+            await uploadOne(file);
             invalidateListCache();
             emitImagesChanged();
             usedIndicesRef.current = [];
@@ -491,7 +568,14 @@ export function UnitPics({ position }: UnitPicsProps) {
     };
 
     const handleDelete = async (imageId: string) => {
-        if (!confirm("Delete this image?")) return;
+        if (confirmDeleteId !== imageId) {
+            setConfirmDeleteId(imageId);
+            setTimeout(() => {
+                setConfirmDeleteId((cur) => (cur === imageId ? null : cur));
+            }, 3000);
+            return;
+        }
+        setConfirmDeleteId(null);
         tap("warning");
         setDeleting(true);
         try {
@@ -541,14 +625,12 @@ export function UnitPics({ position }: UnitPicsProps) {
 
     if (!shouldShow) return null;
 
-    const showOffline = !isOnline || loadFailed;   // ✅ ADD
+    const showOffline = !isOnline || loadFailed;
 
-    if (loading && !image && !showOffline) {       // ✅ guard
+    if (loading && !image && !showOffline) {
         return (
             <div className="col-span-1 sm:col-span-2 lg:col-span-1 my-2 px-0 h-full">
-                <div className="rounded-2xl overflow-hidden
-                                bg-white dark:bg-[#161b22]
-                                animate-pulse h-full">
+                <div className="rounded-2xl overflow-hidden bg-white dark:bg-[#161b22] animate-pulse h-full">
                     <div
                         className="w-full h-full bg-slate-100 dark:bg-white/[0.06]"
                         style={{ aspectRatio: "4/3" }}
@@ -565,36 +647,27 @@ export function UnitPics({ position }: UnitPicsProps) {
                 <div className="mb-3 max-w-full flex-shrink-0">
                     <button
                         onClick={toggleUpload}
-                        className="w-full flex items-center gap-3 p-3 rounded-xl
-                                   bg-white dark:bg-[#161b22]
-                                   active:scale-[0.99] transition-transform"
+                        className="w-full flex items-center gap-3 p-3 rounded-xl bg-white dark:bg-[#161b22] active:scale-[0.99] transition-transform"
                         style={{ touchAction: "manipulation" }}
                     >
                         <img
                             src="/pwa-192x192.png"
                             alt="Medrae Logo"
-                            className="w-10 h-10 rounded-full object-cover shrink-0
-                                       ring-2 ring-slate-200 dark:ring-white/[0.08]"
+                            className="w-10 h-10 rounded-full object-cover shrink-0 ring-2 ring-slate-200 dark:ring-white/[0.08]"
                         />
                         <div className="flex-1 text-left min-w-0">
                             {isPremium ? (
-                                <p className="text-sm font-medium
-                                              text-slate-700 dark:text-slate-200
-                                              flex items-center gap-1.5 flex-wrap">
+                                <p className="text-sm font-medium text-slate-700 dark:text-slate-200 flex items-center gap-1.5 flex-wrap">
                                     <Sparkles className="h-3.5 w-3.5 text-amber-500 shrink-0" />
                                     <span className="truncate">
                                         Share a promotion
                                     </span>
-                                    <span className="text-[9px] font-bold uppercase tracking-wider
-                                                     bg-amber-50 dark:bg-amber-400/10
-                                                     text-amber-700 dark:text-amber-400
-                                                     px-1.5 py-0.5 rounded-full">
+                                    <span className="text-[9px] font-bold uppercase tracking-wider bg-amber-50 dark:bg-amber-400/10 text-amber-700 dark:text-amber-400 px-1.5 py-0.5 rounded-full">
                                         Pro
                                     </span>
                                 </p>
                             ) : (
-                                <p className="text-sm font-medium text-slate-500 dark:text-slate-400
-                                              flex items-center gap-1.5">
+                                <p className="text-sm font-medium text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
                                     <Lock className="h-3.5 w-3.5 shrink-0" />
                                     <span className="truncate">
                                         Premium feature — upgrade to share
@@ -614,23 +687,18 @@ export function UnitPics({ position }: UnitPicsProps) {
                         initial={{ opacity: 0, y: -10 }}
                         animate={{ opacity: 1, y: 0 }}
                         exit={{ opacity: 0, y: -10 }}
-                        className="mb-4 rounded-2xl overflow-hidden flex-shrink-0
-                                   bg-white dark:bg-[#161b22] shadow-sm"
+                        className="mb-4 rounded-2xl overflow-hidden flex-shrink-0 bg-white dark:bg-[#161b22] shadow-sm"
                     >
-                        <div className="flex items-center justify-between px-4 py-3
-                                        border-b border-slate-100 dark:border-white/[0.04]">
+                        <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100 dark:border-white/[0.04]">
                             <div className="flex items-center gap-3">
-                                <div className="h-8 w-8 rounded-full bg-violet-600
-                                                flex items-center justify-center
-                                                text-white text-xs font-bold shrink-0">
+                                <div className="h-8 w-8 rounded-full bg-violet-600 flex items-center justify-center text-white text-xs font-bold shrink-0">
                                     {user?.email?.[0]?.toUpperCase() || "U"}
                                 </div>
                                 <div>
                                     <p className="text-sm font-bold text-slate-900 dark:text-white leading-tight">
                                         Create post
                                     </p>
-                                    <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider
-                                                    text-amber-600 dark:text-amber-400 mt-0.5">
+                                    <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400 mt-0.5">
                                         <Crown className="h-3 w-3" />
                                         Premium member
                                     </div>
@@ -644,9 +712,7 @@ export function UnitPics({ position }: UnitPicsProps) {
                                     setCaption("");
                                     setUploadQueue([]);
                                 }}
-                                className="h-9 w-9 rounded-full flex items-center justify-center
-                                           text-slate-600 dark:text-slate-300
-                                           active:bg-slate-100 dark:active:bg-white/5"
+                                className="h-9 w-9 rounded-full flex items-center justify-center text-slate-600 dark:text-slate-300 active:bg-slate-100 dark:active:bg-white/5"
                                 style={{ touchAction: "manipulation" }}
                                 aria-label="Close"
                             >
@@ -659,10 +725,7 @@ export function UnitPics({ position }: UnitPicsProps) {
                                 placeholder="What promotion or opportunity would you like to share?"
                                 value={caption}
                                 onChange={(e) => setCaption(e.target.value)}
-                                className="text-sm
-                                           bg-slate-50 dark:bg-[#0d1117]
-                                           border-0 rounded-xl
-                                           focus-visible:ring-2 focus-visible:ring-blue-500/30"
+                                className="text-sm bg-slate-50 dark:bg-[#0d1117] border-0 rounded-xl focus-visible:ring-2 focus-visible:ring-blue-500/30"
                             />
 
                             {uploadQueue.length > 0 && (
@@ -670,11 +733,13 @@ export function UnitPics({ position }: UnitPicsProps) {
                                     {uploadQueue.map((f, index) => (
                                         <div
                                             key={index}
-                                            className="relative aspect-square rounded-xl overflow-hidden
-                                                       bg-slate-100 dark:bg-white/[0.06]"
+                                            className="relative aspect-square rounded-xl overflow-hidden bg-slate-100 dark:bg-white/[0.06]"
                                         >
                                             <img
-                                                src={URL.createObjectURL(f)}
+                                                src={
+                                                    previewUrlsRef.current[index] ||
+                                                    ""
+                                                }
                                                 alt={`Preview ${index + 1}`}
                                                 className="w-full h-full object-cover"
                                             />
@@ -687,14 +752,16 @@ export function UnitPics({ position }: UnitPicsProps) {
                                                         )
                                                     );
                                                 }}
-                                                className="absolute top-1 right-1 h-6 w-6 rounded-full
-                                                           bg-rose-600 text-white
-                                                           flex items-center justify-center
-                                                           active:scale-[0.92] transition-transform"
-                                                style={{ touchAction: "manipulation" }}
+                                                className="absolute top-1 right-1 h-6 w-6 rounded-full bg-rose-600 text-white flex items-center justify-center active:scale-[0.92] transition-transform"
+                                                style={{
+                                                    touchAction: "manipulation",
+                                                }}
                                                 aria-label="Remove image"
                                             >
-                                                <X className="h-3 w-3" strokeWidth={2.5} />
+                                                <X
+                                                    className="h-3 w-3"
+                                                    strokeWidth={2.5}
+                                                />
                                             </button>
                                         </div>
                                     ))}
@@ -710,12 +777,12 @@ export function UnitPics({ position }: UnitPicsProps) {
                                         multiple
                                         className="hidden"
                                     />
-                                    <div className="flex items-center gap-1.5 h-9 px-3 rounded-xl
-                                                    bg-slate-100 dark:bg-white/[0.06]
-                                                    text-slate-700 dark:text-slate-200
-                                                    text-[12px] font-bold
-                                                    active:scale-[0.97] transition-transform"
-                                        style={{ touchAction: "manipulation" }}>
+                                    <div
+                                        className="flex items-center gap-1.5 h-9 px-3 rounded-xl bg-slate-100 dark:bg-white/[0.06] text-slate-700 dark:text-slate-200 text-[12px] font-bold active:scale-[0.97] transition-transform"
+                                        style={{
+                                            touchAction: "manipulation",
+                                        }}
+                                    >
                                         <ImageIcon className="h-3.5 w-3.5" />
                                         Add photos
                                     </div>
@@ -724,7 +791,9 @@ export function UnitPics({ position }: UnitPicsProps) {
                                 <div className="flex items-center gap-2">
                                     {uploadQueue.length > 1 && (
                                         <Button
-                                            onClick={() => handleMultipleUpload(uploadQueue)}
+                                            onClick={() =>
+                                                handleMultipleUpload(uploadQueue)
+                                            }
                                             disabled={isUploadingMultiple}
                                             size="sm"
                                             className="h-9 rounded-xl bg-blue-600 hover:bg-blue-600 text-white text-[12px] font-bold"
@@ -765,10 +834,7 @@ export function UnitPics({ position }: UnitPicsProps) {
 
             {/* ─── IMAGE CARD ────────────────────────────────── */}
             {image ? (
-                <Card className="overflow-hidden border-0
-                                  bg-white dark:bg-[#161b22]
-                                  shadow-sm
-                                  flex-1 flex flex-col rounded-2xl">
+                <Card className="overflow-hidden border-0 bg-white dark:bg-[#161b22] shadow-sm flex-1 flex flex-col rounded-2xl">
                     <div
                         className="relative overflow-hidden flex-shrink-0 w-full"
                         style={{ aspectRatio: "4/3" }}
@@ -791,22 +857,12 @@ export function UnitPics({ position }: UnitPicsProps) {
                         </button>
 
                         <div className="absolute top-3 left-3 flex gap-1.5 z-10">
-                            <span className="inline-flex items-center gap-1
-                                             bg-white/90 dark:bg-[#0d1117]/90
-                                             backdrop-blur-md
-                                             text-blue-700 dark:text-blue-400
-                                             text-[10px] font-bold
-                                             px-2 py-0.5 rounded-lg">
+                            <span className="inline-flex items-center gap-1 bg-white/90 dark:bg-[#0d1117]/90 backdrop-blur-md text-blue-700 dark:text-blue-400 text-[10px] font-bold px-2 py-0.5 rounded-lg">
                                 <ImageIcon className="h-3 w-3" />
                                 Promotion
                             </span>
                             {image.user_id === user?.id && (
-                                <span className="inline-flex items-center gap-1
-                                                 bg-white/90 dark:bg-[#0d1117]/90
-                                                 backdrop-blur-md
-                                                 text-amber-700 dark:text-amber-400
-                                                 text-[10px] font-bold
-                                                 px-2 py-0.5 rounded-lg">
+                                <span className="inline-flex items-center gap-1 bg-white/90 dark:bg-[#0d1117]/90 backdrop-blur-md text-amber-700 dark:text-amber-400 text-[10px] font-bold px-2 py-0.5 rounded-lg">
                                     <Crown className="h-3 w-3" />
                                     Your post
                                 </span>
@@ -820,25 +876,23 @@ export function UnitPics({ position }: UnitPicsProps) {
                                     handleDelete(image.id);
                                 }}
                                 disabled={deleting}
-                                className="absolute top-3 right-3 h-8 w-8 rounded-full
-                                           bg-rose-600 text-white
-                                           flex items-center justify-center
-                                           active:scale-[0.92] transition-transform
-                                           z-10 disabled:opacity-60"
+                                className={`absolute top-3 right-3 h-8 w-8 rounded-full text-white flex items-center justify-center active:scale-[0.92] transition-transform z-10 disabled:opacity-60 ${confirmDeleteId === image.id
+                                    ? "bg-rose-700 ring-2 ring-rose-300"
+                                    : "bg-rose-600"
+                                    }`}
                                 type="button"
-                                aria-label="Delete post"
+                                aria-label={
+                                    confirmDeleteId === image.id
+                                        ? "Tap again to confirm delete"
+                                        : "Delete post"
+                                }
                                 style={{ touchAction: "manipulation" }}
                             >
                                 <Trash2 className="h-3.5 w-3.5" />
                             </button>
                         )}
 
-                        <div className="absolute bottom-3 right-3
-                                        bg-black/50 text-white
-                                        text-[10px] font-medium
-                                        px-2.5 py-1 rounded-full
-                                        backdrop-blur-sm
-                                        flex items-center gap-1.5 z-10">
+                        <div className="absolute bottom-3 right-3 bg-black/50 text-white text-[10px] font-medium px-2.5 py-1 rounded-full backdrop-blur-sm flex items-center gap-1.5 z-10">
                             <Eye className="h-3 w-3" />
                             Tap to view
                         </div>
@@ -852,16 +906,10 @@ export function UnitPics({ position }: UnitPicsProps) {
                         </CardContent>
                     )}
 
-                    <CardFooter className="px-3 py-2
-                                           border-t border-slate-100 dark:border-white/[0.04]
-                                           flex justify-between items-center mt-auto gap-2">
+                    <CardFooter className="px-3 py-2 border-t border-slate-100 dark:border-white/[0.04] flex justify-between items-center mt-auto gap-2">
                         <Badge
                             variant="outline"
-                            className="text-[9px] font-bold uppercase tracking-wider
-                                       border-0
-                                       bg-slate-100 dark:bg-white/[0.06]
-                                       text-slate-600 dark:text-slate-300
-                                       gap-1"
+                            className="text-[9px] font-bold uppercase tracking-wider border-0 bg-slate-100 dark:bg-white/[0.06] text-slate-600 dark:text-slate-300 gap-1"
                         >
                             <Sparkles className="h-2.5 w-2.5" />
                             Medrae community
@@ -873,11 +921,12 @@ export function UnitPics({ position }: UnitPicsProps) {
                         </span>
                     </CardFooter>
                 </Card>
-            ) : showOffline ? (                                        /* ✅ NEW branch */
-                <Card className="overflow-hidden border-0
-                     bg-slate-50 dark:bg-[#0d1117]
-                     flex-1 flex flex-col rounded-2xl">
-                    <div className="relative w-full flex-1" style={{ aspectRatio: "4/3" }}>
+            ) : showOffline ? (
+                <Card className="overflow-hidden border-0 bg-slate-50 dark:bg-[#0d1117] flex-1 flex flex-col rounded-2xl">
+                    <div
+                        className="relative w-full flex-1"
+                        style={{ aspectRatio: "4/3" }}
+                    >
                         <div className="absolute inset-0 flex items-center justify-center px-6">
                             <div className="w-[65%] h-[65%] max-w-[200px] max-h-[160px]">
                                 <OfflineLottie />
@@ -889,25 +938,19 @@ export function UnitPics({ position }: UnitPicsProps) {
                             </p>
                             <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 max-w-[220px] mx-auto">
                                 {isOnline
-                                    ? "Slow connection  we'll retry automatically"
-                                    : "You're offline  reconnect to see promotions"}
+                                    ? "Slow connection — we'll retry automatically"
+                                    : "You're offline — reconnect to see promotions"}
                             </p>
                         </div>
                     </div>
                 </Card>
             ) : (
-
-                /* ─── EMPTY STATE ────────────────────────────── */
-                <Card className="overflow-hidden border-0
-                                  bg-slate-50 dark:bg-[#0d1117]
-                                  flex-1 flex flex-col rounded-2xl">
+                <Card className="overflow-hidden border-0 bg-slate-50 dark:bg-[#0d1117] flex-1 flex flex-col rounded-2xl">
                     <div
                         className="flex flex-col items-center justify-center flex-1 p-6 text-center"
                         style={{ aspectRatio: "4/3" }}
                     >
-                        <div className="h-12 w-12 rounded-full
-                                        bg-slate-100 dark:bg-white/[0.06]
-                                        flex items-center justify-center mb-3">
+                        <div className="h-12 w-12 rounded-full bg-slate-100 dark:bg-white/[0.06] flex items-center justify-center mb-3">
                             <ImageIcon className="h-5 w-5 text-slate-400 dark:text-slate-500" />
                         </div>
                         <p className="text-sm font-bold text-slate-700 dark:text-slate-300">
@@ -921,14 +964,13 @@ export function UnitPics({ position }: UnitPicsProps) {
                         {user && (
                             <button
                                 onClick={toggleUpload}
-                                className="mt-3 inline-flex items-center gap-1.5 h-9 px-3 rounded-xl
-                                           bg-blue-600 text-white
-                                           text-[12px] font-bold
-                                           active:scale-[0.97] transition-transform"
+                                className="mt-3 inline-flex items-center gap-1.5 h-9 px-3 rounded-xl bg-blue-600 text-white text-[12px] font-bold active:scale-[0.97] transition-transform"
                                 style={{ touchAction: "manipulation" }}
                             >
                                 <Upload className="h-3.5 w-3.5" />
-                                {isPremium ? "Post promotion" : "Upgrade to post"}
+                                {isPremium
+                                    ? "Post promotion"
+                                    : "Upgrade to post"}
                             </button>
                         )}
                     </div>
@@ -938,8 +980,7 @@ export function UnitPics({ position }: UnitPicsProps) {
             {/* ─── FULLSCREEN VIEWER ─────────────────────────── */}
             {image && showFullscreen && (
                 <div
-                    className="fixed inset-0 z-[99999] flex items-center justify-center
-                               bg-black p-0 sm:p-6"
+                    className="fixed inset-0 z-[99999] flex items-center justify-center bg-black p-0 sm:p-6"
                     onClick={() => setShowFullscreen(false)}
                     role="dialog"
                     aria-modal="true"
@@ -950,12 +991,7 @@ export function UnitPics({ position }: UnitPicsProps) {
                             tap();
                             setShowFullscreen(false);
                         }}
-                        className="absolute top-3 right-3 sm:top-5 sm:right-5
-                                   h-10 w-10 rounded-full
-                                   bg-white/[0.12] text-white
-                                   flex items-center justify-center
-                                   active:scale-[0.92] transition-transform
-                                   z-10"
+                        className="absolute top-3 right-3 sm:top-5 sm:right-5 h-10 w-10 rounded-full bg-white/[0.12] text-white flex items-center justify-center active:scale-[0.92] transition-transform z-10"
                         type="button"
                         aria-label="Close"
                         style={{ touchAction: "manipulation" }}
@@ -972,14 +1008,15 @@ export function UnitPics({ position }: UnitPicsProps) {
                             alt={image.caption || "Medrae Nursing Platform"}
                             className="w-full h-full object-contain"
                             style={{ maxHeight: "100vh", maxWidth: "100vw" }}
+                            onError={(e) => {
+                                (e.currentTarget as HTMLImageElement).style.display =
+                                    "none";
+                            }}
                         />
                     </div>
 
                     {image.caption && (
-                        <div className="absolute bottom-0 left-0 right-0
-                                        bg-black/70 backdrop-blur-sm
-                                        px-4 py-3 text-center
-                                        text-sm font-medium text-white">
+                        <div className="absolute bottom-0 left-0 right-0 bg-black/70 backdrop-blur-sm px-4 py-3 text-center text-sm font-medium text-white">
                             {image.caption}
                         </div>
                     )}

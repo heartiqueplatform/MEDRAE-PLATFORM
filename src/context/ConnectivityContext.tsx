@@ -1,4 +1,3 @@
-
 import {
     createContext,
     useContext,
@@ -8,6 +7,8 @@ import {
     useCallback,
     type ReactNode,
 } from "react";
+import { Capacitor } from "@capacitor/core";
+import { Network } from "@capacitor/network";
 
 // ============================================================
 // TYPES
@@ -30,15 +31,19 @@ const ConnectivityContext = createContext<ConnectivityValue | undefined>(
 // CONFIGURATION
 // ============================================================
 
-const PING_URL = "/favicon.ico";
+const PING_URL = "https://connectivitycheck.gstatic.com/generate_204";
 
-const PING_TIMEOUT_MS = 5000;
-const RETRY_DELAY_MS = 1000;
-const FAILURES_BEFORE_OFFLINE = 2;
+const PING_TIMEOUT_MS = 10_000;
+const RETRY_DELAY_MS = 1_500;
+const FAILURES_BEFORE_OFFLINE = 3;
 
 const POLL_ONLINE_MS = 60_000;
 const POLL_OFFLINE_MS = 30_000;
 const RECOVERY_FLASH_MS = 3000;
+
+// On native (APK), the native Network plugin tells us the radio state
+// instantly. On web, we fall back to browser events + polling.
+const IS_NATIVE = Capacitor.isNativePlatform();
 
 // ============================================================
 // PROVIDER
@@ -75,13 +80,6 @@ export function ConnectivityProvider({
     // ========================================================
 
     const ping = useCallback((): Promise<boolean> => {
-        if (
-            typeof navigator !== "undefined" &&
-            navigator.onLine === false
-        ) {
-            return Promise.resolve(false);
-        }
-
         // Reuse an existing check instead of starting another.
         if (pingInFlightRef.current) {
             return pingInFlightRef.current;
@@ -96,17 +94,19 @@ export function ConnectivityProvider({
             );
 
             try {
-                const response = await fetch(
+                await fetch(
                     `${PING_URL}?connectivity=${Date.now()}`,
                     {
-                        method: "HEAD",
+                        method: "GET",
+                        mode: "no-cors",
                         cache: "no-store",
-                        credentials: "same-origin",
+                        credentials: "omit",
                         signal: controller.signal,
                     }
                 );
 
-                return response.ok;
+                // A successful opaque response also confirms network reachability.
+                return true;
             } catch {
                 return false;
             } finally {
@@ -197,7 +197,7 @@ export function ConnectivityProvider({
     }, [ping, applyPingResult]);
 
     // ========================================================
-    // POLLING AND BROWSER EVENTS
+    // POLLING AND NETWORK EVENTS
     // ========================================================
 
     useEffect(() => {
@@ -224,6 +224,11 @@ export function ConnectivityProvider({
             pollTimer.current = window.setTimeout(async () => {
                 if (disposed || !mountedRef.current) return;
 
+                // Show "checking" while we try to recover.
+                if (!onlineRef.current) {
+                    setState("checking");
+                }
+
                 const ok = await ping();
 
                 if (disposed || !mountedRef.current) return;
@@ -233,7 +238,9 @@ export function ConnectivityProvider({
             }, delay);
         };
 
-        const onOnline = () => {
+        // Called when a native/browser event says "radio is up".
+        // We still ping to confirm real internet reachability.
+        const handleRadioUp = () => {
             failCountRef.current = 0;
 
             void (async () => {
@@ -258,21 +265,91 @@ export function ConnectivityProvider({
             })();
         };
 
-        const onOffline = () => {
-            failCountRef.current = FAILURES_BEFORE_OFFLINE;
-            apply(false);
-            scheduleNext();
+        // Called when a native/browser event says "radio is down".
+        // On native, this is trustworthy; on web, we verify with a ping.
+        const handleRadioDown = () => {
+            if (IS_NATIVE) {
+                // Native callback is reliable — go offline immediately.
+                applyPingResult(false);
+                applyPingResult(false);
+                applyPingResult(false);
+                scheduleNext();
+            } else {
+                // Web events can be noisy — verify.
+                void (async () => {
+                    const ok = await ping();
+
+                    if (disposed || !mountedRef.current) return;
+
+                    applyPingResult(ok);
+                    scheduleNext();
+                })();
+            }
         };
+
+        // ----------------------------------------------------
+        // Native listener (APK) — instant radio-state changes
+        // ----------------------------------------------------
+        let removeNativeListener: (() => void) | null = null;
+
+        if (IS_NATIVE) {
+            void Network.addListener(
+                "networkStatusChange",
+                (status) => {
+                    if (disposed || !mountedRef.current) return;
+
+                    if (status.connected) {
+                        handleRadioUp();
+                    } else {
+                        handleRadioDown();
+                    }
+                }
+            ).then((handle) => {
+                if (disposed || !mountedRef.current) {
+                    // Component unmounted before the listener resolved.
+                    void handle.remove();
+                    return;
+                }
+                removeNativeListener = () => {
+                    void handle.remove();
+                };
+            });
+        }
+
+        // ----------------------------------------------------
+        // Browser events (web + safety net on native)
+        // ----------------------------------------------------
+        const onOnline = () => handleRadioUp();
+        const onOffline = () => handleRadioDown();
 
         window.addEventListener("online", onOnline);
         window.addEventListener("offline", onOffline);
 
-        // Initial verification.
+        // ----------------------------------------------------
+        // Initial verification
+        // ----------------------------------------------------
         void (async () => {
+            // On native, get the initial radio state first.
+            if (IS_NATIVE) {
+                try {
+                    const status = await Network.getStatus();
+                    if (disposed || !mountedRef.current) return;
+                    if (!status.connected) {
+                        // Radio is down at boot — go offline without waiting.
+                        failCountRef.current = FAILURES_BEFORE_OFFLINE;
+                        apply(false);
+                        scheduleNext();
+                        return;
+                    }
+                } catch {
+                    // Fall through to ping below.
+                }
+            }
+
             let ok = await ping();
 
-            // One short retry, not multiple URL fallbacks.
-            if (!ok && navigator.onLine) {
+            // Retry once regardless of navigator.onLine.
+            if (!ok) {
                 await new Promise((resolve) =>
                     window.setTimeout(resolve, RETRY_DELAY_MS)
                 );
@@ -288,8 +365,14 @@ export function ConnectivityProvider({
                 failCountRef.current = 0;
                 apply(true);
             } else {
-                failCountRef.current = FAILURES_BEFORE_OFFLINE;
-                apply(false);
+                // Don't hard-fail on startup. Count it and let the poll decide.
+                failCountRef.current += 1;
+
+                if (failCountRef.current >= FAILURES_BEFORE_OFFLINE) {
+                    apply(false);
+                } else {
+                    setState("checking");
+                }
             }
 
             scheduleNext();
@@ -301,6 +384,11 @@ export function ConnectivityProvider({
 
             window.removeEventListener("online", onOnline);
             window.removeEventListener("offline", onOffline);
+
+            if (removeNativeListener) {
+                removeNativeListener();
+                removeNativeListener = null;
+            }
 
             clearPoll();
 

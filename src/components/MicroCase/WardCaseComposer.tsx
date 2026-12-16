@@ -1,24 +1,28 @@
-"use client";
-
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useCallback, memo } from "react";
 import { ImageIcon, Loader2, X } from "lucide-react";
 import { supabase } from "@/lib/supabaseClient";
 import { playSound } from "@/lib/soundManager";
+import { haptic } from "@/lib/haptics";
 import TemplatePicker from "./TemplatePicker";
 import { TemplateId, getTemplateDef } from "./wardCaseTypes";
 import { CenteredModal } from "@/components/ui/CenteredModal";
 
 const DRAFT_KEY = "ward_case_draft_v1";
 const MAX_IMAGE_MB = 6;
+const UPLOAD_TIMEOUT_MS = 30_000;
 
 interface Props {
     open: boolean;
     onClose: () => void;
     user: any;
-    onPosted: () => void; // called after successful insert — parent refreshes feed
+    onPosted: () => void;
 }
 
-export default function WardCaseComposer({ open, onClose, user, onPosted }: Props) {
+function safeHaptic(ms: number) {
+    try { haptic(ms); } catch { /* ignore */ }
+}
+
+export default memo(function WardCaseComposer({ open, onClose, user, onPosted }: Props) {
     const [template, setTemplate] = useState<TemplateId>("ward");
     const [title, setTitle] = useState("");
     const [fields, setFields] = useState<Record<string, string>>({});
@@ -29,9 +33,22 @@ export default function WardCaseComposer({ open, onClose, user, onPosted }: Prop
     const [imagePreview, setImagePreview] = useState<string | null>(null);
     const [posting, setPosting] = useState(false);
     const [error, setError] = useState<string | null>(null);
-    const scrollRef = useRef<HTMLDivElement>(null);
 
-    // ── Restore draft on mount ──
+    // Track the current blob URL so we can revoke it on replace/close/unmount.
+    const blobUrlRef = useRef<string | null>(null);
+    const revokeBlob = useCallback(() => {
+        if (blobUrlRef.current) {
+            URL.revokeObjectURL(blobUrlRef.current);
+            blobUrlRef.current = null;
+        }
+    }, []);
+
+    // Revoke on unmount.
+    useEffect(() => {
+        return () => revokeBlob();
+    }, [revokeBlob]);
+
+    // ── Restore draft on open ──
     useEffect(() => {
         if (!open) return;
         try {
@@ -48,7 +65,7 @@ export default function WardCaseComposer({ open, onClose, user, onPosted }: Prop
         } catch { }
     }, [open]);
 
-    // ── Autosave draft every 4s + on change ──
+    // ── Autosave draft (debounced 800ms) ──
     useEffect(() => {
         if (!open) return;
         const save = () => {
@@ -63,15 +80,16 @@ export default function WardCaseComposer({ open, onClose, user, onPosted }: Prop
         return () => clearTimeout(t);
     }, [open, template, title, fields, unit, difficulty, tagsText]);
 
-    // NOTE: body-scroll lock is handled by CenteredModal — no need to duplicate it here.
-
-    // Reset transient state on close
+    // On close: reset transient state (image is NOT part of the draft).
     useEffect(() => {
         if (!open) {
             setError(null);
             setPosting(false);
+            setImageFile(null);
+            setImagePreview(null);
+            revokeBlob();
         }
-    }, [open]);
+    }, [open, revokeBlob]);
 
     const def = getTemplateDef(template);
 
@@ -79,11 +97,22 @@ export default function WardCaseComposer({ open, onClose, user, onPosted }: Prop
         title.trim().length >= 4 &&
         def.fields.every((f) => !f.required || (fields[f.key] ?? "").trim().length > 0);
 
-    const handleFieldChange = (key: string, value: string) => {
+    const handleFieldChange = useCallback((key: string, value: string) => {
+        setError(null);
         setFields((prev) => ({ ...prev, [key]: value }));
-    };
+    }, []);
 
-    const handlePickImage = (file: File | null) => {
+    const handleTitleChange = useCallback((v: string) => {
+        setError(null);
+        setTitle(v);
+    }, []);
+
+    const handleTemplateChange = useCallback((t: TemplateId) => {
+        setError(null);
+        setTemplate(t);
+    }, []);
+
+    const handlePickImage = useCallback((file: File | null) => {
         setError(null);
         if (!file) return;
         if (!file.type.startsWith("image/")) {
@@ -94,22 +123,55 @@ export default function WardCaseComposer({ open, onClose, user, onPosted }: Prop
             setError(`Image must be under ${MAX_IMAGE_MB}MB.`);
             return;
         }
+        // Revoke previous blob URL before creating a new one.
+        revokeBlob();
+        const url = URL.createObjectURL(file);
+        blobUrlRef.current = url;
         setImageFile(file);
-        setImagePreview(URL.createObjectURL(file));
-    };
+        setImagePreview(url);
+    }, [revokeBlob]);
+
+    const handleRemoveImage = useCallback(() => {
+        revokeBlob();
+        setImageFile(null);
+        setImagePreview(null);
+    }, [revokeBlob]);
 
     const uploadImage = async (): Promise<string | null> => {
         if (!imageFile) return null;
+
         const form = new FormData();
         form.append("file", imageFile);
         form.append("upload_preset", "js1gxxdv");
-        const res = await fetch(
-            "https://api.cloudinary.com/v1_1/dpj5vprwf/image/upload",
-            { method: "POST", body: form }
-        );
-        if (!res.ok) throw new Error("Image upload failed");
-        const data = await res.json();
-        return data.secure_url as string;
+
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), UPLOAD_TIMEOUT_MS);
+
+        try {
+            const res = await fetch(
+                "https://api.cloudinary.com/v1_1/dpj5vprwf/image/upload",
+                { method: "POST", body: form, signal: controller.signal }
+            );
+            if (!res.ok) {
+                throw new Error(`Upload failed (${res.status})`);
+            }
+            const contentType = res.headers.get("content-type") ?? "";
+            if (!contentType.includes("application/json")) {
+                throw new Error("Unexpected response from image server");
+            }
+            const data = await res.json();
+            if (!data?.secure_url) {
+                throw new Error("Image server did not return a URL");
+            }
+            return data.secure_url as string;
+        } catch (err: any) {
+            if (err?.name === "AbortError") {
+                throw new Error("Image upload timed out. Try a smaller image or check your connection.");
+            }
+            throw err;
+        } finally {
+            clearTimeout(timeout);
+        }
     };
 
     const handlePost = async () => {
@@ -123,16 +185,42 @@ export default function WardCaseComposer({ open, onClose, user, onPosted }: Prop
         }
         setPosting(true);
         setError(null);
-        if (navigator.vibrate) navigator.vibrate(15);
+        safeHaptic(15);
 
         try {
-            const imageUrl = await uploadImage();
+            let imageUrl: string | null = null;
+            if (imageFile) {
+                try {
+                    imageUrl = await uploadImage();
+                } catch (uploadErr: any) {
+                    // Clear message; text draft is preserved.
+                    setError(
+                        uploadErr?.message ??
+                        "Couldn't upload your image. Your text is safe — try again or remove the photo."
+                    );
+                    setPosting(false);
+                    return;
+                }
+            }
 
-            const tags = tagsText
-                .split(",")
-                .map((s) => s.trim().toLowerCase())
-                .filter(Boolean)
-                .slice(0, 6);
+            // Only include fields that belong to the current template.
+            // Without this, switching templates leaves stale keys in the JSON.
+            const templateKeys = def.fields.map((f) => f.key);
+            const contentFields: Record<string, string> = {};
+            for (const key of templateKeys) {
+                const val = fields[key];
+                if (val !== undefined && val !== "") contentFields[key] = val;
+            }
+            if (imageUrl) contentFields.image_url = imageUrl;
+
+            const tags = Array.from(
+                new Set(
+                    tagsText
+                        .split(",")
+                        .map((s) => s.trim().toLowerCase())
+                        .filter(Boolean)
+                )
+            ).slice(0, 6);
 
             const { error: insertErr } = await supabase
                 .from("user_ward_cases")
@@ -140,10 +228,7 @@ export default function WardCaseComposer({ open, onClose, user, onPosted }: Prop
                     user_id: user.id,
                     template,
                     title: title.trim(),
-                    content: {
-                        ...fields,
-                        ...(imageUrl ? { image_url: imageUrl } : {}),
-                    },
+                    content: contentFields,
                     related_unit: unit.trim() || null,
                     difficulty,
                     tags,
@@ -151,7 +236,7 @@ export default function WardCaseComposer({ open, onClose, user, onPosted }: Prop
 
             if (insertErr) throw insertErr;
 
-            playSound("tap-correct", false);
+            try { playSound("tap-correct", false); } catch { /* ignore */ }
             localStorage.removeItem(DRAFT_KEY);
 
             // Reset
@@ -160,6 +245,7 @@ export default function WardCaseComposer({ open, onClose, user, onPosted }: Prop
             setUnit("");
             setTagsText("");
             setDifficulty("medium");
+            revokeBlob();
             setImageFile(null);
             setImagePreview(null);
             setTemplate("ward");
@@ -210,17 +296,13 @@ export default function WardCaseComposer({ open, onClose, user, onPosted }: Prop
                 </div>
             }
         >
-            {/* ── Scrollable body — CenteredModal owns the scroller ── */}
-            <div
-                ref={scrollRef}
-                className="px-3 py-3 space-y-4"
-            >
+            <div className="px-3 py-3 space-y-4">
                 {/* Template picker */}
                 <div>
                     <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-[#8b949e] mb-2">
                         Pick a template
                     </p>
-                    <TemplatePicker selected={template} onSelect={setTemplate} />
+                    <TemplatePicker selected={template} onSelect={handleTemplateChange} />
                     <p className="text-[11px] text-gray-500 dark:text-[#8b949e] mt-2 italic">
                         {def.description}
                     </p>
@@ -234,7 +316,7 @@ export default function WardCaseComposer({ open, onClose, user, onPosted }: Prop
                     <input
                         type="text"
                         value={title}
-                        onChange={(e) => setTitle(e.target.value)}
+                        onChange={(e) => handleTitleChange(e.target.value)}
                         placeholder="Give your case a clear title"
                         maxLength={120}
                         className="w-full bg-gray-50 dark:bg-[#161b22] border-0 rounded-xl px-3 py-2.5 text-[14px] text-gray-900 dark:text-[#e6edf3] placeholder:text-gray-400 dark:placeholder:text-[#8b949e] outline-none focus:ring-2 focus:ring-blue-500"
@@ -313,10 +395,7 @@ export default function WardCaseComposer({ open, onClose, user, onPosted }: Prop
                                 className="w-full max-h-64 object-contain bg-black"
                             />
                             <button
-                                onClick={() => {
-                                    setImageFile(null);
-                                    setImagePreview(null);
-                                }}
+                                onClick={handleRemoveImage}
                                 className="absolute top-2 right-2 bg-black/70 hover:bg-red-600 text-white p-1.5 rounded-full transition"
                                 aria-label="Remove image"
                             >
@@ -349,7 +428,7 @@ export default function WardCaseComposer({ open, onClose, user, onPosted }: Prop
                     <input
                         type="text"
                         value={unit}
-                        onChange={(e) => setUnit(e.target.value)}
+                        onChange={(e) => { setError(null); setUnit(e.target.value); }}
                         placeholder="Cardiology, ICU, Med-Surg…"
                         maxLength={60}
                         className="w-full bg-gray-50 dark:bg-[#161b22] border-0 rounded-xl px-3 py-2.5 text-[14px] text-gray-900 dark:text-[#e6edf3] placeholder:text-gray-400 dark:placeholder:text-[#8b949e] outline-none focus:ring-2 focus:ring-blue-500"
@@ -365,7 +444,7 @@ export default function WardCaseComposer({ open, onClose, user, onPosted }: Prop
                         {(["easy", "medium", "hard"] as const).map((d) => (
                             <button
                                 key={d}
-                                onClick={() => setDifficulty(d)}
+                                onClick={() => { setError(null); setDifficulty(d); }}
                                 className={`flex-1 py-2 rounded-xl text-[12px] font-bold uppercase transition ${difficulty === d
                                     ? d === "easy"
                                         ? "bg-green-500 text-white"
@@ -389,7 +468,7 @@ export default function WardCaseComposer({ open, onClose, user, onPosted }: Prop
                     <input
                         type="text"
                         value={tagsText}
-                        onChange={(e) => setTagsText(e.target.value)}
+                        onChange={(e) => { setError(null); setTagsText(e.target.value); }}
                         placeholder="hypertension, post-op, cardiology"
                         maxLength={100}
                         className="w-full bg-gray-50 dark:bg-[#161b22] border-0 rounded-xl px-3 py-2.5 text-[14px] text-gray-900 dark:text-[#e6edf3] placeholder:text-gray-400 dark:placeholder:text-[#8b949e] outline-none focus:ring-2 focus:ring-blue-500"
@@ -404,4 +483,4 @@ export default function WardCaseComposer({ open, onClose, user, onPosted }: Prop
             </div>
         </CenteredModal>
     );
-}
+});

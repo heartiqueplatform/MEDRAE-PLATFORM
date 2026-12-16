@@ -1,7 +1,8 @@
 // src/components/grouppay/GroupPaySubscriptionCard.tsx
 
+import { memo, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
-import { Users, ArrowRight, Clock, Smartphone, TrendingDown } from "lucide-react";
+import { Users, ArrowRight } from "lucide-react";
 import {
     GROUPPAY_CONFIG,
     getGroupPricePerMember,
@@ -9,6 +10,7 @@ import {
     getSavingsPerMember,
 } from "@/types/grouppay";
 import { playSound } from "@/lib/soundManager";
+import { haptic } from "@/lib/haptics";
 import { useConnectivity } from "@/context/ConnectivityContext";
 
 const CURRENCY = GROUPPAY_CONFIG.CURRENCY;
@@ -18,20 +20,18 @@ const IND_2MO = getIndividualPrice("2-months");
 const IND_1MO = getIndividualPrice("1-month");
 const SAVE_2MO = getSavingsPerMember("2-months");
 
-const vibrate = (pattern: number | number[] = 20) => {
-    if (typeof navigator !== "undefined" && "vibrate" in navigator) {
-        navigator.vibrate(pattern);
-    }
-};
-
 const tap = (type: "light" | "success" = "light") => {
     try {
         playSound("ui-tap");
     } catch {
         /* audio context not unlocked yet */
     }
-    if (type === "success") vibrate([15, 30, 15]);
-    else vibrate(15);
+    try {
+        if (type === "success") haptic(30);
+        else haptic(15);
+    } catch {
+        /* haptics unavailable on this device */
+    }
 };
 
 interface GroupPaySubscriptionCardProps {
@@ -39,17 +39,17 @@ interface GroupPaySubscriptionCardProps {
     compact?: boolean;
 }
 
-export function GroupPaySubscriptionCard({
+export const GroupPaySubscriptionCard = memo(function GroupPaySubscriptionCard({
     className = "",
     compact = false,
 }: GroupPaySubscriptionCardProps) {
     const navigate = useNavigate();
     const { isOnline } = useConnectivity();
 
-    const handleClick = () => {
+    const handleClick = useCallback(() => {
         tap();
         navigate("/grouppay");
-    };
+    }, [navigate]);
 
     if (compact) {
         return (
@@ -204,4 +204,4 @@ export function GroupPaySubscriptionCard({
             </div>
         </div>
     );
-}
+});

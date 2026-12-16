@@ -6,10 +6,11 @@ import {
     Play, BookOpen, CheckCircle2, Lock, Sparkles,
     BookMarked, Layers, Tag, Star, Bookmark, Share2,
 } from "lucide-react";
-import { useUser } from "@supabase/auth-helpers-react";
 import { CenteredModal } from "@/components/ui/CenteredModal";
 import { playSound } from "@/lib/soundManager";
 import type { Unit } from "@/hooks/useUnits";
+import { useAuth } from "@/context/AuthProvider";
+import { UserAvatar } from "@/components/ui/Avatar";
 import { getLevelVariant, getQuizTypeColor, getRoleLabel, markUnitStarted } from "./shared";
 
 type LocalState = {
@@ -45,8 +46,14 @@ export function UnitDetailsModal({
     onRate, onToggleBookmark, onReportShare, onVoteDifficulty,
     onCreatorSelect, BubblePop,
 }: Props) {
-    const user = useUser();
+    const { user } = useAuth();
     const navigate = useNavigate();
+
+    // Read the local engagement state once per render instead of ~13 times
+    // (3 difficulty buttons + 5 stars + rating header + 3 bookmark reads).
+    // getLocal is pure for a given render: it reads mirror[id] and
+    // getUserState(id), both stable within one commit.
+    const local = unit ? getLocal(unit.id) : null;
 
     return (
         <CenteredModal
@@ -56,7 +63,7 @@ export function UnitDetailsModal({
             maxWidthClass="max-w-md"
             maxHeight="90vh"
         >
-            {unit && (
+            {unit && local && (
                 <div className="px-4 pt-3 pb-4 space-y-3">
                     {unit.description && (
                         <p className="text-[13px] text-slate-600 dark:text-slate-300 leading-relaxed">{unit.description}</p>
@@ -74,18 +81,12 @@ export function UnitDetailsModal({
                             disabled={!unit.created_by}
                             className="w-full flex items-center gap-3 text-left rounded-lg -m-1 p-1 hover:bg-white dark:hover:bg-white/[0.04] active:scale-[0.985] transition-all touch-manipulation disabled:cursor-default disabled:hover:bg-transparent"
                         >
-                            {unit.creator_avatar ? (
-                                <img
-                                    src={unit.creator_avatar}
-                                    alt={unit.creator_name}
-                                    className="h-11 w-11 rounded-full object-cover shrink-0 ring-2 ring-slate-200 dark:ring-white/[0.08]"
-                                    onError={(e) => (e.currentTarget.style.display = "none")}
-                                />
-                            ) : (
-                                <div className="h-11 w-11 rounded-full bg-slate-200 dark:bg-white/[0.08] flex items-center justify-center text-base font-bold text-slate-500 dark:text-slate-400 shrink-0 ring-2 ring-slate-200 dark:ring-white/[0.08]">
-                                    {unit.creator_name.charAt(0).toUpperCase()}
-                                </div>
-                            )}
+                            <UserAvatar
+                                src={unit.creator_avatar}
+                                name={unit.creator_name}
+                                size="md"
+                                className="ring-2 ring-slate-200 dark:ring-white/[0.08]"
+                            />
                             <div className="min-w-0 flex-1">
                                 <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Created by</p>
                                 <p className="text-[15px] font-bold text-slate-900 dark:text-white truncate">{unit.creator_name}</p>
@@ -222,7 +223,7 @@ export function UnitDetailsModal({
                                     { key: "ok" as const, label: "Just Right", emoji: "🎯", color: "#3B82F6" },
                                     { key: "hard" as const, label: "Tough", emoji: "🔥", color: "#EA580C" },
                                 ].map(({ key, label, emoji, color }) => {
-                                    const selected = getLocal(unit.id!).difficultyVote === key;
+                                    const selected = local.difficultyVote === key;
                                     const isBubbling = difficultyBubble === key;
                                     return (
                                         <button
@@ -260,18 +261,18 @@ export function UnitDetailsModal({
                         <div className="rounded-xl bg-slate-50 dark:bg-[#0d1117] p-3 space-y-3">
                             <div>
                                 <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5 text-center">
-                                    {getLocal(unit.id).rating
-                                        ? `You rated ${getLocal(unit.id).rating} ${getLocal(unit.id).rating === 1 ? "star" : "stars"} · tap again to clear`
+                                    {local.rating
+                                        ? `You rated ${local.rating} ${local.rating === 1 ? "star" : "stars"} · tap again to clear`
                                         : "Tap a star to rate"}
                                 </p>
                                 <div className="flex items-center justify-center gap-0">
                                     {[1, 2, 3, 4, 5].map((n) => {
-                                        const filled = (getLocal(unit.id!).rating ?? 0) >= n;
+                                        const filled = (local.rating ?? 0) >= n;
                                         return (
                                             <button
                                                 key={n}
                                                 onClick={() => {
-                                                    const current = getLocal(unit.id!).rating ?? 0;
+                                                    const current = local.rating ?? 0;
                                                     const next = current === n ? 0 : n;
                                                     onBubble(`rt:${unit.code}:${n}`);
                                                     onPatchMirror(unit.id!, { rating: next === 0 ? undefined : next });
@@ -299,22 +300,22 @@ export function UnitDetailsModal({
                                 <button
                                     onClick={() => {
                                         onBubble(`bm:${unit.code}`);
-                                        const next = !getLocal(unit.id!).bookmarked;
+                                        const next = !local.bookmarked;
                                         onPatchMirror(unit.id!, { bookmarked: next });
                                         onToggleBookmark(unit.id!);
                                         if (navigator.vibrate) navigator.vibrate(30);
                                     }}
-                                    className={`relative flex-1 flex items-center justify-center gap-1.5 h-11 rounded-xl text-[12px] font-bold transition-colors active:scale-[0.97] touch-manipulation ${getLocal(unit.id).bookmarked
+                                    className={`relative flex-1 flex items-center justify-center gap-1.5 h-11 rounded-xl text-[12px] font-bold transition-colors active:scale-[0.97] touch-manipulation ${local.bookmarked
                                         ? "bg-emerald-100 dark:bg-emerald-400/15 text-emerald-700 dark:text-emerald-400"
                                         : "bg-white dark:bg-white/[0.06] text-slate-600 dark:text-slate-300"}`}
                                 >
                                     {isBubble(`bm:${unit.code}`) && <BubblePop color="#10B981" emoji="🔖" />}
                                     <Bookmark
                                         size={15}
-                                        fill={getLocal(unit.id).bookmarked ? "currentColor" : "none"}
+                                        fill={local.bookmarked ? "currentColor" : "none"}
                                         className="relative z-10 shrink-0"
                                     />
-                                    <span className="relative z-10">{getLocal(unit.id).bookmarked ? "Saved" : "Save"}</span>
+                                    <span className="relative z-10">{local.bookmarked ? "Saved" : "Save"}</span>
                                 </button>
 
                                 <button

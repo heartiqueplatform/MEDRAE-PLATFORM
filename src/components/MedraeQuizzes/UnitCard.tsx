@@ -1,16 +1,17 @@
-import React from "react";
+import React, { useState, useEffect, memo } from "react";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import {
     Play, BookOpen, CheckCircle2, Zap, Lock, Sparkles, HelpCircle,
     Star, Flame, Users,
     Layers,
 } from "lucide-react";
-import { useUser } from "@supabase/auth-helpers-react";
 import { playSound } from "@/lib/soundManager";
 import type { Unit, PaperData } from "@/hooks/useUnits";
+import { useAuth } from "@/context/AuthProvider";
+import { UserAvatar } from "@/components/ui/Avatar";
 import {
     getAccentGradient, getLevelVariant, getQuizTypeColor,
     hasStartedQuiz, markUnitStarted,
@@ -41,14 +42,22 @@ type Props = {
     BubblePop: React.ComponentType<{ color?: string; emoji?: string }>;
 };
 
-export function UnitCard({
+function UnitCardInner({
     unit, paper, questionCount, isUnitFree, isPremium,
     stats, isHot, isBubble, onSelectUnit, onCreatorSelect, onBubble, onReportStart, BubblePop,
 }: Props) {
-    const user = useUser();
-    const navigate = useNavigate();
+    const { user } = useAuth();
     const hasStarted = hasStartedQuiz(unit.code);
     const isHelpUnit = paper.paperNumber === 6;
+
+    // Track image load failure per unit. Reset when the URL changes so a
+    // recycled card for a different unit does not keep the old error state.
+    const [imgError, setImgError] = useState(false);
+    useEffect(() => {
+        setImgError(false);
+    }, [unit.image_url]);
+
+    const showImage = !!unit.image_url && !imgError;
 
     return (
         <Card
@@ -58,12 +67,15 @@ export function UnitCard({
             onClick={() => onSelectUnit(unit)}
         >
             <div className="relative h-60 sm:h-64 w-full overflow-hidden">
-                {unit.image_url ? (
+                {showImage ? (
                     <img
-                        src={unit.image_url}
+                        src={unit.image_url as string}
                         alt={unit.image_alt ?? unit.title}
                         loading="lazy"
-                        onError={(e) => { e.currentTarget.style.display = "none"; }}
+                        decoding="async"
+                        width={640}
+                        height={420}
+                        onError={() => setImgError(true)}
                         className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-105"
                     />
                 ) : (
@@ -176,18 +188,12 @@ export function UnitCard({
                         disabled={!unit.created_by}
                         className="mt-2 flex items-center gap-2 flex-wrap text-left rounded-lg -mx-1 px-1 py-1 hover:bg-slate-50 dark:hover:bg-white/[0.04] active:scale-[0.985] transition-all touch-manipulation disabled:cursor-default disabled:hover:bg-transparent"
                     >
-                        {unit.creator_avatar ? (
-                            <img
-                                src={unit.creator_avatar}
-                                alt={unit.creator_name}
-                                className="h-8 w-8 rounded-full object-cover shrink-0 ring-1 ring-slate-200 dark:ring-white/[0.08]"
-                                onError={(e) => (e.currentTarget.style.display = "none")}
-                            />
-                        ) : (
-                            <span className="h-8 w-8 rounded-full bg-slate-200 dark:bg-white/[0.08] flex items-center justify-center text-xs font-bold text-slate-500 dark:text-slate-400 shrink-0 ring-1 ring-slate-200 dark:ring-white/[0.08]">
-                                {unit.creator_name.charAt(0).toUpperCase()}
-                            </span>
-                        )}
+                        <UserAvatar
+                            src={unit.creator_avatar}
+                            name={unit.creator_name}
+                            size="sm"
+                            className="ring-1 ring-slate-200 dark:ring-white/[0.08]"
+                        />
                         <span className="text-[13px] font-semibold text-slate-600 dark:text-slate-300 truncate max-w-[140px] group-hover:text-slate-900 dark:group-hover:text-white transition-colors">
                             {unit.creator_name}
                         </span>
@@ -332,3 +338,51 @@ export function UnitCard({
         </Card>
     );
 }
+
+// ── Memo comparator ──
+// Compares the props that actually drive the rendered output. Function props
+// (onSelectUnit, onCreatorSelect, onBubble, onReportStart, BubblePop) are
+// ignored by identity — they are expected to be stable (BubblePop is
+// module-level; the rest are useCallback'd in the parent). If the parent
+// passes new function identities per render, this memo will still skip
+// re-renders, which is safe because those callbacks close over stable state.
+//
+// isBubble is compared by its return value for this unit's three bubble keys,
+// so the bubble animation still toggles correctly when bubbleKey changes.
+function arePropsEqual(prev: Props, next: Props): boolean {
+    if (prev.unit !== next.unit) return false;
+    if (prev.paper.paperNumber !== next.paper.paperNumber) return false;
+    if (prev.paper.color !== next.paper.color) return false;
+    if (prev.questionCount !== next.questionCount) return false;
+    if (prev.isUnitFree !== next.isUnitFree) return false;
+    if (prev.isPremium !== next.isPremium) return false;
+    if (prev.bookmarked !== next.bookmarked) return false;
+    if (prev.isHot !== next.isHot) return false;
+
+    // stats: compare by value, not identity (getStats returns a fresh object
+    // on every hydration batch).
+    const a = prev.stats;
+    const b = next.stats;
+    if (a === null || b === null) {
+        if (a !== b) return false;
+    } else {
+        if (
+            a.ratingAvg !== b.ratingAvg ||
+            a.ratingCount !== b.ratingCount ||
+            a.startCount !== b.startCount ||
+            a.recentStarts24h !== b.recentStarts24h
+        ) return false;
+    }
+
+    // Bubble state for this unit — cheap, three equality checks.
+    const code = prev.unit.code;
+    if (
+        prev.isBubble(`bd:${code}:rating`) !== next.isBubble(`bd:${code}:rating`) ||
+        prev.isBubble(`bd:${code}:starts`) !== next.isBubble(`bd:${code}:starts`) ||
+        prev.isBubble(`bd:${code}:hot`) !== next.isBubble(`bd:${code}:hot`)
+    ) return false;
+
+    return true;
+}
+
+export const UnitCard = memo(UnitCardInner, arePropsEqual);

@@ -28,6 +28,8 @@ export const PostImage = memo(function PostImage({
                     alt={alt}
                     loading="lazy"
                     decoding="async"
+                    referrerPolicy="no-referrer"
+                    draggable={false}
                     onClick={status === "loaded" ? onClick : undefined}
                     className={`h-auto w-full max-h-[70vh] object-contain rounded-2xl transition-opacity duration-500 sm:max-h-[60vh] sm:max-w-[600px] sm:rounded-lg ${status === "loaded"
                         ? "opacity-100 cursor-zoom-in"

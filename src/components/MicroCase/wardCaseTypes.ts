@@ -16,11 +16,11 @@ export interface TemplateDef {
     label: string;
     emoji: string;
     description: string;
-    accent: string;      // tailwind classes for the icon bubble
+    accent: string;
     fields: TemplateField[];
 }
 
-export const TEMPLATES: TemplateDef[] = [
+export const TEMPLATES: readonly TemplateDef[] = [
     {
         id: "ward",
         label: "Ward Case",
@@ -250,7 +250,16 @@ export const TEMPLATES: TemplateDef[] = [
             },
         ],
     },
-];
+] as const;
+
+// O(1) lookup — replaces the linear TEMPLATES.find() on every render.
+const TEMPLATE_BY_ID: Record<TemplateId, TemplateDef> = TEMPLATES.reduce(
+    (acc, t) => {
+        acc[t.id] = t;
+        return acc;
+    },
+    {} as Record<TemplateId, TemplateDef>
+);
 
 export interface WardCase {
     id: string;
@@ -274,5 +283,5 @@ export interface WardCase {
 }
 
 export function getTemplateDef(id: TemplateId): TemplateDef {
-    return TEMPLATES.find((t) => t.id === id) ?? TEMPLATES[0];
+    return TEMPLATE_BY_ID[id] ?? TEMPLATES[0];
 }

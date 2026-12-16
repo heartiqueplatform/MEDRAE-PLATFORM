@@ -1,18 +1,15 @@
-"use client";
-
-import { useState, useEffect, useRef } from "react";
-import { useSession, useSupabaseClient } from "@supabase/auth-helpers-react";
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
+import { supabase } from "@/lib/supabaseClient";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
-  Check, CreditCard, Smartphone, Loader2, AlertCircle, HelpCircle, Info,
-  ShieldCheck, FileText, Settings as SettingsIcon, ChevronDown,
-  CheckCircle2, XCircle, Clock, Receipt, Copy, Crown, Lock, Zap, Minus,
-  ChevronLeft,   // 👈 ADD THIS
+  Check, Smartphone, Loader2, AlertCircle, Info, FileText,
+  Settings as SettingsIcon, ChevronDown, CheckCircle2, XCircle,
+  Clock, Receipt, Copy, Crown, Zap, ChevronLeft,
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { LegalTermsModal } from "@/components/subscription/LegalTermsModal";
@@ -25,9 +22,13 @@ import { FreeTierCard } from "@/components/subscription/FreeTierCard";
 import { OneMonthTierCard } from "@/components/subscription/OneMonthTierCard";
 import { TwoMonthTierCard } from "@/components/subscription/TwoMonthTierCard";
 import { CenteredModal } from "@/components/ui/CenteredModal";
-// ─────────────────────────────────────────────────────────────
-// Pricing
-// ─────────────────────────────────────────────────────────────
+import { useAuth } from "@/context/AuthProvider";
+import { haptic } from "@/lib/haptics";
+
+/* ------------------------------------------------------------------ */
+/*  Constants                                                          */
+/* ------------------------------------------------------------------ */
+
 const PRICES = {
   STUDENT: { ONE_MONTH: 249, TWO_MONTHS: 399 },
   TUTOR: { ONE_MONTH: 1249, TWO_MONTHS: 1999 },
@@ -36,9 +37,54 @@ const PRICES = {
 
 type DurationKey = "1-month" | "2-months";
 
-// ─────────────────────────────────────────────────────────────
-// Skeleton
-// ─────────────────────────────────────────────────────────────
+const TERMS_VERSION = "2025-01";
+
+const SUB_COLUMNS =
+  "plan_type,is_active,expires_at,started_at,role_at_payment,duration_type";
+
+const PAYMENT_COLUMNS =
+  "id,amount,currency,plan_type,method,transaction_id,status,created_at,paid_at,duration_type,role_at_payment,description,notes";
+
+const PAYMENT_POLL_INTERVAL_MS = 60_000;
+const PAYMENT_TIMEOUT_MS = 120_000;
+
+/* ------------------------------------------------------------------ */
+/*  Tap helper                                                         */
+/* ------------------------------------------------------------------ */
+
+const tap = (type: "light" | "success" | "warning" = "light") => {
+  try {
+    if (type === "success") haptic(30);
+    else if (type === "warning") haptic(60);
+    else haptic(20);
+  } catch { }
+};
+
+/* ------------------------------------------------------------------ */
+/*  resolveSubscription in-flight dedupe                               */
+/* ------------------------------------------------------------------ */
+
+const inflightResolve = new Map<string, Promise<any>>();
+
+function resolveSubscriptionDeduped(
+  userId: string,
+  opts?: { force?: boolean }
+): Promise<any> {
+  const key = `${userId}:${opts?.force ? "force" : "normal"}`;
+  const existing = inflightResolve.get(key);
+  if (existing) return existing;
+
+  const p = Promise.resolve(resolveSubscription(userId, opts)).finally(() =>
+    inflightResolve.delete(key)
+  );
+  inflightResolve.set(key, p);
+  return p;
+}
+
+/* ------------------------------------------------------------------ */
+/*  Skeleton                                                           */
+/* ------------------------------------------------------------------ */
+
 function SubscriptionSkeleton() {
   return (
     <div className="mx-auto max-w-6xl px-4 md:px-6 lg:px-8 py-8 md:py-12 space-y-6 animate-pulse">
@@ -56,9 +102,10 @@ function SubscriptionSkeleton() {
   );
 }
 
-// ─────────────────────────────────────────────────────────────
-// Overlay
-// ─────────────────────────────────────────────────────────────
+/* ------------------------------------------------------------------ */
+/*  Overlay message                                                    */
+/* ------------------------------------------------------------------ */
+
 const OverlayMessage = ({
   message,
   type,
@@ -131,9 +178,10 @@ const OverlayMessage = ({
   );
 };
 
-// ─────────────────────────────────────────────────────────────
-// Payment row (unchanged logic)
-// ─────────────────────────────────────────────────────────────
+/* ------------------------------------------------------------------ */
+/*  PaymentRow + DetailRow (unchanged logic)                           */
+/* ------------------------------------------------------------------ */
+
 function PaymentRow({ payment }: { payment: any }) {
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -313,21 +361,23 @@ function DetailRow({
   );
 }
 
-// ─────────────────────────────────────────────────────────────
-// Main component
-// ─────────────────────────────────────────────────────────────
+/* ------------------------------------------------------------------ */
+/*  Main                                                               */
+/* ------------------------------------------------------------------ */
+
 export function Subscription() {
-  const session = useSession();
-  const supabase = useSupabaseClient();
   const navigate = useNavigate();
-  const home = useHomeRoute();   // 👈 1) NEW
+  const home = useHomeRoute();
+  const { user } = useAuth();
+  const userId = user?.id ?? null;
 
   const contentRef = useRef<HTMLDivElement | null>(null);
 
-  const handleBack = () => {
-    if (navigator.vibrate) navigator.vibrate(20);
-    navigate(home, { replace: true });   // 👈 2) CHANGED — was "/dashboard"
-  };
+  const handleBack = useCallback(() => {
+    tap();
+    navigate(home, { replace: true });
+  }, [navigate, home]);
+
   const [loading, setLoading] = useState(false);
   const [fetchingProfile, setFetchingProfile] = useState(true);
   const [overlayMessage, setOverlayMessage] = useState<{
@@ -340,41 +390,58 @@ export function Subscription() {
   const [userRole, setUserRole] = useState<string | null>(null);
   const [activeSub, setActiveSub] = useState<any>(null);
   const [isPremium, setIsPremium] = useState<boolean>(
-    () => getCachedPremium(session?.user?.id) ?? false
+    () => getCachedPremium(userId) ?? false
   );
-  // ✅ Auto-accept terms. Users who tap Pay are implicitly agreeing —
-  //    the checkbox remains interactive if they want to un-tick it.
   const [hasAgreedToTerms, setHasAgreedToTerms] = useState(true);
   const [showTermsWarning, setShowTermsWarning] = useState(false);
-  // ✅ Inline hint shown when the user taps Pay without a valid M-Pesa number.
   const [showPhoneHint, setShowPhoneHint] = useState(false);
   const [otherSubscriptions, setOtherSubscriptions] = useState<any[]>([]);
-  const paymentChannelRef = useRef<any>(null);
 
-  // ── Load profile + subs + payments ────────────────────────
+  const paymentChannelRef = useRef<any>(null);
+  const paymentInFlightRef = useRef(false);
+  const paymentTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pollIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const mountedRef = useRef(true);
+
   useEffect(() => {
-    async function loadProfile() {
-      if (!session?.user?.id) {
-        setFetchingProfile(false);
-        return;
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (paymentChannelRef.current) {
+        supabase.removeChannel(paymentChannelRef.current);
+        paymentChannelRef.current = null;
       }
+      if (paymentTimeoutRef.current) clearTimeout(paymentTimeoutRef.current);
+      if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
+    };
+  }, []);
+
+  /* ── Initial load ── */
+  useEffect(() => {
+    if (!userId) { setFetchingProfile(false); return; }
+    let cancelled = false;
+
+    (async () => {
       try {
         const { data: profile } = await supabase
           .from("profiles")
-          .select("role, phone")
-          .eq("user_id", session.user.id)
+          .select("role,phone")
+          .eq("user_id", userId)
           .single();
 
+        if (cancelled) return;
+
+        let currentRole = "student";
         if (profile) {
-          setUserRole(profile.role?.toLowerCase());
+          currentRole = profile.role || "student";
+          setUserRole(profile.role?.toLowerCase() || null);
           if (profile.phone) setPhoneNumber(profile.phone);
         }
 
-        const currentRole = profile?.role || "student";
         const { data: sub } = await supabase
           .from("subscriptions")
-          .select("*")
-          .eq("user_id", session.user.id)
+          .select(SUB_COLUMNS)
+          .eq("user_id", userId)
           .eq("is_active", true)
           .eq("role_at_payment", currentRole)
           .gte("expires_at", new Date().toISOString())
@@ -382,116 +449,114 @@ export function Subscription() {
           .limit(1)
           .maybeSingle();
 
+        if (cancelled) return;
         setActiveSub(sub || null);
 
         const { data: payments } = await supabase
           .from("payments")
-          .select(
-            `id, amount, currency, plan_type, method, transaction_id, status,
-             created_at, paid_at, duration_type, role_at_payment, description, notes`
-          )
-          .eq("user_id", session.user.id)
+          .select(PAYMENT_COLUMNS)
+          .eq("user_id", userId)
           .order("created_at", { ascending: false })
           .limit(20);
 
+        if (cancelled) return;
         if (payments) setTransactions(payments);
 
-        const cached = getCachedPremium(session.user.id);
+        const cached = getCachedPremium(userId);
         if (cached !== null) setIsPremium(cached);
 
         try {
-          const snap = await resolveSubscription(session.user.id);
-          setIsPremium(snap.isPremium);
+          const snap = await resolveSubscriptionDeduped(userId);
+          if (!cancelled) setIsPremium(snap.isPremium);
         } catch { }
       } catch (err) {
-        console.error("Error loading data:", err);
+        console.error("[Subscription] load failed:", err);
       } finally {
-        setFetchingProfile(false);
+        if (!cancelled) setFetchingProfile(false);
       }
-    }
-    loadProfile();
-  }, [session, supabase]);
+    })();
 
+    return () => { cancelled = true; };
+  }, [userId]);
+
+  /* ── otherSubscriptions ── */
   useEffect(() => {
-    const onVis = () => {
-      if (document.hidden && paymentChannelRef.current) {
-        supabase.removeChannel(paymentChannelRef.current);
-        paymentChannelRef.current = null;
-      }
-    };
-    document.addEventListener("visibilitychange", onVis);
-    return () => {
-      if (paymentChannelRef.current) supabase.removeChannel(paymentChannelRef.current);
-      document.removeEventListener("visibilitychange", onVis);
-    };
-  }, [supabase]);
-
-  useEffect(() => {
-    if (!session?.user?.id) return;
-    const fetchUpdates = async () => {
-      if (document.hidden) return;
-      try {
-        const { data: sub } = await supabase
-          .from("subscriptions")
-          .select("plan_type, is_active, expires_at")
-          .eq("user_id", session.user.id)
-          .eq("is_active", true)
-          .maybeSingle();
-        if (sub) setActiveSub(sub);
-
-        const { data: payments } = await supabase
-          .from("payments")
-          .select(
-            `id, amount, currency, plan_type, method, transaction_id, status,
-             created_at, paid_at, duration_type, role_at_payment`
-          )
-          .eq("user_id", session.user.id)
-          .order("created_at", { ascending: false })
-          .limit(10);
-        if (payments) setTransactions(payments);
-
-        try {
-          const snap = await resolveSubscription(session.user.id);
-          setIsPremium(snap.isPremium);
-        } catch { }
-      } catch { }
-    };
-    const i = setInterval(fetchUpdates, 60000);
-    return () => clearInterval(i);
-  }, [session, supabase]);
-
-  useEffect(() => {
-    const run = async () => {
-      if (!session?.user?.id) return;
-      if (activeSub) { setOtherSubscriptions([]); return; }
+    if (!userId || activeSub) { setOtherSubscriptions([]); return; }
+    let cancelled = false;
+    (async () => {
       try {
         const { data } = await supabase
           .from("subscriptions")
-          .select("role_at_payment, expires_at")
-          .eq("user_id", session.user.id)
+          .select("role_at_payment,expires_at")
+          .eq("user_id", userId)
           .eq("is_active", true)
           .gte("expires_at", new Date().toISOString())
           .neq("role_at_payment", userRole || "student");
-        setOtherSubscriptions(data || []);
+        if (!cancelled) setOtherSubscriptions(data || []);
       } catch {
-        setOtherSubscriptions([]);
+        if (!cancelled) setOtherSubscriptions([]);
       }
-    };
-    run();
-  }, [session, supabase, activeSub, userRole]);
+    })();
+    return () => { cancelled = true; };
+  }, [userId, activeSub, userRole]);
 
-  const startPaymentListener = () => {
-    if (paymentChannelRef.current) supabase.removeChannel(paymentChannelRef.current);
+  /* ── Refresh state ── */
+  const refreshState = useCallback(async () => {
+    if (!userId) return;
+    try {
+      const { data: sub } = await supabase
+        .from("subscriptions")
+        .select(SUB_COLUMNS)
+        .eq("user_id", userId)
+        .eq("is_active", true)
+        .maybeSingle();
+      if (mountedRef.current && sub) setActiveSub(sub);
+
+      const { data: payments } = await supabase
+        .from("payments")
+        .select(PAYMENT_COLUMNS)
+        .eq("user_id", userId)
+        .order("created_at", { ascending: false })
+        .limit(20);
+      if (mountedRef.current && payments) setTransactions(payments);
+
+      try {
+        const snap = await resolveSubscriptionDeduped(userId, { force: true });
+        if (mountedRef.current) setIsPremium(snap.isPremium);
+      } catch { }
+    } catch { }
+  }, [userId]);
+
+  /* ── Payment polling — ONLY while payment in flight ── */
+  const startPolling = useCallback(() => {
+    if (pollIntervalRef.current) return;
+    pollIntervalRef.current = setInterval(() => {
+      if (document.hidden) return;
+      refreshState();
+    }, PAYMENT_POLL_INTERVAL_MS);
+  }, [refreshState]);
+
+  const stopPolling = useCallback(() => {
+    if (pollIntervalRef.current) {
+      clearInterval(pollIntervalRef.current);
+      pollIntervalRef.current = null;
+    }
+  }, []);
+
+  /* ── Realtime payment channel ── */
+  const attachPaymentChannel = useCallback(() => {
+    if (!userId) return;
+    if (paymentChannelRef.current) return;
 
     const channel = supabase
-      .channel(`payment_check_${session?.user?.id}`)
+      .channel(`payment_check_${userId}`)
       .on(
         "postgres_changes",
         {
           event: "INSERT",
           schema: "public",
           table: "payments",
-          filter: `user_id=eq.${session?.user?.id}`,
+          filter: `user_id=eq.${userId}`,
         },
         (payload) => {
           const status = (payload.new as any).status;
@@ -501,30 +566,69 @@ export function Subscription() {
               type: "success",
             });
             setLoading(false);
-            supabase.removeChannel(channel);
-            paymentChannelRef.current = null;
-            if (session?.user?.id) {
-              resolveSubscription(session.user.id, { force: true })
-                .then((snap) => setIsPremium(snap.isPremium))
-                .catch(() => { });
+            paymentInFlightRef.current = false;
+            stopPolling();
+
+            if (paymentChannelRef.current) {
+              supabase.removeChannel(paymentChannelRef.current);
+              paymentChannelRef.current = null;
             }
-            setTimeout(() => window.location.reload(), 3000);
+            if (paymentTimeoutRef.current) {
+              clearTimeout(paymentTimeoutRef.current);
+              paymentTimeoutRef.current = null;
+            }
+
+            refreshState();
           }
         }
       )
       .subscribe();
 
     paymentChannelRef.current = channel;
+  }, [userId, refreshState, stopPolling]);
 
-    setTimeout(() => {
-      if (paymentChannelRef.current) {
-        supabase.removeChannel(paymentChannelRef.current);
-        paymentChannelRef.current = null;
+  const detachPaymentChannel = useCallback(() => {
+    if (paymentChannelRef.current) {
+      supabase.removeChannel(paymentChannelRef.current);
+      paymentChannelRef.current = null;
+    }
+  }, []);
+
+  /* ── visibilitychange ── */
+  useEffect(() => {
+    const onVis = () => {
+      if (document.hidden) {
+        detachPaymentChannel();
+      } else {
+        if (paymentInFlightRef.current) {
+          attachPaymentChannel();
+        }
       }
-      setLoading(false);
-    }, 120000);
-  };
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      document.removeEventListener("visibilitychange", onVis);
+      detachPaymentChannel();
+    };
+  }, [attachPaymentChannel, detachPaymentChannel]);
 
+  /* ── Start payment listener + polling + timeout ── */
+  const startPaymentListener = useCallback(() => {
+    paymentInFlightRef.current = true;
+    detachPaymentChannel();
+    attachPaymentChannel();
+    startPolling();
+
+    if (paymentTimeoutRef.current) clearTimeout(paymentTimeoutRef.current);
+    paymentTimeoutRef.current = setTimeout(() => {
+      paymentInFlightRef.current = false;
+      detachPaymentChannel();
+      stopPolling();
+      if (mountedRef.current) setLoading(false);
+    }, PAYMENT_TIMEOUT_MS);
+  }, [attachPaymentChannel, detachPaymentChannel, startPolling, stopPolling]);
+
+  /* ── M-Pesa payment ── */
   const handleMpesapayment = async (
     planId: string,
     amount: number,
@@ -541,30 +645,21 @@ export function Subscription() {
     else if (!clean.startsWith("254")) clean = "254" + clean;
 
     if (clean.length !== 12) {
-      // ✅ Smart focus: scroll the phone input into view and focus it.
-      //    Show an inline hint under the field instead of a blocking modal.
       setShowPhoneHint(true);
-
-      // Defer to next frame so the hint is rendered before we scroll
       requestAnimationFrame(() => {
         const el = document.getElementById("phone") as HTMLInputElement | null;
         if (el) {
           el.scrollIntoView({ behavior: "smooth", block: "center" });
-          // Focus after scroll starts so mobile browsers don't fight us
           setTimeout(() => {
-            try { el.focus({ preventScroll: true }); } catch { /* ignore */ }
+            try { el.focus({ preventScroll: true }); } catch { }
           }, 300);
         }
       });
-
-      // Auto-clear the hint after 5 seconds
       setTimeout(() => setShowPhoneHint(false), 5000);
       return;
     }
 
-    // Clear the hint if it was showing
     setShowPhoneHint(false);
-
     setLoading(true);
 
     try {
@@ -584,7 +679,7 @@ export function Subscription() {
           },
           body: JSON.stringify({
             phone: clean, amount, planType,
-            userId: session?.user?.id,
+            userId: userId,
             roleAtPayment: currentRole,
             durationType,
           }),
@@ -608,17 +703,17 @@ export function Subscription() {
     }
   };
 
+  /* ── Derived ── */
   const getDaysRemaining = (expiry: string) => {
     const diff = new Date(expiry).getTime() - Date.now();
     return Math.max(0, Math.ceil(diff / 86400000));
   };
   const getTotalPlanDays = (sub: any) =>
     sub?.duration_type === "1-month" ? 30 : 60;
-  // ✅ Only show skeleton if we have NO cached data to paint
-  // ✅ Only show skeleton if we have NO cached data to paint
+
   const hasCachedData = !!activeSub || transactions.length > 0;
   const showSkeleton = fetchingProfile && !hasCachedData;
-  // ── Role → tier resolution ─────────────────────────────────
+
   type PaidRole = "student" | "tutor" | "staff";
   const resolvePaidRole = (role: string | null | undefined): PaidRole => {
     if (role === "staff") return "staff";
@@ -640,7 +735,6 @@ export function Subscription() {
 
   const hasActivePlan = !!activeSub || isPremium;
 
-  // ── Feature lists per tier ─────────────────────────────────
   const freeFeatures = [
     "Browse the full course library",
     "Access to free quizzes and notes",
@@ -652,7 +746,6 @@ export function Subscription() {
     "Proctored practice environments",
     "Downloadable study guides",
   ];
-
   const oneMonthFeatures = [
     "Everything in Free",
     "Full premium exam bank",
@@ -660,7 +753,6 @@ export function Subscription() {
     "Downloadable study guides",
     "Personalized grade tracking",
   ];
-
   const twoMonthFeatures = [
     "Everything in 1 Month",
     "Priority support",
@@ -668,9 +760,9 @@ export function Subscription() {
     "Best value per month",
   ];
 
-  // ── Tier copy per role ─────────────────────────────────────
   const roleLabel =
     paidRole === "staff" ? "Staff" : paidRole === "tutor" ? "Tutor" : "Student";
+
   const tiers = [
     {
       key: "2-months" as DurationKey,
@@ -713,10 +805,16 @@ export function Subscription() {
       theme: "neutral" as const,
     },
   ];
+
   const onSelectTier = (key: "free" | DurationKey) => {
     if (key === "free") return;
-    handleMpesapayment(paidRole, PRICE_TABLE[paidRole][key === "1-month" ? "ONE_MONTH" : "TWO_MONTHS"], key);
+    handleMpesapayment(
+      paidRole,
+      PRICE_TABLE[paidRole][key === "1-month" ? "ONE_MONTH" : "TWO_MONTHS"],
+      key
+    );
   };
+
   const renderTierCard = (t: any, i: number) => {
     if (t.key === "free") {
       return <FreeTierCard key={t.key} tier={t} index={i} onOpenInfo={() => setShowInfoOverlay(true)} />;
@@ -750,19 +848,14 @@ export function Subscription() {
       />
     );
   };
+
   return (
     <div className="h-[100dvh] w-full flex flex-col bg-background overflow-hidden">
-      {/* Sticky top bar with back arrow — full-screen chrome */}
-      <header className="flex-shrink-0 w-full flex items-center gap-3 px-3 sm:px-6 py-2.5 sm:py-3
-        border-b border-gray-100 dark:border-gray-800
-        bg-background/95 backdrop-blur-md supports-[backdrop-filter]:bg-background/80
-        z-30 safe-top">
+      <header className="flex-shrink-0 w-full flex items-center gap-3 px-3 sm:px-6 py-2.5 sm:py-3 border-b border-gray-100 dark:border-gray-800 bg-background/95 backdrop-blur-md supports-[backdrop-filter]:bg-background/80 z-30 safe-top">
         <button
           onClick={handleBack}
           aria-label="Go back"
-          className="flex items-center justify-center h-10 w-10 rounded-full
-            bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700
-            active:scale-95 transition-all touch-manipulation"
+          className="flex items-center justify-center h-10 w-10 rounded-full bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 active:scale-95 transition-all touch-manipulation"
         >
           <ChevronLeft className="w-5 h-5" />
         </button>
@@ -771,11 +864,9 @@ export function Subscription() {
         </h1>
       </header>
 
-      {/* Internally-scrolling content — no visible browser scrollbar */}
       <div
         ref={contentRef}
-        className="flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden
-          no-scrollbar"
+        className="flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden no-scrollbar"
       >
         {showSkeleton ? (
           <div className="mx-auto max-w-6xl px-4 md:px-6 lg:px-8 py-6 md:py-10 pb-24 safe-bottom">
@@ -802,14 +893,26 @@ export function Subscription() {
             {showLegalTerms && (
               <LegalTermsModal
                 onClose={() => setShowLegalTerms(false)}
-                onAgree={() => {
+                onAgree={async () => {
                   setHasAgreedToTerms(true);
                   setShowLegalTerms(false);
+                  if (!userId) return;
+                  try {
+                    await supabase
+                      .from("profiles")
+                      .update({
+                        terms_accepted_at: new Date().toISOString(),
+                        terms_version: TERMS_VERSION,
+                      })
+                      .eq("user_id", userId)
+                      .eq("is_active", true);
+                  } catch (err) {
+                    console.warn("[Subscription] terms acceptance write failed:", err);
+                  }
                 }}
               />
             )}
 
-            {/* Page header */}
             <section className="pt-2 md:pt-6 max-w-2xl">
               <h1 className="text-3xl md:text-5xl font-semibold tracking-tight leading-[1.1]">
                 {hasActivePlan ? "Your plan" : "Choose your role plan"}
@@ -821,7 +924,6 @@ export function Subscription() {
               </p>
             </section>
 
-            {/* ─── Active sub summary ─────────────────────────── */}
             {hasActivePlan && activeSub && (
               <Card className="rounded-3xl overflow-hidden border-primary/20 bg-gradient-to-br from-primary/[0.06] via-primary/[0.02] to-transparent">
                 <CardContent className="p-5 md:p-6 space-y-4">
@@ -872,7 +974,7 @@ export function Subscription() {
             )}
 
             {hasActivePlan && !activeSub && (
-              <Card className="rounded-2xl border border-emerald-500/20 bg-emerald-500/5">
+              <Card className="rounded-2xl border-0 bg-emerald-500/5">
                 <CardContent className="p-5 md:p-6 flex items-center gap-4">
                   <div className="w-12 h-12 rounded-xl bg-emerald-500/15 flex items-center justify-center shrink-0">
                     <Crown className="h-6 w-6 text-emerald-500" strokeWidth={2.2} />
@@ -892,9 +994,8 @@ export function Subscription() {
               </Card>
             )}
 
-            {/* ─── Role mismatch nudge ─────────────────────────── */}
             {!activeSub && otherSubscriptions.length > 0 && (
-              <div className="rounded-2xl border border-blue-500/20 bg-blue-500/5 p-4 md:p-5 flex items-start gap-3">
+              <div className="rounded-2xl border-0 bg-blue-500/5 p-4 md:p-5 flex items-start gap-3">
                 <Info className="w-5 h-5 text-blue-500 mt-0.5 shrink-0" />
                 <div className="flex-1">
                   <p className="text-sm font-semibold">Active plan on another role</p>
@@ -929,45 +1030,33 @@ export function Subscription() {
               </div>
             )}
 
-
-            {/* ─── TIER CARDS ──────────────────────────────────── */}
             <section>
-              {/* Mobile: horizontal snap-scroll. Desktop: 3-col grid. */}
               <div className="md:hidden -mx-4 px-4">
                 <div className="flex gap-4 overflow-x-auto snap-x snap-mandatory pb-4 scrollbar-hide">
                   {tiers.map((t, i) => (
-                    <div
-                      key={t.key}
-                      className="snap-center shrink-0 w-[85vw] max-w-sm"
-                    >
+                    <div key={t.key} className="snap-center shrink-0 w-[85vw] max-w-sm">
                       {renderTierCard(t, i)}
                     </div>
                   ))}
                 </div>
-                {/* Dots indicator */}
                 <div className="flex justify-center gap-1.5 pt-1">
                   {tiers.map((t) => (
                     <span
                       key={t.key}
-                      className={`h-1.5 rounded-full transition-all ${t.featured ? "w-6 bg-primary" : "w-1.5 bg-border"
-                        }`}
+                      className={`h-1.5 rounded-full transition-all ${t.featured ? "w-6 bg-primary" : "w-1.5 bg-border"}`}
                     />
                   ))}
                 </div>
               </div>
 
-              {/* Desktop grid */}
               <div className="hidden md:grid md:grid-cols-3 gap-5 items-stretch">
                 {tiers.map((t, i) => renderTierCard(t, i))}
               </div>
 
-              {/* Shared checkout strip */}
               {!hasActivePlan && (
                 <div className="mt-6 rounded-2xl bg-muted/30 p-5 md:p-6 space-y-5">
                   <div className="space-y-2">
-                    <h3 className="text-base font-semibold text-foreground">
-                      Ready to pay
-                    </h3>
+                    <h3 className="text-base font-semibold text-foreground">Ready to pay</h3>
                     <p className="text-[13px] text-muted-foreground leading-relaxed">
                       Enter the M-Pesa number you want to pay with. Then tap the price button on whichever plan you want above. We will send an STK push to that number and you confirm it on your phone with your M-Pesa PIN.
                     </p>
@@ -992,11 +1081,9 @@ export function Subscription() {
                           setPhoneNumber(e.target.value);
                           if (showPhoneHint) setShowPhoneHint(false);
                         }}
-                        className={`pl-12 pr-3 h-14 rounded-xl bg-background text-lg font-semibold tracking-wide tabular-nums
-                      border-2 transition-colors
-                      ${showPhoneHint
-                            ? "border-rose-400 focus-visible:ring-2 focus-visible:ring-rose-400/30"
-                            : "border-border focus-visible:ring-2 focus-visible:ring-[#00A651]/40 focus-visible:border-[#00A651]"
+                        className={`pl-12 pr-3 h-14 rounded-xl bg-background text-lg font-semibold tracking-wide tabular-nums border-2 transition-colors ${showPhoneHint
+                          ? "border-rose-400 focus-visible:ring-2 focus-visible:ring-rose-400/30"
+                          : "border-border focus-visible:ring-2 focus-visible:ring-[#00A651]/40 focus-visible:border-[#00A651]"
                           }`}
                         aria-invalid={showPhoneHint}
                         aria-describedby="mpesa-help"
@@ -1085,8 +1172,9 @@ export function Subscription() {
                 </div>
               )}
             </section>
+
             {!activeSub && !hasActivePlan && paidRole === "student" && <GroupPaySubscriptionCard />}
-            {/* ─── Payment history ──────────────────────────────── */}
+
             <section>
               <Card className="rounded-3xl border-0">
                 <CardHeader className="px-6 pt-6 pb-3">
@@ -1127,9 +1215,8 @@ export function Subscription() {
               </Card>
             </section>
           </div>
-        )}           {/* /showSkeleton ternary */}
-      </div>         {/* /contentRef scroller */}
+        )}
+      </div>
     </div>
   );
 }
-

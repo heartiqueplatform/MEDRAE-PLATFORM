@@ -21,7 +21,7 @@ export const getAccentGradient = (accent?: string | null) =>
     ACCENT_GRADIENTS[(accent ?? "blue").toLowerCase()] ?? ACCENT_GRADIENTS.blue;
 
 export const getLevelVariant = (level: string) => {
-    switch (level.toLowerCase()) {
+    switch ((level ?? "").toLowerCase()) {
         case "beginner": return "default";
         case "intermediate": return "secondary";
         case "advanced": return "destructive";
@@ -42,26 +42,48 @@ export const getQuizTypeColor = (type: string) => {
 };
 
 export const getRoleLabel = (role?: string | null) => {
-    switch (role) {
+    switch ((role ?? "").toLowerCase()) {
         case "tutor": return "Tutor";
         case "staff": return "Staff";
         default: return "Student";
     }
 };
 
-export const hasStartedQuiz = (unitCode: string) => {
+// ── started-units: module-level cache + localStorage ──
+// Reading localStorage on every card render is expensive on low-end phones.
+// Cache the parsed Set once; update both the Set and localStorage on write.
+
+let startedUnitsCache: Set<string> | null = null;
+
+function loadStartedUnits(): Set<string> {
+    if (startedUnitsCache) return startedUnitsCache;
     try {
-        const startedUnits = JSON.parse(localStorage.getItem("startedUnits") || "[]");
-        return startedUnits.includes(unitCode);
-    } catch { return false; }
+        const raw = typeof localStorage !== "undefined"
+            ? localStorage.getItem("startedUnits")
+            : null;
+        const arr = raw ? JSON.parse(raw) : [];
+        startedUnitsCache = new Set(Array.isArray(arr) ? arr : []);
+    } catch {
+        startedUnitsCache = new Set();
+    }
+    return startedUnitsCache;
+}
+
+export const hasStartedQuiz = (unitCode: string): boolean => {
+    if (!unitCode) return false;
+    return loadStartedUnits().has(unitCode);
 };
 
-export const markUnitStarted = (unitCode: string) => {
+export const markUnitStarted = (unitCode: string): void => {
+    if (!unitCode) return;
+    const set = loadStartedUnits();
+    if (set.has(unitCode)) return;
+    set.add(unitCode);
     try {
-        const startedUnits = JSON.parse(localStorage.getItem("startedUnits") || "[]");
-        if (!startedUnits.includes(unitCode)) {
-            startedUnits.push(unitCode);
-            localStorage.setItem("startedUnits", JSON.stringify(startedUnits));
+        if (typeof localStorage !== "undefined") {
+            localStorage.setItem("startedUnits", JSON.stringify(Array.from(set)));
         }
-    } catch { /* ignore */ }
+    } catch {
+        /* quota / private mode — in-memory cache still reflects the mark */
+    }
 };

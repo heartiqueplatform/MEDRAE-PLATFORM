@@ -1,5 +1,4 @@
-"use client";
-
+import { memo } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -26,7 +25,7 @@ export interface TwoMonthTierCardProps {
     onOpenInfo: () => void;
 }
 
-export function TwoMonthTierCard({
+export const TwoMonthTierCard = memo(function TwoMonthTierCard({
     tier,
     index,
     hasActivePlan,
@@ -137,4 +136,4 @@ export function TwoMonthTierCard({
             </Card>
         </motion.div>
     );
-}
+});

@@ -1,7 +1,8 @@
 "use client";
 
-import { motion } from "framer-motion";
-import { SearchX, Sparkles, RefreshCw } from "lucide-react";
+import { useRef } from "react";
+import { motion, useInView } from "framer-motion";
+import { SearchX, Sparkles, RefreshCw, type LucideIcon } from "lucide-react";
 
 type Variant = "filter" | "search" | "updating";
 
@@ -13,7 +14,7 @@ interface Props {
     onReset: () => void;
 }
 
-const COPY: Record<Variant, { icon: typeof SearchX; title: string; sub: string; cta: string }> = {
+const COPY: Record<Variant, { icon: LucideIcon; title: string; sub: string; cta: string }> = {
     filter: {
         icon: SearchX,
         title: "Nothing here yet",
@@ -23,7 +24,7 @@ const COPY: Record<Variant, { icon: typeof SearchX; title: string; sub: string; 
     search: {
         icon: SearchX,
         title: "No results",
-        sub: "",  // filled in dynamically with the query
+        sub: "Try a different keyword.",
         cta: "Clear search",
     },
     updating: {
@@ -42,6 +43,11 @@ export function EmptyState({ variant, query, onReset }: Props) {
             ? `Nothing matched "${query}". Try a different word.`
             : sub;
 
+    // Pause the infinite pulse when the empty state is off-screen.
+    // Framer-motion's useInView uses IntersectionObserver under the hood.
+    const iconWrapRef = useRef<HTMLDivElement>(null);
+    const inView = useInView(iconWrapRef, { margin: "50px" });
+
     return (
         <motion.div
             initial={{ opacity: 0, y: 12 }}
@@ -50,11 +56,15 @@ export function EmptyState({ variant, query, onReset }: Props) {
             className="flex flex-col items-center justify-center text-center py-14 px-6 select-none"
         >
             {/* ── Icon bubble — animated pulse ring ── */}
-            <div className="relative mb-5">
+            <div ref={iconWrapRef} className="relative mb-5">
                 <span className="absolute inset-0 rounded-full bg-blue-500/15 blur-xl scale-150 pointer-events-none" />
                 <motion.div
-                    animate={{ scale: [1, 1.06, 1] }}
-                    transition={{ duration: 2.4, repeat: Infinity, ease: "easeInOut" }}
+                    animate={inView ? { scale: [1, 1.06, 1] } : { scale: 1 }}
+                    transition={
+                        inView
+                            ? { duration: 2.4, repeat: Infinity, ease: "easeInOut" }
+                            : { duration: 0.2 }
+                    }
                     className="relative w-16 h-16 rounded-2xl
                         bg-gradient-to-br from-blue-500 to-indigo-600
                         flex items-center justify-center shadow-lg shadow-blue-500/25"
@@ -75,6 +85,7 @@ export function EmptyState({ variant, query, onReset }: Props) {
 
             {/* ── CTA ── */}
             <button
+                type="button"
                 onClick={() => {
                     if (navigator.vibrate) navigator.vibrate(20);
                     onReset();

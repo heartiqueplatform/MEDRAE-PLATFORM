@@ -1,57 +1,158 @@
-"use client";
-
 import { TermsButton } from "@/components/ui/TermsButton";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { supabase } from "@/lib/supabaseClient";
 import { useNavigate } from "react-router-dom";
 import { toast } from "react-hot-toast";
 import {
-    ChevronLeft,
-    FileText,
-    Phone,
-    Tag,
-    CheckCircle,
-    DollarSign,
-    MapPin,
-    Truck,
-    Image as ImageIcon,
-    Loader2,
-    Lock,
-    Sparkles,
-    X,
+    ChevronLeft, FileText, Phone, Tag, CheckCircle, DollarSign,
+    MapPin, Truck, Image as ImageIcon, Loader2, Lock, Sparkles, X,
 } from "lucide-react";
 import { playSound } from "@/lib/soundManager";
+import { haptic } from "@/lib/haptics";
 import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
+    Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
+import { useAuth } from "@/context/AuthProvider";
+
 const CLOUDINARY_CLOUD_NAME = "dpj5vprwf";
 const CLOUDINARY_UPLOAD_PRESET = "medrae-market";
+const UPLOAD_TIMEOUT_MS = 30_000;
+const SUB_CACHE_TTL_MS = 5 * 60 * 1000;
 
 /* ------------------------------------------------------------------ */
-/*  Tap helper                                                        */
+/*  Tap helper — haptic() via existing lib, wrapped                    */
 /* ------------------------------------------------------------------ */
-
-const vibrate = (p: number | number[] = 12) => {
-    if (typeof navigator !== "undefined" && "vibrate" in navigator) navigator.vibrate(p);
-};
 
 const tap = (type: "light" | "success" | "warning" = "light") => {
-    playSound("ui-tap");
-    if (type === "success") vibrate([15, 30, 15]);
-    else if (type === "warning") vibrate(40);
-    else vibrate(12);
+    try { playSound("ui-tap"); } catch { }
+    try {
+        if (type === "success") haptic(30);
+        else if (type === "warning") haptic(40);
+        else haptic(12);
+    } catch { }
 };
+
+/* ------------------------------------------------------------------ */
+/*  Subscription cache (user-scoped, TTL, fail-open)                   */
+/* ------------------------------------------------------------------ */
+
+interface SubCache { isPremium: boolean; ts: number; }
+
+function subKey(userId: string): string {
+    return `sub_premium_v1_${userId}`;
+}
+
+function readSubCache(userId: string): SubCache | null {
+    try {
+        const raw = localStorage.getItem(subKey(userId));
+        if (!raw) return null;
+        const parsed = JSON.parse(raw) as SubCache;
+        if (!parsed || typeof parsed.ts !== "number") return null;
+        if (Date.now() - parsed.ts > SUB_CACHE_TTL_MS) {
+            localStorage.removeItem(subKey(userId));
+            return null;
+        }
+        return parsed;
+    } catch { return null; }
+}
+
+function writeSubCache(userId: string, isPremium: boolean): void {
+    try {
+        localStorage.setItem(subKey(userId), JSON.stringify({ isPremium, ts: Date.now() }));
+    } catch { }
+}
+
+const inflightSubCheck = new Map<string, Promise<boolean>>();
+
+async function checkPremium(userId: string): Promise<boolean> {
+    const existing = inflightSubCheck.get(userId);
+    if (existing) return existing;
+
+    const p = (async () => {
+        const { data, error } = await supabase
+            .from("subscriptions")
+            .select("plan_type, is_active, expires_at")
+            .eq("user_id", userId)
+            .maybeSingle();
+
+        if (error) return false;
+        if (!data) return false;
+        const isPaid = data.plan_type === "pro" || data.plan_type === "premium";
+        const isActive = data.is_active === true;
+        const expiry = data.expires_at ? new Date(data.expires_at) : null;
+        const notExpired = expiry ? expiry > new Date() : true;
+        return isPaid && isActive && notExpired;
+    })().finally(() => inflightSubCheck.delete(userId));
+
+    inflightSubCheck.set(userId, p);
+    return p;
+}
+
+/* ------------------------------------------------------------------ */
+/*  Cloudinary upload with timeout + abort                            */
+/* ------------------------------------------------------------------ */
+
+async function uploadToCloudinary(file: File, signal: AbortSignal): Promise<string> {
+    const formData = new FormData();
+    formData.append("file", file);
+    formData.append("upload_preset", CLOUDINARY_UPLOAD_PRESET);
+    formData.append("folder", "medrae/market");
+
+    const timeoutId = setTimeout(() => {
+        // fire abort on timeout
+        try { (signal as any).__abort?.(); } catch { }
+    }, UPLOAD_TIMEOUT_MS);
+
+    const controller = new AbortController();
+    const onAbort = () => controller.abort();
+    signal.addEventListener("abort", onAbort);
+
+    const race = new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error("timeout")), UPLOAD_TIMEOUT_MS)
+    );
+
+    try {
+        const response = await Promise.race([
+            fetch(
+                `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/image/upload`,
+                { method: "POST", body: formData, signal: controller.signal }
+            ),
+            race,
+        ]) as Response;
+
+        if (!response.ok) {
+            let errorMessage = "Image upload failed.";
+            try {
+                const error = await response.json();
+                errorMessage = error?.error?.message || "Image upload failed.";
+            } catch { }
+            throw new Error(errorMessage);
+        }
+
+        const data = await response.json();
+        if (!data?.secure_url) throw new Error("Image uploaded but no image URL was returned.");
+        return data.secure_url;
+    } catch (err: any) {
+        if (err?.name === "AbortError") throw new Error("Upload cancelled.");
+        if (err?.message === "timeout") throw new Error("Upload timed out. Please check your connection.");
+        throw err;
+    } finally {
+        clearTimeout(timeoutId);
+        signal.removeEventListener("abort", onAbort);
+    }
+}
 
 /* ------------------------------------------------------------------ */
 /*  Main                                                              */
 /* ------------------------------------------------------------------ */
 
-export default function CreateListingPage({ user, profile }: any) {
+export default function CreateListingPage({ user: userProp, profile: profileProp }: any) {
     const navigate = useNavigate();
+    const { user: authUser } = useAuth();
+
+    // Prefer AuthProvider; fall back to props (parent compatibility)
+    const user = authUser ?? userProp;
+    const profile = profileProp;
 
     const [isPremium, setIsPremium] = useState(false);
     const [checkingSub, setCheckingSub] = useState(true);
@@ -73,9 +174,7 @@ export default function CreateListingPage({ user, profile }: any) {
     const [uploadingImage, setUploadingImage] = useState(false);
 
     const [expiresAt, setExpiresAt] = useState("");
-    const [whatsappNumber, setWhatsappNumber] = useState(
-        profile?.phone || "+254"
-    );
+    const [whatsappNumber, setWhatsappNumber] = useState(profile?.phone || "+254");
 
     const [loading, setLoading] = useState(false);
     const [uploadProgress, setUploadProgress] = useState("");
@@ -88,63 +187,57 @@ export default function CreateListingPage({ user, profile }: any) {
     const imagesRef = useRef<HTMLLabelElement>(null);
     const expiresAtRef = useRef<HTMLInputElement>(null);
 
-    /* Cloudinary upload */
-    const uploadToCloudinary = async (file: File): Promise<string> => {
-        const formData = new FormData();
-        formData.append("file", file);
-        formData.append("upload_preset", CLOUDINARY_UPLOAD_PRESET);
-        formData.append("folder", "medrae/market");
-
-        const response = await fetch(
-            `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/image/upload`,
-            { method: "POST", body: formData }
-        );
-
-        if (!response.ok) {
-            let errorMessage = "Image upload failed.";
-            try {
-                const error = await response.json();
-                errorMessage = error?.error?.message || "Image upload failed.";
-            } catch { }
-            throw new Error(errorMessage);
-        }
-
-        const data = await response.json();
-        if (!data?.secure_url) {
-            throw new Error("Image uploaded but no image URL was returned.");
-        }
-        return data.secure_url;
-    };
+    const mountedRef = useRef(true);
+    const abortRef = useRef<AbortController>(new AbortController());
 
     useEffect(() => {
-        const checkSubscription = async () => {
-            if (!user?.id) {
-                setCheckingSub(false);
-                return;
-            }
-            try {
-                const { data: sub, error } = await supabase
-                    .from("subscriptions")
-                    .select("plan_type, is_active, expires_at")
-                    .eq("user_id", user.id)
-                    .maybeSingle();
-
-                if (sub && !error) {
-                    const now = new Date();
-                    const expiry = sub.expires_at ? new Date(sub.expires_at) : null;
-                    const isPaid = sub.plan_type === "pro" || sub.plan_type === "premium";
-                    const isActive = sub.is_active === true;
-                    const notExpired = expiry ? expiry > now : true;
-                    if (isPaid && isActive && notExpired) setIsPremium(true);
-                }
-            } catch (err) {
-                console.error("Subscription check failed", err);
-            } finally {
-                setCheckingSub(false);
-            }
+        mountedRef.current = true;
+        abortRef.current = new AbortController();
+        return () => {
+            mountedRef.current = false;
+            try { abortRef.current.abort(); } catch { }
+            // revoke any remaining blob previews
+            imagePreviews.forEach((u) => { try { URL.revokeObjectURL(u); } catch { } });
         };
-        checkSubscription();
-    }, [user]);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+
+    /* ── Subscription check: cache-first, fail-open ── */
+    useEffect(() => {
+        const uid = user?.id;
+        if (!uid) { setCheckingSub(false); setIsPremium(false); return; }
+
+        const cached = readSubCache(uid);
+        if (cached) {
+            setIsPremium(cached.isPremium);
+            setCheckingSub(false);
+            if (Date.now() - cached.ts > 60_000) {
+                // stale-ish: quietly refresh in background
+                checkPremium(uid).then((ok) => {
+                    if (!mountedRef.current) return;
+                    setIsPremium(ok);
+                    writeSubCache(uid, ok);
+                }).catch(() => { });
+            }
+            return;
+        }
+
+        let cancelled = false;
+        setCheckingSub(true);
+        checkPremium(uid).then((ok) => {
+            if (cancelled) return;
+            setIsPremium(ok);
+            writeSubCache(uid, ok);
+        }).catch(() => {
+            // fail-open: if check errors, we don't block the form.
+            if (cancelled) return;
+            setIsPremium(true);
+        }).finally(() => {
+            if (!cancelled) setCheckingSub(false);
+        });
+
+        return () => { cancelled = true; };
+    }, [user?.id]);
 
     useEffect(() => {
         if (!user || !profile) {
@@ -153,14 +246,14 @@ export default function CreateListingPage({ user, profile }: any) {
         }
     }, [user, profile, navigate]);
 
-    const clearError = (field: string) => {
+    const clearError = useCallback((field: string) => {
         setErrors((prev) => {
             if (!prev[field]) return prev;
             const updated = { ...prev };
             delete updated[field];
             return updated;
         });
-    };
+    }, []);
 
     const validateForm = () => {
         const newErrors: Record<string, string> = {};
@@ -170,27 +263,22 @@ export default function CreateListingPage({ user, profile }: any) {
         const cleanPrice = price.trim();
 
         if (!cleanTitle) newErrors.title = "Please enter a title for your item.";
-        else if (cleanTitle.length < 3)
-            newErrors.title = "The item title must be at least 3 characters.";
+        else if (cleanTitle.length < 3) newErrors.title = "The item title must be at least 3 characters.";
 
         if (!cleanWhatsapp || cleanWhatsapp === "+254")
-            newErrors.whatsapp =
-                "Please enter your WhatsApp number so buyers can contact you.";
+            newErrors.whatsapp = "Please enter your WhatsApp number so buyers can contact you.";
         else if (!/^\+254\d{9}$/.test(cleanWhatsapp))
-            newErrors.whatsapp =
-                "Please enter a valid Kenyan number, e.g. +254712345678.";
+            newErrors.whatsapp = "Please enter a valid Kenyan number, e.g. +254712345678.";
 
-        if (!cleanDescription)
-            newErrors.description = "Please describe the item you are selling.";
+        if (!cleanDescription) newErrors.description = "Please describe the item you are selling.";
         else if (cleanDescription.length < 10)
-            newErrors.description =
-                "Please provide a little more detail about the item.";
+            newErrors.description = "Please provide a little more detail about the item.";
 
         if (!cleanPrice) newErrors.price = "Please enter a price for your item.";
         else {
-            const numericPrice = Number(cleanPrice);
-            if (!Number.isFinite(numericPrice)) newErrors.price = "Please enter a valid price.";
-            else if (numericPrice <= 0) newErrors.price = "Price must be greater than KES 0.";
+            const n = Number(cleanPrice);
+            if (!Number.isFinite(n)) newErrors.price = "Please enter a valid price.";
+            else if (n <= 0) newErrors.price = "Price must be greater than KES 0.";
         }
 
         if (images.length === 0)
@@ -208,25 +296,17 @@ export default function CreateListingPage({ user, profile }: any) {
     };
 
     const focusFirstError = (validationErrors: Record<string, string>) => {
-        const errorOrder = ["title", "whatsapp", "description", "price", "images", "expiresAt"];
-        const firstError = errorOrder.find((field) => validationErrors[field]);
-        if (!firstError) return;
-
+        const order = ["title", "whatsapp", "description", "price", "images", "expiresAt"];
+        const first = order.find((f) => validationErrors[f]);
+        if (!first) return;
         const refs: Record<string, React.RefObject<any>> = {
-            title: titleRef,
-            whatsapp: whatsappRef,
-            description: descriptionRef,
-            price: priceRef,
-            images: imagesRef,
-            expiresAt: expiresAtRef,
+            title: titleRef, whatsapp: whatsappRef, description: descriptionRef,
+            price: priceRef, images: imagesRef, expiresAt: expiresAtRef,
         };
-
-        const element = refs[firstError]?.current;
-        if (element) {
-            element.scrollIntoView({ behavior: "smooth", block: "center" });
-            setTimeout(() => {
-                if (typeof element.focus === "function") element.focus();
-            }, 400);
+        const el = refs[first]?.current;
+        if (el) {
+            el.scrollIntoView({ behavior: "smooth", block: "center" });
+            setTimeout(() => { if (typeof el.focus === "function") el.focus(); }, 400);
         }
     };
 
@@ -244,34 +324,30 @@ export default function CreateListingPage({ user, profile }: any) {
         const files = Array.from(e.target.files);
         if (files.length === 0) return;
 
-        const invalidFiles = files.filter((file) => !file.type.startsWith("image/"));
-        if (invalidFiles.length > 0) {
-            toast.error(`${invalidFiles.length} file(s) are not images. Please select image files only.`);
+        const invalid = files.filter((f) => !f.type.startsWith("image/"));
+        if (invalid.length > 0) {
+            toast.error(`${invalid.length} file(s) are not images. Please select image files only.`);
             e.target.value = "";
             return;
         }
-
-        const oversizedFiles = files.filter((file) => file.size > 5 * 1024 * 1024);
-        if (oversizedFiles.length > 0) {
-            toast.error(`${oversizedFiles.length} image(s) exceed 5MB. Please choose smaller images.`);
+        const oversized = files.filter((f) => f.size > 5 * 1024 * 1024);
+        if (oversized.length > 0) {
+            toast.error(`${oversized.length} image(s) exceed 5MB. Please choose smaller images.`);
             e.target.value = "";
             return;
         }
-
         if (files.length + images.length > 5) {
             const remaining = 5 - images.length;
-            toast.error(
-                remaining > 0
-                    ? `You can only add ${remaining} more photo(s). Maximum is 5 photos.`
-                    : "Maximum 5 photos allowed."
-            );
+            toast.error(remaining > 0
+                ? `You can only add ${remaining} more photo(s). Maximum is 5 photos.`
+                : "Maximum 5 photos allowed.");
             e.target.value = "";
             return;
         }
 
         tap();
         setImages((prev) => [...prev, ...files]);
-        const newPreviews = files.map((file) => URL.createObjectURL(file));
+        const newPreviews = files.map((f) => URL.createObjectURL(f));
         setImagePreviews((prev) => [...prev, ...newPreviews]);
         clearError("images");
         toast.success(`${files.length} image${files.length > 1 ? "s" : ""} selected.`);
@@ -281,7 +357,7 @@ export default function CreateListingPage({ user, profile }: any) {
     const removeImage = (indexToRemove: number) => {
         tap();
         const previewToRemove = imagePreviews[indexToRemove];
-        if (previewToRemove) URL.revokeObjectURL(previewToRemove);
+        if (previewToRemove) { try { URL.revokeObjectURL(previewToRemove); } catch { } }
 
         const updatedImages = images.filter((_, i) => i !== indexToRemove);
         const updatedPreviews = imagePreviews.filter((_, i) => i !== indexToRemove);
@@ -300,6 +376,7 @@ export default function CreateListingPage({ user, profile }: any) {
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
+        if (loading || uploadingImage) return;
 
         if (!user?.id || !profile?.name) {
             toast.error("Your account information is missing. Please log in again.");
@@ -317,7 +394,7 @@ export default function CreateListingPage({ user, profile }: any) {
         if (!Number.isFinite(parsedPrice) || parsedPrice <= 0) {
             const priceError = { price: "Please enter a valid price greater than KES 0." };
             setErrors(priceError);
-            toast.error(priceError.price);
+            toast.error(priceError.error ?? priceError.price);
             focusFirstError(priceError);
             return;
         }
@@ -328,22 +405,22 @@ export default function CreateListingPage({ user, profile }: any) {
 
         try {
             let imageUrls: string[] = [];
-
             if (images.length > 0) {
                 setUploadingImage(true);
                 setUploadProgress(`Preparing ${images.length} image${images.length > 1 ? "s" : ""}…`);
                 try {
                     for (let i = 0; i < images.length; i++) {
+                        if (!mountedRef.current) throw new Error("cancelled");
                         setUploadProgress(`Uploading image ${i + 1} of ${images.length}…`);
-                        const url = await uploadToCloudinary(images[i]);
+                        const url = await uploadToCloudinary(images[i], abortRef.current.signal);
                         imageUrls.push(url);
-                        setUploadedUrls([...imageUrls]);
+                        if (mountedRef.current) setUploadedUrls([...imageUrls]);
                     }
                     toast.success("All images uploaded successfully!");
                 } catch (error: any) {
                     console.error("Upload error:", error);
-                    const uploadMessage = error?.message || "Failed to upload one or more images.";
-                    toast.error(`Image upload failed: ${uploadMessage}`);
+                    const msg = error?.message || "Failed to upload one or more images.";
+                    toast.error(`Image upload failed: ${msg}`);
                     setUploadProgress("");
                     setUploadingImage(false);
                     setLoading(false);
@@ -354,9 +431,7 @@ export default function CreateListingPage({ user, profile }: any) {
             }
 
             if (imageUrls.length === 0) {
-                const imageError = {
-                    images: "Your photos were not uploaded. Please add at least one image and try again.",
-                };
+                const imageError = { images: "Your photos were not uploaded. Please add at least one image and try again." };
                 setErrors(imageError);
                 toast.error(imageError.images);
                 setLoading(false);
@@ -366,37 +441,34 @@ export default function CreateListingPage({ user, profile }: any) {
             }
 
             setUploadProgress("Saving listing…");
-
             const finalExpiry = expiresAt ? new Date(`${expiresAt}T23:59:59`) : null;
 
             const { data: listingData, error: listingError } = await supabase
                 .from("market_listings")
-                .insert([
-                    {
-                        title: title.trim(),
-                        description: description.trim(),
-                        category,
-                        subcategory: subcategory.trim() || null,
-                        condition,
-                        price: parsedPrice,
-                        negotiable,
-                        seller_id: user.id,
-                        seller_name: profile.name,
-                        seller_username: profile.username || null,
-                        seller_phone: whatsappNumber.trim(),
-                        seller_role: profile.role,
-                        seller_institution: profile.institution || null,
-                        seller_county: profile.county || null,
-                        seller_avatar: profile.avatar_url || null,
-                        meeting_location: meetingLocation.trim(),
-                        delivery_available: deliveryAvailable,
-                        thumbnail_url: imageUrls[0],
-                        image_urls: imageUrls,
-                        status: "active",
-                        is_approved: true,
-                        expires_at: finalExpiry,
-                    },
-                ])
+                .insert([{
+                    title: title.trim(),
+                    description: description.trim(),
+                    category,
+                    subcategory: subcategory.trim() || null,
+                    condition,
+                    price: parsedPrice,
+                    negotiable,
+                    seller_id: user.id,
+                    seller_name: profile.name,
+                    seller_username: profile.username || null,
+                    seller_phone: whatsappNumber.trim(),
+                    seller_role: profile.role,
+                    seller_institution: profile.institution || null,
+                    seller_county: profile.county || null,
+                    seller_avatar: profile.avatar_url || null,
+                    meeting_location: meetingLocation.trim(),
+                    delivery_available: deliveryAvailable,
+                    thumbnail_url: imageUrls[0],
+                    image_urls: imageUrls,
+                    status: "active",
+                    is_approved: true,
+                    expires_at: finalExpiry,
+                }])
                 .select()
                 .single();
 
@@ -408,15 +480,11 @@ export default function CreateListingPage({ user, profile }: any) {
             setUploadProgress("Logging activity…");
             const { error: activityError } = await supabase
                 .from("market_activity")
-                .insert({
-                    listing_id: listingData.id,
-                    user_id: user.id,
-                    action: "create",
-                });
+                .insert({ listing_id: listingData.id, user_id: user.id, action: "create" });
+            if (activityError) console.warn("Activity logging failed:", activityError);
 
-            if (activityError) {
-                console.warn("Activity logging failed:", activityError);
-            }
+            // revoke previews after success
+            imagePreviews.forEach((u) => { try { URL.revokeObjectURL(u); } catch { } });
 
             setUploadProgress("");
             toast.success("Listing uploaded successfully!");
@@ -426,9 +494,11 @@ export default function CreateListingPage({ user, profile }: any) {
             const message = err?.message || "Something went wrong while creating your listing.";
             toast.error(`Couldn't create listing: ${message}`);
         } finally {
-            setLoading(false);
-            setUploadProgress("");
-            setUploadingImage(false);
+            if (mountedRef.current) {
+                setLoading(false);
+                setUploadProgress("");
+                setUploadingImage(false);
+            }
         }
     };
 
@@ -438,30 +508,21 @@ export default function CreateListingPage({ user, profile }: any) {
     };
 
     const inputErrorClass = (field: string) =>
-        errors[field]
-            ? "ring-2 ring-rose-500 bg-rose-50 dark:bg-rose-400/10"
-            : "";
+        errors[field] ? "ring-2 ring-rose-500 bg-rose-50 dark:bg-rose-400/10" : "";
 
     return (
         <div className="fixed inset-0 flex flex-col bg-slate-50 dark:bg-[#0d1117]">
-            {/* ── Header ──────────────────────────────────────── */}
-            <header className="shrink-0 flex items-center gap-2 px-2 h-14
-                               bg-white dark:bg-[#0d1117]
-                            border-0
-                               z-30 safe-top">
+            <header className="shrink-0 flex items-center gap-2 px-2 h-14 bg-white dark:bg-[#0d1117] border-0 z-30 safe-top">
                 <button
                     onClick={handleBack}
                     aria-label="Back to dashboard"
-                    className="h-10 w-10 rounded-full flex items-center justify-center
-                               text-slate-700 dark:text-slate-200
-                               active:bg-slate-100 dark:active:bg-white/5"
+                    className="h-10 w-10 rounded-full flex items-center justify-center text-slate-700 dark:text-slate-200 active:bg-slate-100 dark:active:bg-white/5"
                     style={{ touchAction: "manipulation" }}
                 >
                     <ChevronLeft className="h-5 w-5" strokeWidth={2.5} />
                 </button>
                 <div className="flex-1 min-w-0">
-                    <h1 className="text-base font-bold leading-tight truncate
-                                   text-slate-900 dark:text-white">
+                    <h1 className="text-base font-bold leading-tight truncate text-slate-900 dark:text-white">
                         New listing
                     </h1>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-tight truncate">
@@ -470,65 +531,38 @@ export default function CreateListingPage({ user, profile }: any) {
                 </div>
             </header>
 
-            {/* ── Body ────────────────────────────────────────── */}
             <main className="flex-1 min-h-0 overflow-y-auto no-scrollbar">
                 <form
+                    id="create-listing-form"
                     onSubmit={handleSubmit}
                     className="w-full max-w-2xl mx-auto px-4 py-4 pb-32 space-y-3 safe-bottom"
                     noValidate
                 >
-                    {/* Basic info */}
                     <FormSection icon={FileText} label="Basic info">
-                        <Field
-                            label="Item title"
-                            required
-                            error={errors.title}
-                        >
+                        <Field label="Item title" required error={errors.title}>
                             <input
                                 ref={titleRef}
                                 type="text"
-                                className={`w-full h-11 rounded-xl border-0 outline-none
-                                            bg-slate-50 dark:bg-[#0d1117]
-                                            px-3.5 text-sm
-                                            text-slate-900 dark:text-white
-                                            placeholder:text-slate-400 dark:placeholder:text-slate-500
-                                            focus:ring-2 focus:ring-blue-500/40
-                                            ${inputErrorClass("title")}`}
+                                className={`w-full h-11 rounded-xl border-0 outline-none bg-slate-50 dark:bg-[#0d1117] px-3.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:ring-2 focus:ring-blue-500/40 ${inputErrorClass("title")}`}
                                 value={title}
-                                onChange={(e) => {
-                                    setTitle(e.target.value);
-                                    clearError("title");
-                                }}
+                                onChange={(e) => { setTitle(e.target.value); clearError("title"); }}
                                 placeholder="e.g. Littmann Classic III Stethoscope"
                                 aria-invalid={!!errors.title}
                                 style={{ touchAction: "manipulation" }}
                             />
                         </Field>
 
-                        <Field
-                            label="WhatsApp number"
-                            required
-                            error={errors.whatsapp}
-                        >
+                        <Field label="WhatsApp number" required error={errors.whatsapp}>
                             <div className="relative">
-                                <Phone className="absolute left-3.5 top-1/2 -translate-y-1/2
-                                                  h-4 w-4 text-slate-400 dark:text-slate-500 pointer-events-none" />
+                                <Phone className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 dark:text-slate-500 pointer-events-none" />
                                 <input
                                     ref={whatsappRef}
                                     type="tel"
-                                    className={`w-full h-11 rounded-xl border-0 outline-none
-                                                bg-slate-50 dark:bg-[#0d1117]
-                                                pl-10 pr-3.5 text-sm
-                                                text-slate-900 dark:text-white
-                                                placeholder:text-slate-400 dark:placeholder:text-slate-500
-                                                focus:ring-2 focus:ring-blue-500/40
-                                                ${inputErrorClass("whatsapp")}`}
+                                    className={`w-full h-11 rounded-xl border-0 outline-none bg-slate-50 dark:bg-[#0d1117] pl-10 pr-3.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:ring-2 focus:ring-blue-500/40 ${inputErrorClass("whatsapp")}`}
                                     value={whatsappNumber}
                                     onChange={(e) => {
                                         let val = e.target.value.replace(/[^\d+]/g, "");
-                                        if (!val.startsWith("+254")) {
-                                            val = "+254" + val.replace(/^(\+?254)?/, "");
-                                        }
+                                        if (!val.startsWith("+254")) val = "+254" + val.replace(/^(\+?254)?/, "");
                                         val = val.slice(0, 13);
                                         setWhatsappNumber(val);
                                         clearError("whatsapp");
@@ -540,27 +574,13 @@ export default function CreateListingPage({ user, profile }: any) {
                             </div>
                         </Field>
 
-                        <Field
-                            label="Description"
-                            required
-                            error={errors.description}
-                            hint={`${description.length} characters`}
-                        >
+                        <Field label="Description" required error={errors.description} hint={`${description.length} characters`}>
                             <textarea
                                 ref={descriptionRef}
                                 rows={4}
-                                className={`w-full rounded-xl border-0 outline-none resize-none
-                                            bg-slate-50 dark:bg-[#0d1117]
-                                            px-3.5 py-2.5 text-sm
-                                            text-slate-900 dark:text-white
-                                            placeholder:text-slate-400 dark:placeholder:text-slate-500
-                                            focus:ring-2 focus:ring-blue-500/40
-                                            ${inputErrorClass("description")}`}
+                                className={`w-full rounded-xl border-0 outline-none resize-none bg-slate-50 dark:bg-[#0d1117] px-3.5 py-2.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:ring-2 focus:ring-blue-500/40 ${inputErrorClass("description")}`}
                                 value={description}
-                                onChange={(e) => {
-                                    setDescription(e.target.value);
-                                    clearError("description");
-                                }}
+                                onChange={(e) => { setDescription(e.target.value); clearError("description"); }}
                                 placeholder="Provide details about condition, size, or edition…"
                                 aria-invalid={!!errors.description}
                                 style={{ touchAction: "manipulation" }}
@@ -568,41 +588,19 @@ export default function CreateListingPage({ user, profile }: any) {
                         </Field>
                     </FormSection>
 
-                    {/* Pricing */}
                     <FormSection icon={Tag} label="Pricing & category">
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <Field label="Category">
                                 <Select value={category} onValueChange={setCategory}>
-                                    <SelectTrigger
-                                        className="h-11 rounded-xl border-0
-                       bg-slate-50 dark:bg-[#0d1117]
-                       text-sm font-semibold
-                       text-slate-900 dark:text-white
-                       px-3
-                       focus:ring-2 focus:ring-blue-500/40"
-                                    >
+                                    <SelectTrigger className="h-11 rounded-xl border-0 bg-slate-50 dark:bg-[#0d1117] text-sm font-semibold text-slate-900 dark:text-white px-3 focus:ring-2 focus:ring-blue-500/40">
                                         <SelectValue placeholder="Choose a category" />
                                     </SelectTrigger>
-                                    <SelectContent
-                                        className="rounded-xl
-                       bg-white dark:bg-[#161b22]
-                       border-slate-200/70 dark:border-white/[0.06]"
-                                    >
-                                        <SelectItem value="textbook" className="text-[13px] font-semibold">
-                                            Textbook
-                                        </SelectItem>
-                                        <SelectItem value="equipment" className="text-[13px] font-semibold">
-                                            Equipment
-                                        </SelectItem>
-                                        <SelectItem value="uniform" className="text-[13px] font-semibold">
-                                            Uniform
-                                        </SelectItem>
-                                        <SelectItem value="hostel_item" className="text-[13px] font-semibold">
-                                            Hostel item
-                                        </SelectItem>
-                                        <SelectItem value="nck_material" className="text-[13px] font-semibold">
-                                            NCK material
-                                        </SelectItem>
+                                    <SelectContent className="rounded-xl bg-white dark:bg-[#161b22] border-slate-200/70 dark:border-white/[0.06]">
+                                        <SelectItem value="textbook" className="text-[13px] font-semibold">Textbook</SelectItem>
+                                        <SelectItem value="equipment" className="text-[13px] font-semibold">Equipment</SelectItem>
+                                        <SelectItem value="uniform" className="text-[13px] font-semibold">Uniform</SelectItem>
+                                        <SelectItem value="hostel_item" className="text-[13px] font-semibold">Hostel item</SelectItem>
+                                        <SelectItem value="nck_material" className="text-[13px] font-semibold">NCK material</SelectItem>
                                     </SelectContent>
                                 </Select>
                             </Field>
@@ -610,12 +608,7 @@ export default function CreateListingPage({ user, profile }: any) {
                             <Field label="Subcategory (optional)">
                                 <input
                                     type="text"
-                                    className="w-full h-11 rounded-xl border-0 outline-none
-                                               bg-slate-50 dark:bg-[#0d1117]
-                                               px-3.5 text-sm
-                                               text-slate-900 dark:text-white
-                                               placeholder:text-slate-400 dark:placeholder:text-slate-500
-                                               focus:ring-2 focus:ring-blue-500/40"
+                                    className="w-full h-11 rounded-xl border-0 outline-none bg-slate-50 dark:bg-[#0d1117] px-3.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:ring-2 focus:ring-blue-500/40"
                                     value={subcategory}
                                     onChange={(e) => setSubcategory(e.target.value)}
                                     placeholder="e.g. Midwifery, Surgery"
@@ -625,62 +618,29 @@ export default function CreateListingPage({ user, profile }: any) {
 
                             <Field label="Condition">
                                 <Select value={condition} onValueChange={setCondition}>
-                                    <SelectTrigger
-                                        className="h-11 rounded-xl border-0
-                       bg-slate-50 dark:bg-[#0d1117]
-                       text-sm font-semibold
-                       text-slate-900 dark:text-white
-                       px-3
-                       focus:ring-2 focus:ring-blue-500/40"
-                                    >
+                                    <SelectTrigger className="h-11 rounded-xl border-0 bg-slate-50 dark:bg-[#0d1117] text-sm font-semibold text-slate-900 dark:text-white px-3 focus:ring-2 focus:ring-blue-500/40">
                                         <SelectValue placeholder="Choose a condition" />
                                     </SelectTrigger>
-                                    <SelectContent
-                                        className="rounded-xl
-                       bg-white dark:bg-[#161b22]
-                       border-slate-200/70 dark:border-white/[0.06]"
-                                    >
-                                        <SelectItem value="new" className="text-[13px] font-semibold">
-                                            New
-                                        </SelectItem>
-                                        <SelectItem value="like_new" className="text-[13px] font-semibold">
-                                            Like new
-                                        </SelectItem>
-                                        <SelectItem value="good" className="text-[13px] font-semibold">
-                                            Good
-                                        </SelectItem>
-                                        <SelectItem value="fair" className="text-[13px] font-semibold">
-                                            Fair
-                                        </SelectItem>
+                                    <SelectContent className="rounded-xl bg-white dark:bg-[#161b22] border-slate-200/70 dark:border-white/[0.06]">
+                                        <SelectItem value="new" className="text-[13px] font-semibold">New</SelectItem>
+                                        <SelectItem value="like_new" className="text-[13px] font-semibold">Like new</SelectItem>
+                                        <SelectItem value="good" className="text-[13px] font-semibold">Good</SelectItem>
+                                        <SelectItem value="fair" className="text-[13px] font-semibold">Fair</SelectItem>
                                     </SelectContent>
                                 </Select>
                             </Field>
 
-                            <Field
-                                label="Price (KES)"
-                                required
-                                error={errors.price}
-                            >
+                            <Field label="Price (KES)" required error={errors.price}>
                                 <div className="relative">
-                                    <DollarSign className="absolute left-3.5 top-1/2 -translate-y-1/2
-                                                          h-4 w-4 text-slate-400 dark:text-slate-500 pointer-events-none" />
+                                    <DollarSign className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 dark:text-slate-500 pointer-events-none" />
                                     <input
                                         ref={priceRef}
                                         type="number"
                                         min="1"
                                         step="1"
-                                        className={`w-full h-11 rounded-xl border-0 outline-none
-                                                    bg-slate-50 dark:bg-[#0d1117]
-                                                    pl-10 pr-3.5 text-sm tabular-nums
-                                                    text-slate-900 dark:text-white
-                                                    placeholder:text-slate-400 dark:placeholder:text-slate-500
-                                                    focus:ring-2 focus:ring-blue-500/40
-                                                    ${inputErrorClass("price")}`}
+                                        className={`w-full h-11 rounded-xl border-0 outline-none bg-slate-50 dark:bg-[#0d1117] pl-10 pr-3.5 text-sm tabular-nums text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:ring-2 focus:ring-blue-500/40 ${inputErrorClass("price")}`}
                                         value={price}
-                                        onChange={(e) => {
-                                            setPrice(e.target.value);
-                                            clearError("price");
-                                        }}
+                                        onChange={(e) => { setPrice(e.target.value); clearError("price"); }}
                                         placeholder="e.g. 1500"
                                         aria-invalid={!!errors.price}
                                         style={{ touchAction: "manipulation" }}
@@ -689,24 +649,14 @@ export default function CreateListingPage({ user, profile }: any) {
                             </Field>
                         </div>
 
-                        <Toggle
-                            checked={negotiable}
-                            onChange={setNegotiable}
-                            label="Price is negotiable"
-                        />
+                        <Toggle checked={negotiable} onChange={setNegotiable} label="Price is negotiable" />
                     </FormSection>
 
-                    {/* Logistics */}
                     <FormSection icon={MapPin} label="Logistics">
                         <Field label="Meeting location">
                             <input
                                 type="text"
-                                className="w-full h-11 rounded-xl border-0 outline-none
-                                           bg-slate-50 dark:bg-[#0d1117]
-                                           px-3.5 text-sm
-                                           text-slate-900 dark:text-white
-                                           placeholder:text-slate-400 dark:placeholder:text-slate-500
-                                           focus:ring-2 focus:ring-blue-500/40"
+                                className="w-full h-11 rounded-xl border-0 outline-none bg-slate-50 dark:bg-[#0d1117] px-3.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:ring-2 focus:ring-blue-500/40"
                                 value={meetingLocation}
                                 onChange={(e) => setMeetingLocation(e.target.value)}
                                 placeholder="e.g. School Library, Main Gate"
@@ -721,47 +671,28 @@ export default function CreateListingPage({ user, profile }: any) {
                             icon={<Truck className="h-3.5 w-3.5" />}
                         />
 
-                        <Field
-                            label="Expiry date (optional)"
-                            error={errors.expiresAt}
-                            hint={!errors.expiresAt ? "Leave empty to keep active indefinitely" : undefined}
-                        >
+                        <Field label="Expiry date (optional)" error={errors.expiresAt}
+                            hint={!errors.expiresAt ? "Leave empty to keep active indefinitely" : undefined}>
                             <input
                                 ref={expiresAtRef}
                                 type="date"
-                                min={new Date().toISOString().split("T")[0]}
-                                className={`w-full h-11 rounded-xl border-0 outline-none
-                                            bg-slate-50 dark:bg-[#0d1117]
-                                            px-3 text-sm
-                                            text-slate-900 dark:text-white
-                                            focus:ring-2 focus:ring-blue-500/40
-                                            ${inputErrorClass("expiresAt")}`}
+                                min={new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().split("T")[0]}
+                                className={`w-full h-11 rounded-xl border-0 outline-none bg-slate-50 dark:bg-[#0d1117] px-3 text-sm text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500/40 ${inputErrorClass("expiresAt")}`}
                                 value={expiresAt}
-                                onChange={(e) => {
-                                    setExpiresAt(e.target.value);
-                                    clearError("expiresAt");
-                                }}
+                                onChange={(e) => { setExpiresAt(e.target.value); clearError("expiresAt"); }}
                                 aria-invalid={!!errors.expiresAt}
                                 style={{ touchAction: "manipulation" }}
                             />
                         </Field>
                     </FormSection>
 
-                    {/* Media */}
                     <FormSection icon={ImageIcon} label="Photos (max 5)">
                         <label
                             ref={imagesRef}
-                            className={`flex flex-col items-center justify-center
-                                        w-full rounded-xl p-6 min-h-[110px]
-                                        bg-slate-50 dark:bg-[#0d1117]
-                                        cursor-pointer
-                                        active:scale-[0.99] transition-transform
-                                        ${errors.images ? "ring-2 ring-rose-500 bg-rose-50 dark:bg-rose-400/10" : ""}`}
+                            className={`flex flex-col items-center justify-center w-full rounded-xl p-6 min-h-[110px] bg-slate-50 dark:bg-[#0d1117] cursor-pointer active:scale-[0.99] transition-transform ${errors.images ? "ring-2 ring-rose-500 bg-rose-50 dark:bg-rose-400/10" : ""}`}
                             style={{ touchAction: "manipulation" }}
                         >
-                            <div className="h-10 w-10 rounded-full
-                                            bg-blue-50 dark:bg-blue-400/10
-                                            flex items-center justify-center mb-2">
+                            <div className="h-10 w-10 rounded-full bg-blue-50 dark:bg-blue-400/10 flex items-center justify-center mb-2">
                                 <ImageIcon className="h-5 w-5 text-blue-600 dark:text-blue-400" />
                             </div>
                             <span className="text-[12px] font-bold text-slate-700 dark:text-slate-200">
@@ -793,32 +724,17 @@ export default function CreateListingPage({ user, profile }: any) {
                         {imagePreviews.length > 0 && (
                             <div className="grid grid-cols-3 gap-1.5 mt-2">
                                 {imagePreviews.map((src, index) => (
-                                    <div
-                                        key={`${src}-${index}`}
-                                        className="relative aspect-square rounded-xl overflow-hidden
-                                                   bg-slate-100 dark:bg-white/[0.06]"
-                                    >
-                                        <img
-                                            src={src}
-                                            alt={`Preview ${index + 1}`}
-                                            className="w-full h-full object-cover"
-                                        />
+                                    <div key={`${src}-${index}`} className="relative aspect-square rounded-xl overflow-hidden bg-slate-100 dark:bg-white/[0.06]">
+                                        <img src={src} alt={`Preview ${index + 1}`} className="w-full h-full object-cover" />
                                         {uploadedUrls[index] && (
-                                            <div className="absolute bottom-1 left-1
-                                                            bg-emerald-600 text-white
-                                                            text-[8px] font-bold uppercase tracking-wider
-                                                            px-1.5 py-0.5 rounded">
+                                            <div className="absolute bottom-1 left-1 bg-emerald-600 text-white text-[8px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded">
                                                 Uploaded
                                             </div>
                                         )}
                                         <button
                                             type="button"
                                             onClick={() => removeImage(index)}
-                                            className="absolute top-1 right-1
-                                                       h-6 w-6 rounded-full
-                                                       bg-black/60 text-white
-                                                       flex items-center justify-center
-                                                       active:scale-[0.92] transition-transform"
+                                            className="absolute top-1 right-1 h-6 w-6 rounded-full bg-black/60 text-white flex items-center justify-center active:scale-[0.92] transition-transform"
                                             style={{ touchAction: "manipulation" }}
                                             aria-label={`Remove image ${index + 1}`}
                                         >
@@ -836,17 +752,12 @@ export default function CreateListingPage({ user, profile }: any) {
                 </form>
             </main>
 
-            {/* ── Pinned footer ────────────────────────────────── */}
-            <footer className="shrink-0 px-4 py-3
-                               bg-white dark:bg-[#0d1117]
-                               border-t border-slate-200/70 dark:border-white/[0.06]
-                               safe-bottom">
+            <footer className="shrink-0 px-4 py-3 bg-white dark:bg-[#0d1117] border-t border-slate-200/70 dark:border-white/[0.06] safe-bottom">
                 <div className="w-full max-w-2xl mx-auto">
                     {uploadProgress && (
                         <div className="flex items-center justify-center gap-1.5 mb-2">
                             <Loader2 className="h-3 w-3 animate-spin text-blue-600 dark:text-blue-400" />
-                            <span className="text-[10px] font-bold uppercase tracking-wider
-                                             text-blue-600 dark:text-blue-400">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400">
                                 {uploadProgress}
                             </span>
                         </div>
@@ -857,20 +768,14 @@ export default function CreateListingPage({ user, profile }: any) {
                             <div className="flex items-start justify-between gap-2">
                                 <div className="flex items-center gap-1.5">
                                     <Sparkles className="h-3 w-3 text-blue-600 dark:text-blue-400" />
-                                    <span className="text-[10px] font-bold uppercase tracking-wider
-                                                     text-blue-700 dark:text-blue-400">
+                                    <span className="text-[10px] font-bold uppercase tracking-wider text-blue-700 dark:text-blue-400">
                                         Verified sellers only
                                     </span>
                                 </div>
                                 <button
                                     type="button"
-                                    onClick={() => {
-                                        tap();
-                                        setShowLockOverlay(false);
-                                    }}
-                                    className="h-6 w-6 rounded-full flex items-center justify-center
-                                               text-blue-700 dark:text-blue-400
-                                               active:bg-blue-100 dark:active:bg-blue-400/20"
+                                    onClick={() => { tap(); setShowLockOverlay(false); }}
+                                    className="h-6 w-6 rounded-full flex items-center justify-center text-blue-700 dark:text-blue-400 active:bg-blue-100 dark:active:bg-blue-400/20"
                                     style={{ touchAction: "manipulation" }}
                                     aria-label="Close"
                                 >
@@ -882,14 +787,8 @@ export default function CreateListingPage({ user, profile }: any) {
                             </p>
                             <button
                                 type="button"
-                                onClick={() => {
-                                    tap("success");
-                                    navigate("/subscription");
-                                }}
-                                className="w-full h-9 rounded-lg
-                                           bg-blue-600 text-white
-                                           text-[11px] font-bold
-                                           active:scale-[0.97] transition-transform"
+                                onClick={() => { tap("success"); navigate("/subscription"); }}
+                                className="w-full h-9 rounded-lg bg-blue-600 text-white text-[11px] font-bold active:scale-[0.97] transition-transform"
                                 style={{ touchAction: "manipulation" }}
                             >
                                 Upgrade to post listings
@@ -899,22 +798,18 @@ export default function CreateListingPage({ user, profile }: any) {
 
                     <button
                         type={isPremium ? "submit" : "button"}
+                        form={isPremium ? "create-listing-form" : undefined}
                         onClick={() => {
                             if (!isPremium) {
                                 tap("warning");
                                 setShowLockOverlay(true);
                             }
                         }}
-                        disabled={loading || checkingSub || uploadingImage}
-                        className={`w-full h-11 rounded-xl
-                                    text-sm font-bold
-                                    flex items-center justify-center gap-2
-                                    transition-transform
-                                    ${isPremium
-                                ? "bg-blue-600 text-white active:scale-[0.97]"
-                                : "bg-slate-200 dark:bg-white/[0.08] text-slate-400 dark:text-slate-500"
-                            }
-                                    disabled:opacity-60 disabled:cursor-not-allowed`}
+                        disabled={loading || uploadingImage}
+                        className={`w-full h-11 rounded-xl text-sm font-bold flex items-center justify-center gap-2 transition-transform ${isPremium
+                            ? "bg-blue-600 text-white active:scale-[0.97]"
+                            : "bg-slate-200 dark:bg-white/[0.08] text-slate-400 dark:text-slate-500"
+                            } disabled:opacity-60 disabled:cursor-not-allowed`}
                         style={{ touchAction: "manipulation" }}
                     >
                         {loading || uploadingImage ? (
@@ -924,11 +819,7 @@ export default function CreateListingPage({ user, profile }: any) {
                             </>
                         ) : (
                             <>
-                                {isPremium ? (
-                                    <CheckCircle className="h-4 w-4" />
-                                ) : (
-                                    <Lock className="h-4 w-4" />
-                                )}
+                                {isPremium ? <CheckCircle className="h-4 w-4" /> : <Lock className="h-4 w-4" />}
                                 {isPremium ? "Post listing to market" : "Unlock selling privileges"}
                             </>
                         )}
@@ -944,9 +835,7 @@ export default function CreateListingPage({ user, profile }: any) {
 /* ------------------------------------------------------------------ */
 
 function FormSection({
-    icon: Icon,
-    label,
-    children,
+    icon: Icon, label, children,
 }: {
     icon: React.ComponentType<{ className?: string }>;
     label: string;
@@ -955,13 +844,10 @@ function FormSection({
     return (
         <section className="rounded-2xl bg-white dark:bg-[#161b22] p-4 space-y-3">
             <div className="flex items-center gap-2">
-                <div className="h-8 w-8 rounded-lg
-                                bg-blue-50 dark:bg-blue-400/10
-                                flex items-center justify-center shrink-0">
+                <div className="h-8 w-8 rounded-lg bg-blue-50 dark:bg-blue-400/10 flex items-center justify-center shrink-0">
                     <Icon className="h-4 w-4 text-blue-600 dark:text-blue-400" />
                 </div>
-                <p className="text-[10px] font-bold uppercase tracking-wider
-                              text-blue-600 dark:text-blue-400">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400">
                     {label}
                 </p>
             </div>
@@ -971,11 +857,7 @@ function FormSection({
 }
 
 function Field({
-    label,
-    required,
-    error,
-    hint,
-    children,
+    label, required, error, hint, children,
 }: {
     label: string;
     required?: boolean;
@@ -985,35 +867,24 @@ function Field({
 }) {
     return (
         <div className="space-y-1.5">
-            <label className="flex items-center gap-1
-                              text-[10px] font-bold uppercase tracking-wider
-                              text-slate-500 dark:text-slate-400">
+            <label className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 {label}
                 {required && (
-                    <span className="text-rose-500 dark:text-rose-400 normal-case tracking-normal">
-                        *
-                    </span>
+                    <span className="text-rose-500 dark:text-rose-400 normal-case tracking-normal">*</span>
                 )}
             </label>
             {children}
             {error ? (
-                <p className="text-[11px] text-rose-600 dark:text-rose-400 leading-snug">
-                    {error}
-                </p>
+                <p className="text-[11px] text-rose-600 dark:text-rose-400 leading-snug">{error}</p>
             ) : hint ? (
-                <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-snug">
-                    {hint}
-                </p>
+                <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-snug">{hint}</p>
             ) : null}
         </div>
     );
 }
 
 function Toggle({
-    checked,
-    onChange,
-    label,
-    icon,
+    checked, onChange, label, icon,
 }: {
     checked: boolean;
     onChange: (v: boolean) => void;
@@ -1025,36 +896,16 @@ function Toggle({
             type="button"
             role="switch"
             aria-checked={checked}
-            onClick={() => {
-                tap();
-                onChange(!checked);
-            }}
-            className="w-full flex items-center justify-between gap-3
-                        p-2.5 rounded-xl
-                        bg-slate-50 dark:bg-[#0d1117]
-                        active:scale-[0.99] transition-transform"
+            onClick={() => { tap(); onChange(!checked); }}
+            className="w-full flex items-center justify-between gap-3 p-2.5 rounded-xl bg-slate-50 dark:bg-[#0d1117] active:scale-[0.99] transition-transform"
             style={{ touchAction: "manipulation" }}
         >
             <div className="flex items-center gap-2 min-w-0">
-                {icon && (
-                    <span className="text-slate-400 dark:text-slate-500 shrink-0">
-                        {icon}
-                    </span>
-                )}
-                <span className="text-[12px] font-bold text-slate-900 dark:text-white truncate">
-                    {label}
-                </span>
+                {icon && <span className="text-slate-400 dark:text-slate-500 shrink-0">{icon}</span>}
+                <span className="text-[12px] font-bold text-slate-900 dark:text-white truncate">{label}</span>
             </div>
-            <span
-                className={`relative inline-flex shrink-0 items-center
-                            h-6 w-11 rounded-full transition-colors
-                            ${checked ? "bg-blue-600" : "bg-slate-200 dark:bg-white/[0.12]"}`}
-            >
-                <span
-                    className={`inline-block h-5 w-5 rounded-full bg-white shadow-sm
-                                transform transition-transform duration-200 ease-out
-                                ${checked ? "translate-x-[22px]" : "translate-x-[2px]"}`}
-                />
+            <span className={`relative inline-flex shrink-0 items-center h-6 w-11 rounded-full transition-colors ${checked ? "bg-blue-600" : "bg-slate-200 dark:bg-white/[0.12]"}`}>
+                <span className={`inline-block h-5 w-5 rounded-full bg-white shadow-sm transform transition-transform duration-200 ease-out ${checked ? "translate-x-[22px]" : "translate-x-[2px]"}`} />
             </span>
         </button>
     );

@@ -1,8 +1,6 @@
 // src/components/MedraeQuizzes/QuizContributionCard.tsx
 
-"use client";
-
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useState, useRef, useCallback, memo } from "react";
 import { useNavigate } from "react-router-dom";
 import { motion, useInView } from "framer-motion";
 import {
@@ -18,7 +16,7 @@ import {
     Play,
 } from "lucide-react";
 import { supabase } from "@/lib/supabaseClient";
-import { useUser } from "@supabase/auth-helpers-react";
+import { useAuth } from "@/context/AuthProvider";
 import { playSound } from "@/lib/soundManager";
 import RevenueLottie from "@/components/lottie/RevenueLottie";
 
@@ -34,7 +32,6 @@ const REWARDS = [
 ] as const;
 
 interface Props {
-    /** Optional — hide reward chips if the parent already shows them */
     compact?: boolean;
 }
 
@@ -45,90 +42,193 @@ interface OwnQuizSummary {
     has_50_question_quiz: boolean;
 }
 
-export function QuizContributionCard({ compact = false }: Props) {
-    const user = useUser();
+// ── cache config ──
+const CACHE_TTL_MS = 5 * 60 * 1000;
+const CACHE_PREFIX = "quiz_contribution_summary_v1_";
+const MAX_QUIZZES_PER_USER = 500;
+
+// Module-level in-flight dedupe keyed by userId.
+const inFlightSummaries = new Map<string, Promise<OwnQuizSummary | null>>();
+
+interface CacheEnvelope {
+    data: OwnQuizSummary;
+    ts: number;
+}
+
+function readCache(userId: string): { data: OwnQuizSummary; fresh: boolean } | null {
+    if (typeof window === "undefined") return null;
+    try {
+        const raw = localStorage.getItem(CACHE_PREFIX + userId);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw) as CacheEnvelope;
+        if (!parsed || !parsed.data) return null;
+        return {
+            data: parsed.data,
+            fresh: Date.now() - parsed.ts < CACHE_TTL_MS,
+        };
+    } catch {
+        return null;
+    }
+}
+
+function writeCache(userId: string, data: OwnQuizSummary) {
+    if (typeof window === "undefined") return;
+    try {
+        localStorage.setItem(
+            CACHE_PREFIX + userId,
+            JSON.stringify({ data, ts: Date.now() })
+        );
+    } catch {
+        /* quota — ignore */
+    }
+}
+
+function isOffline(): boolean {
+    return typeof navigator !== "undefined" && navigator.onLine === false;
+}
+
+async function fetchSummary(userId: string): Promise<OwnQuizSummary | null> {
+    // 1) Quizzes by this user
+    const { data: quizzes, error: qErr } = await supabase
+        .from("quizzes")
+        .select("id, question_count")
+        .eq("created_by", userId)
+        .limit(MAX_QUIZZES_PER_USER);
+
+    if (qErr) throw qErr;
+
+    if (!quizzes || quizzes.length === 0) {
+        return {
+            total_quizzes: 0,
+            total_questions: 0,
+            total_earned: 0,
+            has_50_question_quiz: false,
+        };
+    }
+
+    // 2) Coin ledger — server-side SUM, 1 row instead of N.
+    //    If your PostgREST doesn't support aggregate selects, swap this for:
+    //      .select("coins").eq("user_id", userId).like("action", "quiz_%").gt("coins", 0)
+    //    and sum in JS. Cache still applies either way.
+    const { data: ledger, error: lErr } = await supabase
+        .from("medrae_stu_coin_ledger")
+        .select("coins.sum()")
+        .eq("user_id", userId)
+        .like("action", "quiz_%")
+        .gt("coins", 0);
+
+    if (lErr) throw lErr;
+
+    const earned =
+        ledger && ledger.length > 0
+            ? Number((ledger[0] as any).sum ?? 0) || 0
+            : 0;
+
+    const totalQuestions = quizzes.reduce(
+        (sum, q) => sum + (Number(q.question_count) || 0),
+        0
+    );
+
+    return {
+        total_quizzes: quizzes.length,
+        total_questions: totalQuestions,
+        total_earned: earned,
+        has_50_question_quiz: quizzes.some(
+            (q) => (Number(q.question_count) || 0) >= 50
+        ),
+    };
+}
+
+export const QuizContributionCard = memo(function QuizContributionCard({
+    compact = false,
+}: Props) {
+    const { user, initialized } = useAuth();
+    const userId = user?.id ?? null;
     const navigate = useNavigate();
+
     const [summary, setSummary] = useState<OwnQuizSummary | null>(null);
     const [loading, setLoading] = useState(false);
+
+    const isMounted = useRef(true);
+    useEffect(() => {
+        isMounted.current = true;
+        return () => {
+            isMounted.current = false;
+        };
+    }, []);
 
     // Lazy-mount the Lottie when the card scrolls into view
     const bannerRef = useRef<HTMLDivElement>(null);
     const bannerInView = useInView(bannerRef, { once: true, margin: "120px" });
 
-    /* ── Fetch author stats ── */
+    /* ── Load summary: cache-first, then background refresh if stale ── */
     useEffect(() => {
-        if (!user?.id) {
+        if (!initialized) return; // wait for AuthProvider
+
+        if (!userId) {
             setSummary(null);
+            setLoading(false);
             return;
         }
 
-        let cancelled = false;
+        // 1) Cache-first paint
+        const cached = readCache(userId);
+        if (cached) {
+            setSummary(cached.data);
+            if (cached.fresh) {
+                setLoading(false);
+                return; // fresh cache → zero network
+            }
+        }
+
+        // 2) Offline → keep cache (already set above), never network
+        if (isOffline()) {
+            setLoading(false);
+            return;
+        }
+
+        // 3) Background refresh (deduped across instances)
         setLoading(true);
 
-        (async () => {
-            try {
-                const { data: quizzes } = await supabase
-                    .from("quizzes")
-                    .select("id, question_count")
-                    .eq("created_by", user.id);
+        const existing = inFlightSummaries.get(userId);
+        const promise = existing ?? fetchSummary(userId);
+        if (!existing) inFlightSummaries.set(userId, promise);
 
-                if (cancelled) return;
-
-                if (!quizzes || quizzes.length === 0) {
-                    setSummary({
-                        total_quizzes: 0,
-                        total_questions: 0,
-                        total_earned: 0,
-                        has_50_question_quiz: false,
-                    });
-                    return;
+        promise
+            .then((next) => {
+                if (!isMounted.current) return;
+                if (next) {
+                    setSummary(next);
+                    writeCache(userId, next);
                 }
-
-                const { data: ledger } = await supabase
-                    .from("medrae_stu_coin_ledger")
-                    .select("action, coins")
-                    .eq("user_id", user.id)
-                    .like("action", "quiz_%")
-                    .gt("coins", 0);
-
-                if (cancelled) return;
-
-                const earned = (ledger ?? []).reduce(
-                    (sum, r) => sum + (Number(r.coins) || 0),
-                    0
-                );
-                const totalQuestions = quizzes.reduce(
-                    (sum, q) => sum + (Number(q.question_count) || 0),
-                    0
-                );
-
-                setSummary({
-                    total_quizzes: quizzes.length,
-                    total_questions: totalQuestions,
-                    total_earned: earned,
-                    has_50_question_quiz: quizzes.some(
-                        (q) => (Number(q.question_count) || 0) >= 50
-                    ),
-                });
-            } catch (err) {
+            })
+            .catch((err) => {
                 console.warn("[QuizContributionCard] load failed:", err);
-            } finally {
-                if (!cancelled) setLoading(false);
-            }
-        })();
-
-        return () => {
-            cancelled = true;
-        };
-    }, [user?.id]);
+                // Keep whatever cache we already displayed — do not clear.
+            })
+            .finally(() => {
+                if (existing === undefined) inFlightSummaries.delete(userId);
+                if (isMounted.current) setLoading(false);
+            });
+    }, [userId, initialized]);
 
     const hasAnyQuiz = (summary?.total_quizzes ?? 0) > 0;
 
-    const handleCTA = () => {
-        playSound("ui-tap");
-        if (typeof navigator !== "undefined" && navigator.vibrate) navigator.vibrate(15);
+    const handleCTA = useCallback(() => {
+        try {
+            playSound("ui-tap");
+        } catch {
+            /* audio blocked — ignore */
+        }
+        try {
+            if (typeof navigator !== "undefined" && navigator.vibrate) {
+                navigator.vibrate(15);
+            }
+        } catch {
+            /* vibrate unavailable — ignore */
+        }
         navigate(hasAnyQuiz ? "/wallet/learn" : "/contribute");
-    };
+    }, [hasAnyQuiz, navigate]);
 
     return (
         <motion.section
@@ -141,21 +241,18 @@ export function QuizContributionCard({ compact = false }: Props) {
                        text-gray-900 dark:text-white
                        h-full min-h-[28rem] flex flex-col"
         >
-            {/* ══ BANNER — Revenue Lottie replaces carousel ══ */}
+            {/* ══ BANNER ══ */}
             <div
                 ref={bannerRef}
                 className="relative h-60 sm:h-64 w-full overflow-hidden shrink-0
                            bg-gradient-to-br from-purple-600 via-fuchsia-600 to-indigo-700"
             >
-                {/* Lottie hero */}
                 <div className="absolute inset-0">
                     {bannerInView && <RevenueLottie />}
                 </div>
 
-                {/* Gradient overlay for label legibility */}
                 <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-black/10 to-transparent pointer-events-none" />
 
-                {/* Top-right "EARN" badge */}
                 <div className="absolute top-3 right-3">
                     <div className="flex items-center gap-1 text-[10px] font-bold
                                     px-2 py-1 rounded-lg
@@ -166,7 +263,6 @@ export function QuizContributionCard({ compact = false }: Props) {
                     </div>
                 </div>
 
-                {/* Bottom label */}
                 <div className="absolute bottom-3 left-3 right-3 min-w-0">
                     <p className="text-[9px] font-bold uppercase tracking-widest text-white/80">
                         Creator Program
@@ -181,7 +277,6 @@ export function QuizContributionCard({ compact = false }: Props) {
 
             {/* ══ CONTENT ══ */}
             <div className="relative flex-1 p-4 flex flex-col gap-3 min-h-0">
-                {/* Header */}
                 <div className="flex items-start gap-2.5">
                     <div className="h-8 w-8 rounded-full bg-purple-100 dark:bg-purple-500/15
                                     flex items-center justify-center shrink-0">
@@ -199,7 +294,6 @@ export function QuizContributionCard({ compact = false }: Props) {
                     </div>
                 </div>
 
-                {/* Author stats — only if user has quizzes */}
                 {hasAnyQuiz && (
                     <div className="grid grid-cols-3 gap-2">
                         <StatChip label="Quizzes" value={summary?.total_quizzes ?? 0} loading={loading} />
@@ -208,7 +302,6 @@ export function QuizContributionCard({ compact = false }: Props) {
                     </div>
                 )}
 
-                {/* Reward chips */}
                 {!compact && (
                     <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-1">
                         {REWARDS.map((r) => (
@@ -227,7 +320,6 @@ export function QuizContributionCard({ compact = false }: Props) {
                     </div>
                 )}
 
-                {/* Milestone callout — if not yet reached */}
                 {summary && !summary.has_50_question_quiz && (
                     <div className="rounded-xl bg-amber-50 dark:bg-amber-500/10
                                     px-3 py-2 flex items-center gap-2
@@ -239,7 +331,6 @@ export function QuizContributionCard({ compact = false }: Props) {
                     </div>
                 )}
 
-                {/* CTA — pinned to bottom */}
                 <button
                     onClick={handleCTA}
                     className="mt-auto w-full h-11 rounded-2xl
@@ -266,7 +357,7 @@ export function QuizContributionCard({ compact = false }: Props) {
             </div>
         </motion.section>
     );
-}
+});
 
 /* ------------------------------------------------------------------ */
 /*  Small stat chip                                                   */

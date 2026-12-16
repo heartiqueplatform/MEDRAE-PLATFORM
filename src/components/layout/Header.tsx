@@ -1,11 +1,10 @@
 // Header.tsx - SINGLE SOURCE OF TRUTH using shared profileCache
 import { useEffect, useState, useCallback, useRef, memo, useMemo } from "react";
-import { useWindowWidth } from "@/hooks/useWindowWidth";
 import { useOnlineStatus } from "@/hooks/useOnlineStatus";
 import { useOnlineUsers } from "@/hooks/useOnlineUsers";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
-import { Bell, Moon, Sun, User, Settings, Menu, Flame, VolumeOff, Volume } from "lucide-react";
+import { Bell, User, Settings, Menu, Flame, VolumeOff, Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -14,26 +13,26 @@ import { playSound, isSoundMuted, toggleSoundMute } from "@/lib/soundManager";
 import AllUsersPopover from "@/components/AllUsersPopover";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "@/lib/supabaseClient";
-import { useUser } from "@supabase/auth-helpers-react";
+import { useAuth } from "@/context/AuthProvider";
 
 import { useToast } from "@/components/ui/use-toast";
 import { UserProfileModal } from "@/components/UserProfileModal";
 import { HangingOrnaments } from "@/components/holiday";
-// ✅ Import shared profile cache (scoped by user id)
 import {
   getProfileCache,
   setProfileCache,
-  clearProfileCache,
-  PROFILE_CACHE_KEY,
   purgeForeignProfileCaches,
 } from "@/lib/profileCache";
 import { getCachedPremium, resolveSubscription } from "@/lib/subscription";
-import { HardResetButton } from "../HardResetButton";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { SettingsSheet } from "@/components/SettingsSheet";
 import { NotificationBell } from "../ui/NotificationBell";
+import { ProfileNameModal } from "@/components/ProfileNameModal";
 
-// Derive the CURRENT role from the signed-in auth user.
+/* ------------------------------------------------------------------ */
+/*  Helpers                                                            */
+/* ------------------------------------------------------------------ */
+
 function roleFromAuthUser(authUser: any): string | null {
   const raw = authUser?.user_metadata?.role;
   if (typeof raw !== "string") return null;
@@ -44,17 +43,23 @@ function roleFromAuthUser(authUser: any): string | null {
   return null;
 }
 
-// ✅ CACHE VERSION
+/** First 2 words of a name — "Nurse John Kamau" → "Nurse John" */
+function displayName(name?: string | null): string {
+  if (!name) return "";
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "";
+  return parts.slice(0, 2).join(" ");
+}
+
 const CACHE_VERSION = "v2";
 const CACHE_DURATION = 30 * 60 * 1000;
 const BACKGROUND_UPDATE_INTERVAL = 5 * 60 * 1000;
+const PROFILE_FETCH_COOLDOWN_MS = 10 * 60 * 1000;
+const WRITE_DEBOUNCE_MS = 400;
 
-// ✅ Scope every cache key by user id so account switching on a shared
-//    phone can never serve the previous account's avatar/streak/etc.
 const scopedKey = (key: string, userId?: string | null) =>
   userId ? `${key}_${userId}` : key;
 
-// ✅ Cache helpers with versioning + per-user scoping
 const getCached = (key: string, userId?: string | null) => {
   try {
     const cached = localStorage.getItem(`${CACHE_VERSION}_${scopedKey(key, userId)}`);
@@ -62,7 +67,7 @@ const getCached = (key: string, userId?: string | null) => {
       const { data, timestamp } = JSON.parse(cached);
       if (Date.now() - timestamp < CACHE_DURATION) return data;
     }
-  } catch (e) { /* silent */ }
+  } catch { /* silent */ }
   return null;
 };
 
@@ -72,52 +77,52 @@ const setCached = (key: string, data: any, userId?: string | null) => {
       `${CACHE_VERSION}_${scopedKey(key, userId)}`,
       JSON.stringify({ data, timestamp: Date.now() })
     );
-  } catch (e) { /* silent */ }
+  } catch { /* silent */ }
 };
 
-/**
- * Read a cache entry ignoring TTL — used for instant paint.
- * Age only decides *whether to refetch*, never *whether to render*.
- */
 const getCachedAny = <T,>(key: string, userId?: string | null): T | null => {
   try {
     const raw = localStorage.getItem(`${CACHE_VERSION}_${scopedKey(key, userId)}`);
     if (!raw) return null;
     return JSON.parse(raw).data as T;
-  } catch {
-    return null;
-  }
+  } catch { return null; }
 };
 
-// ✅ Clear old cache
 const clearOldCache = () => {
   try {
     const keys = Object.keys(localStorage);
     keys.forEach(key => {
-      if (key.startsWith('v1_')) localStorage.removeItem(key);
+      if (key.startsWith("v1_")) localStorage.removeItem(key);
     });
-    // Retire legacy premium flag — shared cache key is now `subscriptionStatus`
     localStorage.removeItem("medrae_is_premium");
-  } catch (e) { /* silent */ }
+  } catch { /* silent */ }
 };
 clearOldCache();
 
-// ✅ PRE-LOAD FUNCTIONS - Runs synchronously before component mount
+const inflightSub = new Map<string, Promise<any>>();
+
+function resolveSubscriptionShared(userId: string, opts?: { force?: boolean }): Promise<any> {
+  const key = `${userId}:${opts?.force ? "force" : "normal"}`;
+  const existing = inflightSub.get(key);
+  if (existing) return existing;
+  const p = Promise.resolve(resolveSubscription(userId, opts)).finally(() =>
+    inflightSub.delete(key)
+  );
+  inflightSub.set(key, p);
+  return p;
+}
+
 const preloadUserData = (userId?: string | null) => {
   try {
-    // Shared profile cache FIRST (now scoped by user id)
     const cached = getProfileCache(userId);
     if (cached && cached.name && cached.name !== "Unknown User") {
       return {
         name: cached.name,
         role: cached.role || "Student",
-        // Never invent a fake path — let AvatarFallback handle "no avatar".
         avatar: cached.avatar_url || undefined,
       };
     }
-
-    // Fallback: Header's own versioned cache (now scoped by user id)
-    const ownCache = getCachedAny<any>('user_profile', userId);
+    const ownCache = getCachedAny<any>("user_profile", userId);
     if (ownCache?.name && ownCache.name !== "Unknown User") {
       return {
         name: ownCache.name,
@@ -125,22 +130,20 @@ const preloadUserData = (userId?: string | null) => {
         avatar: ownCache.avatar || undefined,
       };
     }
-
-    // Legacy cache — only trust it when we have no userId context yet
     if (!userId) {
-      const cachedUser = localStorage.getItem('supabaseUser');
+      const cachedUser = localStorage.getItem("supabaseUser");
       if (cachedUser) {
         const parsed = JSON.parse(cachedUser);
         if (parsed.email) {
           return {
-            name: parsed.email.split('@')[0] || "Nurse",
+            name: parsed.email.split("@")[0] || "Nurse",
             role: "Student",
             avatar: undefined,
           };
         }
       }
     }
-  } catch (e) { /* silent */ }
+  } catch { /* silent */ }
 
   const lastRole = (() => {
     try {
@@ -157,27 +160,20 @@ const preloadUserData = (userId?: string | null) => {
 
 const preloadStreak = (userId?: string | null) => {
   try {
-    // Paint from disk, any age — the TTL only governs refetch.
-    const cached = getCachedAny<number>('user_streak', userId);
-    if (typeof cached === 'number' && cached > 0) return cached;
-    // Legacy key — only trust when we have no user id yet
+    const cached = getCachedAny<number>("user_streak", userId);
+    if (typeof cached === "number" && cached > 0) return cached;
     if (!userId) {
-      const legacy = localStorage.getItem('userStreak');
+      const legacy = localStorage.getItem("userStreak");
       if (legacy) {
         const val = parseInt(legacy, 10);
         if (val > 0) return val;
       }
     }
-  } catch (e) { /* silent */ }
+  } catch { /* silent */ }
   return 0;
 };
 
-const preloadNotificationCount = (userId?: string | null) => {
-  return getCachedAny<number>('notification_count', userId) || 0;
-};
-
 const preloadTotalUsers = () => {
-  // ✅ Read the SAME cache AllUsersPopover writes (all_users_cache_v4).
   if (typeof window === "undefined") return null;
   try {
     const raw = localStorage.getItem("all_users_cache_v4");
@@ -189,20 +185,26 @@ const preloadTotalUsers = () => {
   return null;
 };
 
-// ✅ PRE-LOAD THEME - Trusts the <html> class set by index.html bootstrap
 const preloadTheme = () => {
   try {
-    if (document.documentElement.classList.contains('dark')) return true;
-    if (document.documentElement.classList.contains('light')) return false;
-    const darkMode = localStorage.getItem('medrae_dark_mode');
-    if (darkMode !== null) return darkMode === 'true';
-    return window.matchMedia('(prefers-color-scheme: dark)').matches;
-  } catch (e) {
+    if (document.documentElement.classList.contains("dark")) return true;
+    if (document.documentElement.classList.contains("light")) return false;
+    const darkMode = localStorage.getItem("medrae_dark_mode");
+    if (darkMode !== null) return darkMode === "true";
+    return window.matchMedia("(prefers-color-scheme: dark)").matches;
+  } catch {
     return false;
   }
 };
 
-// ✅ MEMOIZED: Streak Widget
+function computeNckMessage(): string {
+  const month = new Date().getMonth() + 1;
+  if (month >= 1 && month <= 4) return "May Series Ahead • Success Awaits💙 ";
+  if (month >= 5 && month <= 7) return "August Series Ahead • Success Awaits💙 ";
+  if (month >= 8 && month <= 10) return "November Series Ahead • Success Awaits💙 ";
+  return "May Series Ahead • Success Awaits💙 ";
+}
+
 const StreakWidget = memo(({ streak, isOnline }: { streak: number; isOnline: boolean }) => {
   if (streak === 0 || !isOnline) return null;
   return (
@@ -231,36 +233,38 @@ interface HeaderProps {
 export function Header({ user: propUser, isDarkMode: propIsDarkMode, onToggleDarkMode, streak: propStreak = 0 }: HeaderProps) {
   const { toast } = useToast();
   const navigate = useNavigate();
-  const authUser = useUser();
+  const { user: authUser } = useAuth();
   const authRole = roleFromAuthUser(authUser);
 
   const { toggleSidebar } = useSidebar();
-  const width = useWindowWidth();
   const isOnline = useOnlineStatus();
 
   const { onlineUsers, onlineCount, loading: onlineLoading, refresh } = useOnlineUsers();
-  // ✅ WhatsApp-style: paint the badge from last-known count instantly.
-  const ONLINE_COUNT_KEY = 'online_count';
+  const ONLINE_COUNT_KEY = "online_count";
   const cachedOnlineCount = useMemo(
     () => getCachedAny<number>(ONLINE_COUNT_KEY, authUser?.id),
     [authUser?.id]
   );
-  // Badge should never show a skeleton if we've ever seen a count before.
   const showBadgeSkeleton = onlineLoading && cachedOnlineCount === null;
 
-  // Persist the latest count so the next mount paints instantly.
+  const onlineCountWriteTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
-    if (!onlineLoading && typeof onlineCount === 'number' && authUser?.id) {
+    if (onlineLoading || typeof onlineCount !== "number" || !authUser?.id) return;
+    if (onlineCountWriteTimer.current) clearTimeout(onlineCountWriteTimer.current);
+    onlineCountWriteTimer.current = setTimeout(() => {
       setCached(ONLINE_COUNT_KEY, onlineCount, authUser.id);
-    }
+    }, WRITE_DEBOUNCE_MS);
+    return () => {
+      if (onlineCountWriteTimer.current) clearTimeout(onlineCountWriteTimer.current);
+    };
   }, [onlineCount, onlineLoading, authUser?.id]);
 
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
   const [showOnlineUsers, setShowOnlineUsers] = useState(false);
   const [isMuted, setIsMuted] = useState(isSoundMuted);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [showNameModal, setShowNameModal] = useState(false);
 
-  // ✅ PRE-LOADED THEME - No flicker
   const [isDarkMode, setIsDarkMode] = useState(() => {
     return propIsDarkMode !== undefined ? propIsDarkMode : preloadTheme();
   });
@@ -269,129 +273,116 @@ export function Header({ user: propUser, isDarkMode: propIsDarkMode, onToggleDar
     if (propIsDarkMode !== undefined && propIsDarkMode !== isDarkMode) {
       setIsDarkMode(propIsDarkMode);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [propIsDarkMode]);
 
-  // ✅ Watch <html> class changes — bulletproof sync with index.html bootstrap
   useEffect(() => {
     const html = document.documentElement;
     const observer = new MutationObserver(() => {
-      const isDark = html.classList.contains('dark');
+      const isDark = html.classList.contains("dark");
       setIsDarkMode((prev) => (prev === isDark ? prev : isDark));
     });
-    observer.observe(html, { attributes: true, attributeFilter: ['class'] });
+    observer.observe(html, { attributes: true, attributeFilter: ["class"] });
     return () => observer.disconnect();
   }, []);
 
-  // ============================================================
-  // ✅ SINGLE SOURCE OF TRUTH: User Data from shared cache
-  // ALWAYS shows cached data immediately - NO FLICKER
-  // ============================================================
-
   const [user, setUser] = useState(() => {
-    // 1. Check propUser first (from DashboardLayout - most reliable)
-    if (propUser && propUser.name && propUser.name !== "Unknown User") {
-      return propUser;
-    }
-    // 2. Read the *scoped* cache for the signed-in user
+    if (propUser && propUser.name && propUser.name !== "Unknown User") return propUser;
     return preloadUserData(authUser?.id);
   });
 
-  // Override role with the truth from auth metadata (single source).
   const effectiveUser = useMemo(() => {
     if (!authRole) return user;
     if (user?.role === authRole) return user;
     return { ...user, role: authRole };
   }, [user, authRole]);
 
-  // ============================================================
-  // ✅ Streak - ALWAYS shows cached data immediately
-  // (declared BEFORE the re-seed effect below so setStreak is in scope)
-  // ============================================================
   const [streak, setStreak] = useState(() => {
     if (propStreak > 0) return propStreak;
     return preloadStreak(authUser?.id);
   });
 
-  // ✅ THE FIX: when authUser hydrates (or the account changes on this
-  //    device), purge caches belonging to other accounts and re-seed
-  //    state from the correctly-scoped cache.
+  const streakRef = useRef(streak);
+  const userRef = useRef(user);
+  const isOnlineRef = useRef(isOnline);
+  const lastWrittenUserRef = useRef<{ name?: string; role?: string; avatar?: string } | null>(null);
+  const lastWrittenStreakRef = useRef<number | null>(null);
+
+  useEffect(() => { streakRef.current = streak; }, [streak]);
+  useEffect(() => { userRef.current = user; }, [user]);
+  useEffect(() => { isOnlineRef.current = isOnline; }, [isOnline]);
+
   useEffect(() => {
     if (!authUser?.id) return;
-
     purgeForeignProfileCaches(authUser.id);
-
     setUser((prev) => {
       if (propUser?.name && propUser.name !== "Unknown User") return propUser;
       return preloadUserData(authUser.id);
     });
-
     setStreak((prev) => {
       if (propStreak > 0) return propStreak;
       return preloadStreak(authUser.id);
     });
+    lastWrittenUserRef.current = null;
+    lastWrittenStreakRef.current = null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authUser?.id]);
 
-  // ✅ SYNC: When propUser changes, update shared cache (scoped by id)
   useEffect(() => {
     if (!authUser?.id) return;
-    if (propUser && propUser.name && propUser.name !== "Unknown User") {
-      const currentName = user?.name;
-      const propName = propUser.name;
-
-      if (propName !== currentName || propUser.role !== user?.role || propUser.avatar !== user?.avatar) {
-        setUser(propUser);
-        setProfileCache(authUser.id, {
-          name: propUser.name,
-          role: propUser.role,
-          avatar_url: propUser.avatar,
-        });
-        setCached('user_profile', propUser, authUser.id);
-      }
-    }
+    if (!propUser || !propUser.name || propUser.name === "Unknown User") return;
+    const last = lastWrittenUserRef.current;
+    const changed =
+      !last ||
+      last.name !== propUser.name ||
+      last.role !== propUser.role ||
+      last.avatar !== propUser.avatar;
+    if (!changed) return;
+    lastWrittenUserRef.current = { name: propUser.name, role: propUser.role, avatar: propUser.avatar };
+    setUser(propUser);
+    setProfileCache(authUser.id, {
+      name: propUser.name,
+      role: propUser.role,
+      avatar_url: propUser.avatar,
+    });
+    setCached("user_profile", propUser, authUser.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [propUser, authUser?.id]);
 
-  // ✅ SYNC: Update streak when props change
   useEffect(() => {
     if (!authUser?.id) return;
-    if (propStreak > 0 && propStreak !== streak) {
+    if (propStreak > 0 && propStreak !== lastWrittenStreakRef.current) {
+      lastWrittenStreakRef.current = propStreak;
       setStreak(propStreak);
-      setCached('user_streak', propStreak, authUser.id);
-      localStorage.setItem('userStreak', String(propStreak));
+      setCached("user_streak", propStreak, authUser.id);
+      localStorage.setItem("userStreak", String(propStreak));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [propStreak, authUser?.id]);
 
-  // ✅ Premium status — single source of truth via lib/subscription.ts
   const [isPremium, setIsPremium] = useState<boolean>(
     () => getCachedPremium(authUser?.id) ?? false
   );
 
-  // Seed again when authUser hydrates (first render may have had no id)
   useEffect(() => {
     if (!authUser?.id) return;
     const cached = getCachedPremium(authUser.id);
     if (cached !== null) setIsPremium(cached);
   }, [authUser?.id]);
 
-  // Background refresh (no-op offline, cache-aware)
   useEffect(() => {
     if (!authUser?.id) return;
     let cancelled = false;
-    resolveSubscription(authUser.id)
-      .then((snap) => {
-        if (!cancelled) setIsPremium(snap.isPremium);
-      })
-      .catch(() => { /* resolveSubscription falls back to cache internally */ });
+    resolveSubscriptionShared(authUser.id)
+      .then((snap) => { if (!cancelled) setIsPremium(snap.isPremium); })
+      .catch(() => { });
     return () => { cancelled = true; };
   }, [authUser?.id, isOnline]);
 
-  // Force-refresh the cache the moment we come back online
   useEffect(() => {
     if (!authUser?.id) return;
     const onOnline = () => {
-      resolveSubscription(authUser.id, { force: true })
+      resolveSubscriptionShared(authUser.id, { force: true })
         .then((snap) => setIsPremium(snap.isPremium))
         .catch(() => { });
     };
@@ -399,124 +390,125 @@ export function Header({ user: propUser, isDarkMode: propIsDarkMode, onToggleDar
     return () => window.removeEventListener("online", onOnline);
   }, [authUser?.id]);
 
-  // ============================================================
-  // ✅ Notifications & Total Users - ALWAYS shows cached data
-  // ============================================================
   const [totalUsers, setTotalUsers] = useState<number | null>(preloadTotalUsers);
 
-  // ✅ Belt-and-suspenders: keep `v2_total_users_<id>` mirror aligned.
+  const totalUsersWriteTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
-    if (typeof totalUsers !== 'number' || totalUsers < 0 || !authUser?.id) return;
-    setCached('total_users', totalUsers, authUser.id);
+    if (typeof totalUsers !== "number" || totalUsers < 0 || !authUser?.id) return;
+    if (totalUsersWriteTimer.current) clearTimeout(totalUsersWriteTimer.current);
+    totalUsersWriteTimer.current = setTimeout(() => {
+      setCached("total_users", totalUsers, authUser.id);
+    }, WRITE_DEBOUNCE_MS);
+    return () => {
+      if (totalUsersWriteTimer.current) clearTimeout(totalUsersWriteTimer.current);
+    };
   }, [totalUsers, authUser?.id]);
 
-  // ✅ REFS
   const isMounted = useRef(true);
-  const backgroundIntervalRef = useRef<NodeJS.Timeout | null>(null);
+  const backgroundIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const lastProfileFetchRef = useRef<number>(0);
+  const lastLoginCheckDayRef = useRef<string | null>(null);
 
-  // ============================================================
-  // ✅ BACKGROUND UPDATES - Silently update in background
-  // ============================================================
   const updateStreakInBackground = useCallback(async () => {
-    if (!authUser?.id || !isOnline) return;
+    const uid = authUser?.id;
+    if (!uid || !isOnlineRef.current) return;
 
     try {
       const today = new Date().toISOString().split("T")[0];
 
-      // Always record today's login — cheap and idempotent.
-      const { data: existing } = await supabase
-        .from("login_activity")
-        .select("id")
-        .eq("user_id", authUser.id)
-        .eq("login_date", today)
-        .maybeSingle();
-
-      if (!existing) {
-        await supabase
+      if (lastLoginCheckDayRef.current !== today) {
+        const { data: existing } = await supabase
           .from("login_activity")
-          .insert([{ user_id: authUser.id, login_date: today }]);
+          .select("id")
+          .eq("user_id", uid)
+          .eq("login_date", today)
+          .maybeSingle();
+
+        if (!existing) {
+          await supabase
+            .from("login_activity")
+            .insert([{ user_id: uid, login_date: today }]);
+        }
+        lastLoginCheckDayRef.current = today;
       }
 
-      // ✅ Only re-read the streak if THIS user's cache is stale.
-      if (getCached('user_streak', authUser.id) !== null) return;
+      if (getCached("user_streak", uid) !== null) return;
 
       const { data, error } = await supabase
         .from("login_activity")
         .select("streak")
-        .eq("user_id", authUser.id)
+        .eq("user_id", uid)
         .order("login_date", { ascending: false })
         .limit(1)
         .maybeSingle();
 
       if (!error && data && isMounted.current) {
         const newStreak = data.streak || 0;
-        if (newStreak !== streak) {
+        if (newStreak !== streakRef.current) {
           setStreak(newStreak);
-          setCached('user_streak', newStreak, authUser.id);
-          localStorage.setItem('userStreak', String(newStreak));
-          window.dispatchEvent(new CustomEvent('streak-updated', {
-            detail: { streak: newStreak, user_id: authUser.id },
+          setCached("user_streak", newStreak, uid);
+          localStorage.setItem("userStreak", String(newStreak));
+          window.dispatchEvent(new CustomEvent("streak-updated", {
+            detail: { streak: newStreak, user_id: uid },
           }));
         }
       }
-    } catch (err) {
-      // Silent fail — keep cached data.
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [authUser?.id, isOnline, streak]);
+    } catch { /* silent */ }
+  }, [authUser?.id]);
 
-  // ✅ Uses shared profileCache — SILENT background update, scoped by user id
   const updateProfileInBackground = useCallback(async (opts: { force?: boolean } = {}) => {
-    if (!authUser?.id || !isOnline) return;
+    const uid = authUser?.id;
+    if (!uid || !isOnlineRef.current) return;
 
-    // Only skip the network if THIS user already has a *real* avatar cached.
-    // A cached entry with null/empty avatar (or the old fake default path)
-    // is treated as stale so the real URL gets fetched.
-    const scoped = getCached<any>('user_profile', authUser.id);
+    if (!opts.force && Date.now() - lastProfileFetchRef.current < PROFILE_FETCH_COOLDOWN_MS) {
+      return;
+    }
+
+    const scoped = getCached<any>("user_profile", uid);
     const cachedAvatar = scoped?.avatar;
-    const cacheHasGoodAvatar =
-      cachedAvatar && cachedAvatar !== "/avatars/default.jpg";
+    const cacheHasGoodAvatar = cachedAvatar && cachedAvatar !== "/avatars/default.jpg";
+    if (!opts.force && cacheHasGoodAvatar) {
+      lastProfileFetchRef.current = Date.now();
+      return;
+    }
 
-    if (!opts.force && cacheHasGoodAvatar) return;
+    lastProfileFetchRef.current = Date.now();
 
     try {
       const { data, error } = await supabase
-        .from('profiles')
-        .select('name, role, avatar_url')
-        .eq('user_id', authUser.id)
+        .from("profiles")
+        .select("name, role, avatar_url")
+        .eq("user_id", uid)
         .single();
 
       if (!error && data && isMounted.current) {
         const updatedUser = {
-          name: data.name || user?.name || "Student",
-          role: data.role || user?.role || "Student",
+          name: data.name || userRef.current?.name || "Student",
+          role: data.role || userRef.current?.role || "Student",
           avatar: data.avatar_url || cachedAvatar || undefined,
         };
-
         setUser(updatedUser);
-
-        setProfileCache(authUser.id, {
+        setProfileCache(uid, {
           name: data.name,
           role: data.role,
-          avatar_url: data.avatar_url || getProfileCache(authUser.id)?.avatar_url,
+          avatar_url: data.avatar_url || getProfileCache(uid)?.avatar_url,
         });
-        setCached('user_profile', updatedUser, authUser.id);
-
-        window.dispatchEvent(new CustomEvent('profile-updated', {
-          detail: { profile: { ...data, user_id: authUser.id } },
+        setCached("user_profile", updatedUser, uid);
+        lastWrittenUserRef.current = {
+          name: updatedUser.name,
+          role: updatedUser.role,
+          avatar: updatedUser.avatar,
+        };
+        window.dispatchEvent(new CustomEvent("profile-updated", {
+          detail: { profile: { ...data, user_id: uid } },
         }));
       }
-    } catch (err) {
-      // Silent fail - keep cached data
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [authUser?.id, isOnline, user?.name, user?.role, user?.avatar]);
+    } catch { /* silent */ }
+  }, [authUser?.id]);
 
-  // ✅ Start background updates - SILENT, no UI disruption
   useEffect(() => {
     if (!isOnline || !authUser?.id) return;
 
-    // Initial background update after 10 seconds
     const initialTimeout = setTimeout(() => {
       if (isMounted.current) {
         updateStreakInBackground();
@@ -525,7 +517,8 @@ export function Header({ user: propUser, isDarkMode: propIsDarkMode, onToggleDar
     }, 10000);
 
     backgroundIntervalRef.current = setInterval(() => {
-      if (isMounted.current && isOnline) {
+      if (document.hidden) return;
+      if (isMounted.current && isOnlineRef.current) {
         updateStreakInBackground();
         updateProfileInBackground();
       }
@@ -535,146 +528,122 @@ export function Header({ user: propUser, isDarkMode: propIsDarkMode, onToggleDar
       clearTimeout(initialTimeout);
       if (backgroundIntervalRef.current) {
         clearInterval(backgroundIntervalRef.current);
+        backgroundIntervalRef.current = null;
       }
     };
   }, [isOnline, authUser?.id, updateStreakInBackground, updateProfileInBackground]);
 
-  // ============================================================
-  // ✅ LAZY FETCH: When user opens settings (force update)
-  // ============================================================
   const lazyFetchData = useCallback(async () => {
     if (!authUser?.id || !isMounted.current) return;
-    if (!isOnline) return;
-
+    if (!isOnlineRef.current) return;
     await Promise.all([
       updateStreakInBackground(),
       updateProfileInBackground({ force: true }),
     ]);
-  }, [authUser?.id, isOnline, updateStreakInBackground, updateProfileInBackground]);
+  }, [authUser?.id, updateStreakInBackground, updateProfileInBackground]);
 
-  // ============================================================
-  // ✅ Online users popover — manual open always fetches fresh
-  // ============================================================
-  const handleOnlinePopoverOpen = useCallback(
-    (open: boolean) => {
-      setShowOnlineUsers(open);
-      if (open && isOnline) {
-        refresh?.();
-      }
-    },
-    [isOnline, refresh]
-  );
+  const handleOnlinePopoverOpen = useCallback((open: boolean) => {
+    setShowOnlineUsers(open);
+    if (open && isOnline) refresh?.();
+  }, [isOnline, refresh]);
 
   const handleSettingsOpen = useCallback((open: boolean) => {
     setIsSettingsOpen(open);
     if (open) lazyFetchData();
   }, [lazyFetchData]);
 
-  // ✅ Visibility change - refresh in background
   useEffect(() => {
-    let visibilityTimeout: NodeJS.Timeout;
-
+    let visibilityTimeout: ReturnType<typeof setTimeout>;
     const handleVisibilityChange = () => {
       if (document.hidden) return;
       if (!isMounted.current || !authUser?.id) return;
-
       if (visibilityTimeout) clearTimeout(visibilityTimeout);
       visibilityTimeout = setTimeout(() => {
-        if (document.hasFocus() && isOnline) {
+        if (document.hasFocus() && isOnlineRef.current) {
           updateStreakInBackground();
-          updateProfileInBackground({ force: true });
+          updateProfileInBackground();
           refresh?.();
         }
       }, 2000);
     };
-
-    document.addEventListener('visibilitychange', handleVisibilityChange);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
     return () => {
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
       if (visibilityTimeout) clearTimeout(visibilityTimeout);
     };
-  }, [authUser?.id, isOnline, updateStreakInBackground, updateProfileInBackground, refresh]);
+  }, [authUser?.id, updateStreakInBackground, updateProfileInBackground, refresh]);
 
-  // ============================================================
-  // ✅ Event listeners (passive)
-  // ============================================================
   useEffect(() => {
-    const handleStreakUpdate = (event: CustomEvent) => {
-      if (!authUser?.id) return;
-      const newStreak = event.detail?.streak;
-      if (newStreak !== undefined && newStreak !== streak) {
+    if (!authUser?.id) return;
+    const uid = authUser.id;
+
+    const handleStreakUpdate = (event: Event) => {
+      const detail = (event as CustomEvent).detail;
+      const newStreak = detail?.streak;
+      if (newStreak !== undefined && newStreak !== streakRef.current) {
         setStreak(newStreak);
-        setCached('user_streak', newStreak, authUser.id);
-        localStorage.setItem('userStreak', String(newStreak));
+        setCached("user_streak", newStreak, uid);
+        localStorage.setItem("userStreak", String(newStreak));
       }
     };
 
-    const handleProfileUpdate = (event: CustomEvent) => {
-      const profile = event.detail?.profile;
+    const handleProfileUpdate = (event: Event) => {
+      const detail = (event as CustomEvent).detail;
+      const profile = detail?.profile;
       if (!profile) return;
-      if (!authUser?.id) return;
-      // ✅ Ignore events that belong to a different account
-      if (profile.user_id && profile.user_id !== authUser.id) return;
+      if (profile.user_id && profile.user_id !== uid) return;
 
       const updatedUser = {
-        name: profile.name || user?.name || "Student",
-        role: profile.role || user?.role || "Student",
-        avatar: profile.avatar_url ?? user?.avatar ?? undefined,
+        name: profile.name || userRef.current?.name || "Student",
+        role: profile.role || userRef.current?.role || "Student",
+        avatar: profile.avatar_url ?? userRef.current?.avatar ?? undefined,
       };
       setUser(updatedUser);
-
-      setProfileCache(authUser.id, {
+      setProfileCache(uid, {
         name: profile.name,
         role: profile.role,
-        avatar_url: profile.avatar_url ?? getProfileCache(authUser.id)?.avatar_url,
+        avatar_url: profile.avatar_url ?? getProfileCache(uid)?.avatar_url,
       });
+      setCached("user_profile", updatedUser, uid);
+      lastWrittenUserRef.current = {
+        name: updatedUser.name,
+        role: updatedUser.role,
+        avatar: updatedUser.avatar,
+      };
     };
 
-    window.addEventListener('streak-updated', handleStreakUpdate as EventListener);
-    window.addEventListener('profile-updated', handleProfileUpdate as EventListener);
-
+    window.addEventListener("streak-updated", handleStreakUpdate);
+    window.addEventListener("profile-updated", handleProfileUpdate);
     return () => {
-      window.removeEventListener('streak-updated', handleStreakUpdate as EventListener);
-      window.removeEventListener('profile-updated', handleProfileUpdate as EventListener);
+      window.removeEventListener("streak-updated", handleStreakUpdate);
+      window.removeEventListener("profile-updated", handleProfileUpdate);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [streak, user, authUser?.id]);
+  }, [authUser?.id]);
 
-  // ✅ Sound mute sync
   useEffect(() => {
     const handleStorageChange = (e: StorageEvent) => {
-      if (e.key === 'medrae_sound_muted') {
+      if (e.key === "medrae_sound_muted") {
         setIsMuted(e.newValue ? JSON.parse(e.newValue) : false);
       }
     };
-    window.addEventListener('storage', handleStorageChange);
-    return () => window.removeEventListener('storage', handleStorageChange);
+    window.addEventListener("storage", handleStorageChange);
+    return () => window.removeEventListener("storage", handleStorageChange);
   }, []);
 
-  // ✅ Cleanup
   useEffect(() => {
     isMounted.current = true;
-    return () => {
-      isMounted.current = false;
-    };
+    return () => { isMounted.current = false; };
   }, []);
 
-  const handleProfileClick = useCallback(() => {
-    navigate("/profile");
-  }, [navigate]);
-
-  const handleNotificationsClick = useCallback(() => {
-    navigate("/notifications");
-  }, [navigate]);
+  const handleProfileClick = useCallback(() => { navigate("/profile"); }, [navigate]);
+  const handleNotificationsClick = useCallback(() => { navigate("/notifications"); }, [navigate]);
 
   const handleMuteToggle = useCallback(() => {
     const newMuteState = toggleSoundMute();
     setIsMuted(newMuteState);
-
     if (!newMuteState) {
-      playSound('click', false, 0.2);
+      try { playSound("click", false, 0.2); } catch { /* ignore */ }
     }
-
     toast({
       title: newMuteState ? "Sound Muted" : "Sound Unmuted",
       description: newMuteState
@@ -684,33 +653,23 @@ export function Header({ user: propUser, isDarkMode: propIsDarkMode, onToggleDar
     });
   }, [toast]);
 
-  // ✅ Handle theme toggle — single canonical key + class-based sync
   const handleToggleDarkMode = useCallback(() => {
     const newDarkMode = !isDarkMode;
     setIsDarkMode(newDarkMode);
-
-    localStorage.setItem('medrae_dark_mode', String(newDarkMode));
-
-    document.documentElement.classList.toggle('dark', newDarkMode);
-    document.documentElement.classList.toggle('light', !newDarkMode);
-
+    localStorage.setItem("medrae_dark_mode", String(newDarkMode));
+    document.documentElement.classList.toggle("dark", newDarkMode);
+    document.documentElement.classList.toggle("light", !newDarkMode);
     document.documentElement.style.setProperty(
-      '--bg-color',
-      newDarkMode ? '#0d1117' : '#ffffff'
+      "--bg-color",
+      newDarkMode ? "#0d1117" : "#ffffff"
     );
-
     if (onToggleDarkMode) onToggleDarkMode();
-
-    window.dispatchEvent(new CustomEvent('theme-changed', {
-      detail: { isDarkMode: newDarkMode }
+    window.dispatchEvent(new CustomEvent("theme-changed", {
+      detail: { isDarkMode: newDarkMode },
     }));
   }, [isDarkMode, onToggleDarkMode]);
 
-  // ✅ Badge shows total online users, including the current user.
-  const onlineBadgeText = useMemo(
-    () => Math.max(0, onlineCount ?? 0),
-    [onlineCount]
-  );
+  const onlineBadgeText = useMemo(() => Math.max(0, onlineCount ?? 0), [onlineCount]);
 
   const getUserInitials = useCallback((name: string) => {
     if (!name || name === "Unknown" || name === "Unknown User") {
@@ -719,52 +678,53 @@ export function Header({ user: propUser, isDarkMode: propIsDarkMode, onToggleDar
     return name.split(" ").map((n) => n[0]).join("").toUpperCase().slice(0, 2);
   }, []);
 
-  const nckMessage = useMemo(() => {
-    const month = new Date().getMonth() + 1;
-    if (month >= 1 && month <= 4) return "May Series Ahead • Success Awaits💙 ";
-    if (month >= 5 && month <= 7) return "August Series Ahead • Success Awaits💙 ";
-    if (month >= 8 && month <= 10) return "November Series Ahead • Success Awaits💙 ";
-    return "May Series Ahead • Success Awaits💙 ";
-  }, []);
-
-  // ✅ Normalize the avatar src once. Never let the old fake
-  //    "/avatars/default.jpg" short-circuit the real cached URL, and
-  //    never read an unscoped cache.
   const avatarSrc = useMemo(() => {
     const u = user?.avatar;
     const fromUser = u && u !== "/avatars/default.jpg" ? u : null;
     return fromUser || getProfileCache(authUser?.id)?.avatar_url || undefined;
   }, [user?.avatar, authUser?.id]);
 
-  // ============================================================
-  //  RENDER - ALWAYS shows cached data immediately
-  // ============================================================
-  const themeClasses = isDarkMode
-    ? 'bg-slate-900/95 dark:bg-slate-900/95 border-0 shadow-none'
-    : 'bg-white/95 border-0 shadow-none';
+  const openNameEditor = useCallback(() => {
+    if (!authUser?.id) {
+      navigate("/profile");
+      return;
+    }
+    try { playSound("ui-tap"); } catch { }
+    setShowNameModal(true);
+  }, [authUser?.id, navigate]);
+
+  const nckMessage = computeNckMessage();
+
+  // Mobile header label — the user's chosen name, falling back to the brand
+  // only when no real name is available yet.
+  const mobileHeaderLabel = useMemo(() => {
+    const raw = effectiveUser?.name;
+    if (raw && raw !== "Unknown" && raw !== "Unknown User" && raw !== "Student") {
+      const d = displayName(raw);
+      if (d) return d;
+    }
+    return "Medrae Nursing";
+  }, [effectiveUser?.name]);
 
   return (
     <>
-      <header className={`
-  sticky top-0 z-50 w-full h-16 sm:h-20
-  bg-white/95 dark:bg-muted/30 backdrop-blur-xl
-  border-0
-
-  shadow-none
-  flex items-center justify-between xl:justify-evenly
-  px-1 sm:px-2
-  text-base sm:text-lg
-  transition-all duration-300 ease-in-out
-`}>
-        {/* Mobile Logo */}
-        <div className="flex md:hidden items-center shrink-0">
-          <div className="text-[18px] font-extrabold tracking-tight leading-none">
-            <span className="text-red-500">Medrae</span>{' '}
-            <span className="text-gray-900 dark:text-white">Nursing</span>
-          </div>
+      <header className={`sticky top-0 z-50 w-full h-16 sm:h-20 bg-white/95 dark:bg-muted/30 backdrop-blur-xl border-0 shadow-none flex items-center justify-between xl:justify-evenly px-1 sm:px-2 text-base sm:text-lg transition-all duration-300 ease-in-out`}>
+        {/* Mobile header label — shows the user's chosen display name.
+            Tap opens the name editor. Brand fallback only when no name is set. */}
+        <div className="flex md:hidden items-center shrink-0 pl-2 min-w-0">
+          <button
+            type="button"
+            onClick={openNameEditor}
+            aria-label="Edit your display name"
+            className="flex items-center gap-1.5 text-[20px] font-extrabold tracking-tight leading-none active:scale-[0.97] transition-transform min-w-0 max-w-[60vw]"
+            style={{ touchAction: "manipulation" }}
+          >
+            <span className="truncate text-gray-900 dark:text-white">
+              {mobileHeaderLabel}
+            </span>
+            <Pencil className="h-3.5 w-3.5 text-gray-400 dark:text-gray-500 shrink-0" aria-hidden />
+          </button>
         </div>
-
-
 
         <div className="flex items-center flex-1">
           <button
@@ -784,17 +744,14 @@ export function Header({ user: propUser, isDarkMode: propIsDarkMode, onToggleDar
             </div>
           </div>
 
-          {/* ACTION GROUP */}
           <div className="flex items-center ml-auto gap-2 sm:gap-4">
-            {/* 1. Online Users Section */}
             <div className="hidden sm:flex items-center gap-1 sm:gap-2">
-              {/* ✅ AllUsersPopover — admin-only. */}
               {authUser?.id === "25f37970-c9b9-4c15-b8a2-514a912e3261" && (
                 <AllUsersPopover
                   totalUsers={totalUsers}
                   onTotalUsersChange={(n) => {
                     setTotalUsers(n);
-                    if (authUser?.id) setCached('total_users', n, authUser.id);
+                    if (authUser?.id) setCached("total_users", n, authUser.id);
                   }}
                 />
               )}
@@ -812,9 +769,7 @@ export function Header({ user: propUser, isDarkMode: propIsDarkMode, onToggleDar
                     ) : (
                       <Badge className="h-5 sm:h-6 px-2 sm:px-2.5 text-[9px] sm:text-[10px] bg-green-500 hover:bg-green-600 text-white border-0 flex items-center transition-all rounded-full shadow-none shrink-0">
                         <span className="leading-none flex items-center tabular-nums">
-                          {onlineLoading
-                            ? (cachedOnlineCount ?? 0)
-                            : onlineBadgeText}
+                          {onlineLoading ? (cachedOnlineCount ?? 0) : onlineBadgeText}
                           <span className="hidden lg:inline ml-1 tracking-tighter">
                             {(onlineLoading ? cachedOnlineCount ?? 0 : onlineBadgeText) === 1
                               ? "Peer Online"
@@ -837,7 +792,6 @@ export function Header({ user: propUser, isDarkMode: propIsDarkMode, onToggleDar
                       <ul className="space-y-2 text-sm">
                         {onlineUsers.map((u) => {
                           const isMe = u.user_id === authUser?.id;
-
                           return (
                             <li
                               key={u.user_id}
@@ -857,7 +811,6 @@ export function Header({ user: propUser, isDarkMode: propIsDarkMode, onToggleDar
                                   {u.name?.split(" ").map((n: string) => n[0]).join("") || "U"}
                                 </AvatarFallback>
                               </Avatar>
-
                               <div className="flex-1 truncate text-sm">
                                 <div className="font-medium flex items-center gap-1.5">
                                   <span className="truncate">{u.name}</span>
@@ -869,7 +822,6 @@ export function Header({ user: propUser, isDarkMode: propIsDarkMode, onToggleDar
                                 </div>
                                 <div className="text-xs text-muted-foreground">{u.role}</div>
                               </div>
-
                               <span
                                 className={`w-2 h-2 rounded-full inline-block flex-shrink-0 ${isMe ? "bg-primary" : "bg-green-500 animate-pulse"
                                   }`}
@@ -891,7 +843,6 @@ export function Header({ user: propUser, isDarkMode: propIsDarkMode, onToggleDar
 
             <NotificationBell />
 
-            {/* Settings Button — opens full-screen native-like sheet */}
             <Button
               variant="ghost"
               size="icon"
@@ -900,7 +851,6 @@ export function Header({ user: propUser, isDarkMode: propIsDarkMode, onToggleDar
               aria-label="Settings"
             >
               <Settings className="w-7 h-7 sm:w-8 sm:h-8 text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 transition-transform duration-500 group-hover:rotate-90" />
-
               {isMuted && (
                 <span className="absolute -bottom-0.5 -right-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-red-500 border-0 animate-pulse">
                   <VolumeOff className="h-2 w-2 text-white" />
@@ -909,19 +859,15 @@ export function Header({ user: propUser, isDarkMode: propIsDarkMode, onToggleDar
             </Button>
           </div>
 
-          {/* User Info - ALWAYS shows cached data immediately */}
           <div className="flex items-center ml-4 sm:ml-6 gap-2 cursor-pointer active:scale-98 transition-transform" onClick={handleProfileClick}>
             <div className="hidden sm:block text-right">
               <div className="text-sm font-medium flex items-center gap-2 truncate max-w-[140px] sm:max-w-[190px]">
                 <span className="truncate">
                   {effectiveUser?.name && effectiveUser.name !== "Unknown" && effectiveUser.name !== "Unknown User"
-                    ? effectiveUser.name.split(" ")[0]
+                    ? displayName(effectiveUser.name)
                     : (isOnline ? "Student" : "Offline")}
                 </span>
-
-                {/* ✅ Premium verification badge */}
                 <VerifiedBadge isPremium={isPremium} size="sm" />
-
                 {streak > 0 && isOnline && (
                   <Badge variant="secondary" className={`text-[10px] sm:text-xs ${streak <= 7 ? "bg-red-700 text-white" :
                     streak <= 30 ? "bg-purple-800 text-white" :
@@ -941,7 +887,6 @@ export function Header({ user: propUser, isDarkMode: propIsDarkMode, onToggleDar
                   src={avatarSrc}
                   className="object-cover"
                   loading="lazy"
-                  onError={(e) => { (e.currentTarget as HTMLImageElement).src = ""; }}
                 />
                 <AvatarFallback className="bg-primary text-primary-foreground flex items-center justify-center text-[10px] sm:text-xs">
                   {isOnline ? (
@@ -953,7 +898,6 @@ export function Header({ user: propUser, isDarkMode: propIsDarkMode, onToggleDar
                   )}
                 </AvatarFallback>
               </Avatar>
-              {/* ✅ Mobile-visible premium dot-check */}
               {isPremium && (
                 <span className="absolute -bottom-0.5 -left-0.5 sm:hidden">
                   <VerifiedBadge isPremium={isPremium} size="sm" />
@@ -961,15 +905,15 @@ export function Header({ user: propUser, isDarkMode: propIsDarkMode, onToggleDar
               )}
               <span className={`absolute top-0 right-0 w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-full border-0 ${isOnline ? "bg-green-500 animate-pulse" : "bg-gray-400"
                 }`} title={isOnline ? "Online" : "Offline"} />
-
-              {/* 🎄 Holiday ornaments hanging from the avatar */}
               <HangingOrnaments width={100} height={84} />
             </div>
           </div>
         </div>
       </header>
 
-      {selectedUserId && <UserProfileModal userId={selectedUserId} onClose={() => setSelectedUserId(null)} />}
+      {selectedUserId && (
+        <UserProfileModal userId={selectedUserId} onClose={() => setSelectedUserId(null)} />
+      )}
       <SettingsSheet
         open={isSettingsOpen}
         onClose={() => setIsSettingsOpen(false)}
@@ -980,6 +924,14 @@ export function Header({ user: propUser, isDarkMode: propIsDarkMode, onToggleDar
         streak={streak}
         notificationCount={0}
       />
+      {authUser?.id && (
+        <ProfileNameModal
+          open={showNameModal}
+          onClose={() => setShowNameModal(false)}
+          currentName={effectiveUser?.name}
+          userId={authUser.id}
+        />
+      )}
     </>
   );
 }

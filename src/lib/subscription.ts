@@ -24,6 +24,9 @@ export type SubscriptionSnapshot = {
 let inFlight: Promise<SubscriptionSnapshot> | null = null;
 let lastFetch = 0;
 let memorySnapshot: SubscriptionSnapshot | null = null;
+// Incremented on clearCache so an in-flight fetch that started before logout
+// does not write the old user's snapshot into localStorage after the clear.
+let cacheGeneration = 0;
 
 // ─────────────────────────────────────────────────────────────
 // Reachability probe — navigator.onLine lies on captive portals.
@@ -86,6 +89,12 @@ function writeCache(snap: SubscriptionSnapshot) {
 
 function clearCache() {
     memorySnapshot = null;
+    // Bump generation so any in-flight fetch that started before logout
+    // does not write the old user's snapshot after this clear.
+    cacheGeneration++;
+    // Reset reachability so the next isReallyOnline() does not reuse a
+    // result from before logout.
+    _reachability = null;
     try { localStorage.removeItem(CACHE_KEY); } catch { }
 }
 
@@ -223,12 +232,17 @@ export async function resolveSubscription(
     // 5. Dedupe concurrent fetches
     if (inFlight) return inFlight;
 
+    const gen = cacheGeneration;
     lastFetch = Date.now();
     inFlight = (async () => {
         try {
             const snap = await fetchFromServer(userId);
             // 🔧 Server-confirmed value ALWAYS overwrites cache — including downgrades.
-            writeCache(snap);
+            //    Skip the write if clearCache() ran while we were in flight
+            //    (e.g. user logged out mid-request).
+            if (gen === cacheGeneration) {
+                writeCache(snap);
+            }
             return snap;
         } catch {
             // Network error → keep cache, never downgrade
@@ -256,10 +270,10 @@ export async function resolveSubscription(
 //    Runs automatically on module import — no other file changes needed.
 //
 //    Triggers a background refresh on:
-//      - window "online"
+//      - window "online"               (throttled, no longer forced)
 //      - tab visibility → visible
 //      - window "focus"
-//      - every BACKGROUND_REFRESH while the app is open
+//      - every BACKGROUND_REFRESH while the tab is VISIBLE
 //
 //    Emits a "subscription-updated" CustomEvent on window so any
 //    component can listen without importing anything new.
@@ -308,7 +322,13 @@ if (typeof window !== "undefined") {
         window.addEventListener("online", () => {
             _reachability = null;
             const uid = currentUserId();
-            if (uid) refreshFor(uid, true);
+            // Throttled refresh, not forced. resolveSubscription with
+            // force:false returns the fresh cache without a network call
+            // (step 1) and throttles within MIN_FETCH_INTERVAL (step 3),
+            // so a flapping connection produces zero extra queries and
+            // zero Google reachability probes. A reconnect after 1 minute
+            // still triggers one refresh.
+            if (uid) refreshFor(uid, false);
         });
 
         window.addEventListener("offline", () => {
@@ -329,6 +349,10 @@ if (typeof window !== "undefined") {
 
         if (_backgroundTimer) clearInterval(_backgroundTimer);
         _backgroundTimer = setInterval(() => {
+            // Skip the tick entirely while the tab/app is hidden. The
+            // visibilitychange handler above refreshes on return, so the
+            // user still gets fresh data when they come back.
+            if (document.visibilityState !== "visible") return;
             const uid = currentUserId();
             if (uid) refreshFor(uid, false);
         }, BACKGROUND_REFRESH);

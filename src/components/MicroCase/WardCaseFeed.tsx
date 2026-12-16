@@ -1,6 +1,4 @@
-"use client";
-
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useEffect, useRef, useState, useCallback, memo } from "react";
 import {
     Plus,
     Loader2,
@@ -17,6 +15,7 @@ import WardCaseComposer from "./WardCaseComposer";
 import { WardCase, TemplateId } from "./wardCaseTypes";
 import HeroLottie from "@/components/HeroLottie";
 import { playSound } from "@/lib/soundManager";
+import { haptic } from "@/lib/haptics";
 
 interface Props {
     user: any;
@@ -25,12 +24,9 @@ interface Props {
 const PAGE_SIZE = 8;
 const SKELETON_COUNT = 3;
 
-// ── cache config ───────────────────────────────────────────
-// Feed rows are public content, but we still scope by userId so a
-// user switch never shows the previous user's cached feed (and so
-// interaction state that lives in WardCaseCard stays aligned).
 const FEED_CACHE_PREFIX = "ward_cases_feed_v1_";
-const FEED_TTL_MS = 60 * 1000; // 60 seconds — social-feed freshness
+const FEED_TTL_MS = 60 * 1000;
+const CACHE_WRITE_DEBOUNCE_MS = 400;
 
 function feedCacheKey(userId: string | null): string {
     return `${FEED_CACHE_PREFIX}${userId ?? "anon"}`;
@@ -47,7 +43,9 @@ function readFeedCache(userId: string | null): FeedCacheEnvelope | null {
         const raw = localStorage.getItem(feedCacheKey(userId));
         if (!raw) return null;
         const parsed = JSON.parse(raw) as FeedCacheEnvelope;
-        if (!parsed || !Array.isArray(parsed.cases)) return null;
+        if (!parsed || typeof parsed !== "object") return null;
+        if (!Array.isArray(parsed.cases)) return null;
+        if (typeof parsed.ts !== "number") return null;
         return parsed;
     } catch {
         return null;
@@ -73,16 +71,14 @@ function isOffline(): boolean {
 }
 
 const tap = () => {
-    playSound("ui-tap");
-    if (typeof navigator !== "undefined" && "vibrate" in navigator) {
-        navigator.vibrate(12);
-    }
+    try { playSound("ui-tap"); } catch { /* ignore */ }
+    try { haptic(12); } catch { /* ignore */ }
 };
 
 /* ═══════════════════════════════════════════════════════════════ */
-/* SKELETON CARD — token palette, solid visible blocks            */
+/* SKELETON CARD                                                   */
 /* ═══════════════════════════════════════════════════════════════ */
-function WardCaseSkeleton() {
+const WardCaseSkeleton = memo(function WardCaseSkeleton() {
     return (
         <div className="mb-2 bg-white dark:bg-[#161b22] rounded-2xl overflow-hidden animate-pulse">
             <div className="flex items-center gap-2.5 px-3 pt-3 pb-2">
@@ -117,12 +113,12 @@ function WardCaseSkeleton() {
             </div>
         </div>
     );
-}
+});
 
 /* ═══════════════════════════════════════════════════════════════ */
-/* EMPTY STATE — original stacked cards, just tighter             */
+/* EMPTY STATE                                                     */
 /* ═══════════════════════════════════════════════════════════════ */
-function EmptyState({
+const EmptyState = memo(function EmptyState({
     onCompose,
     offline,
     onRetry,
@@ -180,23 +176,19 @@ function EmptyState({
 
     return (
         <div className="w-full flex flex-col items-center text-center px-3 pt-3 pb-2">
-            {/* Hero — reduced from 320 to 160 max-width */}
             <div className="w-full max-w-[160px] mx-auto">
                 <HeroLottie />
             </div>
 
-            {/* Headline */}
             <h2 className="mt-2 text-[16px] font-bold text-slate-900 dark:text-white leading-tight">
                 Your ward, your wisdom.
             </h2>
 
-            {/* Subheadline — tightened copy, 2 lines instead of 4 */}
             <p className="mt-1 text-[12px] text-slate-500 dark:text-slate-400 leading-relaxed max-w-[340px] mx-auto">
                 Share a clinical moment — a patient you learned from, a
                 decision that taught you something. Others learn from you.
             </p>
 
-            {/* Template cards — vertical stack preserved, reduced size */}
             <div className="w-full max-w-[420px] mt-4 space-y-1.5">
                 {templates.map((t) => {
                     const Icon = t.icon;
@@ -227,7 +219,6 @@ function EmptyState({
                 })}
             </div>
 
-            {/* Big CTA */}
             <button
                 onClick={() => {
                     tap();
@@ -244,21 +235,20 @@ function EmptyState({
                 <ArrowRight size={15} />
             </button>
 
-            {/* Reassurance */}
             <p className="mt-2 text-[10px] text-slate-500 dark:text-slate-400">
                 Takes less than 2 minutes · Structured format · Instant feedback
             </p>
         </div>
     );
-}
+});
 
 /* ═══════════════════════════════════════════════════════════════ */
 /* MAIN FEED                                                       */
 /* ═══════════════════════════════════════════════════════════════ */
-export default function WardCaseFeed({ user }: Props) {
+export default memo(function WardCaseFeed({ user }: Props) {
     const userId = user?.id ?? null;
 
-    // ── 1. Cache-first initializer — paint immediately if cache exists ──
+    // ── Cache-first initializer ──
     const [cases, setCases] = useState<WardCase[]>(() => {
         if (typeof window === "undefined") return [];
         const cached = readFeedCache(userId);
@@ -273,14 +263,20 @@ export default function WardCaseFeed({ user }: Props) {
     const [composerOpen, setComposerOpen] = useState(false);
     const [offlineEmpty, setOfflineEmpty] = useState(false);
     const [refreshing, setRefreshing] = useState(false);
-    const [tick, setTick] = useState(0); // forces a re-read of cache freshness when needed
 
     const sentinelRef = useRef<HTMLDivElement>(null);
     const loadingRef = useRef(false);
     const exhaustedRef = useRef(false);
     const abortRef = useRef<AbortController | null>(null);
     const mountedRef = useRef(true);
-    const lastFetchAtRef = useRef<number>(0);
+
+    // Refs mirror state for stable callbacks.
+    const casesRef = useRef(cases);
+    useEffect(() => { casesRef.current = cases; }, [cases]);
+    const offsetRef = useRef(offset);
+    useEffect(() => { offsetRef.current = offset; }, [offset]);
+    const hasMoreRef = useRef(hasMore);
+    useEffect(() => { hasMoreRef.current = hasMore; }, [hasMore]);
 
     useEffect(() => {
         mountedRef.current = true;
@@ -290,14 +286,21 @@ export default function WardCaseFeed({ user }: Props) {
         };
     }, []);
 
-    // ── Persist cache whenever the feed changes ──
+    // ── Debounced cache persistence ──
+    const persistTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     useEffect(() => {
-        if (cases.length > 0) {
-            writeFeedCache(userId, cases);
-        }
+        if (persistTimerRef.current) clearTimeout(persistTimerRef.current);
+        persistTimerRef.current = setTimeout(() => {
+            if (casesRef.current.length > 0) {
+                writeFeedCache(userId, casesRef.current);
+            }
+        }, CACHE_WRITE_DEBOUNCE_MS);
+        return () => {
+            if (persistTimerRef.current) clearTimeout(persistTimerRef.current);
+        };
     }, [cases, userId]);
 
-    // ── Fetch a page. Page 0 = refresh; page > 0 = load more. ──
+    // ── Fetch a page ──
     const fetchPage = useCallback(
         async (pageOffset: number, opts?: { silent?: boolean }) => {
             const silent = opts?.silent ?? false;
@@ -305,12 +308,11 @@ export default function WardCaseFeed({ user }: Props) {
             if (loadingRef.current) return;
             if (pageOffset > 0 && exhaustedRef.current) return;
 
-            // Offline → don't hit network. Keep whatever cache we have.
             if (isOffline()) {
                 if (mountedRef.current) {
                     setLoading(false);
                     setRefreshing(false);
-                    if (cases.length === 0) setOfflineEmpty(true);
+                    if (casesRef.current.length === 0) setOfflineEmpty(true);
                 }
                 return;
             }
@@ -319,16 +321,19 @@ export default function WardCaseFeed({ user }: Props) {
             if (!silent && pageOffset === 0) setLoading(true);
             if (pageOffset === 0 && silent) setRefreshing(true);
 
-            abortRef.current?.abort();
-            const controller = new AbortController();
-            abortRef.current = controller;
+            // Only supersede another page-0 request. Never abort load-more.
+            if (pageOffset === 0) {
+                abortRef.current?.abort();
+                abortRef.current = new AbortController();
+            }
+            const controller = abortRef.current;
 
             try {
                 const { data, error } = await supabase.rpc("get_ward_cases_feed", {
                     p_limit: PAGE_SIZE,
                     p_offset: pageOffset,
                 });
-                if (controller.signal.aborted) return;
+                if (controller?.signal.aborted) return;
                 if (error) throw error;
 
                 const rows = (data ?? []) as any[];
@@ -344,8 +349,6 @@ export default function WardCaseFeed({ user }: Props) {
                 if (pageOffset === 0) {
                     setCases(mapped);
                     setOfflineEmpty(false);
-                    // Reset pagination so load-more continues from the
-                    // freshly fetched page.
                     if (mapped.length < PAGE_SIZE) {
                         setHasMore(false);
                         exhaustedRef.current = true;
@@ -363,19 +366,10 @@ export default function WardCaseFeed({ user }: Props) {
                         setOffset(pageOffset + mapped.length);
                     }
                 }
-
-                lastFetchAtRef.current = Date.now();
             } catch (err) {
-                // Network-class failures offline → silent (expected).
-                // Online failures → log, but DO NOT mark exhausted.
-                // (This was the bug: offline used to permanently kill the feed.)
                 if (!isOffline()) {
                     console.warn("[WardCaseFeed] fetch failed:", err);
                 }
-                // Only mark exhausted if we're online AND got a real failure
-                // at page > 0 — but even then, keep hasMore true so a retry
-                // can happen on next focus. Safer to never hard-exhaust on
-                // error; the intersection observer will just try again.
             } finally {
                 loadingRef.current = false;
                 if (mountedRef.current) {
@@ -384,7 +378,7 @@ export default function WardCaseFeed({ user }: Props) {
                 }
             }
         },
-        [cases.length]
+        []
     );
 
     // ── Initial load + background refresh on mount ──
@@ -393,13 +387,9 @@ export default function WardCaseFeed({ user }: Props) {
         const fresh = cached ? isFresh(cached.ts) : false;
 
         if (cached?.cases?.length) {
-            // Cache-first: paint already happened via initializer.
-            // Refresh silently in the background only if stale.
             if (!fresh) {
                 fetchPage(0, { silent: true });
             } else {
-                // Cache fresh → also set offset to cached length so
-                // load-more continues where we left off.
                 if (cached.cases.length >= PAGE_SIZE) {
                     setOffset(cached.cases.length);
                     setHasMore(true);
@@ -410,20 +400,17 @@ export default function WardCaseFeed({ user }: Props) {
                 }
             }
         } else {
-            // No cache → fetch page 0 normally.
             fetchPage(0);
         }
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [userId]);
+    }, [userId, fetchPage]);
 
-    // ── Refresh on focus / visibility (social-feed style) ──
+    // ── Refresh on focus / visibility ──
     useEffect(() => {
         const maybeRefresh = () => {
             if (document.hidden) return;
             const cached = readFeedCache(userId);
             const fresh = cached ? isFresh(cached.ts) : false;
-            if (fresh) return; // TTL says we're good
-            // No cache or stale → silent refresh of page 0.
+            if (fresh) return;
             if (isOffline()) return;
             fetchPage(0, { silent: true });
         };
@@ -438,7 +425,9 @@ export default function WardCaseFeed({ user }: Props) {
     // ── Refresh on reconnect ──
     useEffect(() => {
         const onOnline = () => {
-            // Coming back online → try to fill the feed if empty, or refresh stale.
+            // Clear offline-empty flag now that we're back.
+            if (mountedRef.current) setOfflineEmpty(false);
+
             const cached = readFeedCache(userId);
             const fresh = cached ? isFresh(cached.ts) : false;
             if (!fresh) {
@@ -449,52 +438,53 @@ export default function WardCaseFeed({ user }: Props) {
         return () => window.removeEventListener("online", onOnline);
     }, [userId, fetchPage]);
 
-    /* Infinite scroll — guarded by exhaustedRef + not-mounted sentinel */
+    // ── Infinite scroll (stable observer — no recreation on page load) ──
     useEffect(() => {
         const node = sentinelRef.current;
         if (!node) return;
-        if (!hasMore || exhaustedRef.current) return;
 
         const obs = new IntersectionObserver(
             (entries) => {
                 if (
                     entries[0].isIntersecting &&
-                    hasMore &&
+                    hasMoreRef.current &&
                     !loadingRef.current &&
                     !exhaustedRef.current
                 ) {
-                    fetchPage(offset);
+                    fetchPage(offsetRef.current);
                 }
             },
             { rootMargin: "800px 0px", threshold: 0 }
         );
         obs.observe(node);
         return () => obs.disconnect();
-    }, [hasMore, offset, fetchPage]);
+    }, [fetchPage]);
 
-    const handleManualRefresh = () => {
+    const handleManualRefresh = useCallback(() => {
         if (isOffline()) return;
-        // User-triggered: fetch page 0 silently so existing rows stay visible.
         fetchPage(0, { silent: true });
-        setTick((t) => t + 1); // no-op state bump to force effect re-eval if needed
-    };
+    }, [fetchPage]);
 
-    const handlePosted = () => {
+    const handlePosted = useCallback(() => {
         exhaustedRef.current = false;
         setCases([]);
         setHasMore(true);
         setOffset(0);
         setOfflineEmpty(false);
-        // Clear cache so the next fetch is authoritative.
         try {
             localStorage.removeItem(feedCacheKey(userId));
         } catch { /* quota */ }
         fetchPage(0);
-    };
+    }, [userId, fetchPage]);
 
-    const handleDeleted = (id: string) => {
-        setCases((prev) => prev.filter((c) => c.id !== id));
-    };
+    const handleDeleted = useCallback((id: string) => {
+        setCases((prev) => {
+            const next = prev.filter((c) => c.id !== id);
+            // Update cache immediately so remount doesn't flash the deleted card.
+            if (userId) writeFeedCache(userId, next);
+            return next;
+        });
+    }, [userId]);
 
     const showSkeletons = loading && cases.length === 0 && !offlineEmpty;
     const showOfflineEmpty = offlineEmpty && cases.length === 0;
@@ -554,12 +544,12 @@ export default function WardCaseFeed({ user }: Props) {
                 </div>
             ))}
 
-            {/* Sentinel — only mounted while more pages exist */}
+            {/* Sentinel */}
             {hasMore && !exhaustedRef.current && (
                 <div ref={sentinelRef} className="h-16" />
             )}
 
-            {/* Pagination spinner — only when actually loading more */}
+            {/* Pagination spinner */}
             {loading && cases.length > 0 && (
                 <div className="py-4 flex items-center justify-center gap-2">
                     <Loader2
@@ -613,4 +603,4 @@ export default function WardCaseFeed({ user }: Props) {
             />
         </div>
     );
-}
+});

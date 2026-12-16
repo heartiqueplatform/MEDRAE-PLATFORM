@@ -1,4 +1,3 @@
-"use client";
 import {
     ThumbsUp, Bookmark, Eye, ImageIcon,
     Brain, Flag, Hash, Activity, X, AlertCircle, Sparkles,
@@ -12,10 +11,11 @@ import {
     useEffect, useState, useRef, useCallback, useMemo, memo
 } from "react";
 import { supabase } from "@/lib/supabaseClient";
-import { useSession } from "@supabase/auth-helpers-react";
-import { getCardTheme, type CardTheme } from "@/lib/flashcardThemes";
+import { useAuth } from "@/context/AuthProvider";
+import { getCardTheme } from "@/lib/flashcardThemes";
 import { useConnectivity } from "@/context/ConnectivityContext";
 import OfflineLottie from "@/components/OfflineLottie";
+
 // ============================================================
 // TYPES
 // ============================================================
@@ -52,17 +52,27 @@ const FLASHCARD_REPORT_REASONS = [
 ];
 
 const RPC_TIMEOUT_MS = 7000;
+const CACHE_FRESH_MS = 5 * 60 * 1000;   // 5 min
+const CACHE_HARD_STALE_MS = 30 * 60 * 1000; // 30 min
+
+// ============================================================
+// MODULE-LEVEL DEDUPE (cross-instance, survives remounts)
+// ============================================================
+const inflightPicks = new Map<string, Promise<FlashcardType | null>>();
+const viewedCardsGlobal = new Set<string>();
+const firedCounters = new Set<string>();
 
 // ============================================================
 // HELPERS
 // ============================================================
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
-    return Promise.race([
-        promise,
-        new Promise<T>((_, reject) =>
-            setTimeout(() => reject(new Error("timeout")), ms)
-        ),
-    ]);
+    let timer: ReturnType<typeof setTimeout>;
+    const timeout = new Promise<T>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("timeout")), ms);
+    });
+    return Promise.race([promise, timeout]).finally(() => {
+        clearTimeout(timer);
+    });
 }
 
 const useMobileDetect = () => {
@@ -76,7 +86,6 @@ const useMobileDetect = () => {
     return isMobile;
 };
 
-// Detect dark mode via the `dark` class on <html>
 const useDarkMode = () => {
     const [isDark, setIsDark] = useState(false);
     useEffect(() => {
@@ -115,6 +124,52 @@ function getUnitIcon(relatedUnit?: string | null) {
 }
 
 // ============================================================
+// CACHE LAYER (user-scoped, TTL, shape-validated)
+// ============================================================
+interface CacheEntry {
+    data: FlashcardType;
+    ts: number;
+}
+
+function cacheKey(userId: string, cardId?: string): string {
+    return `medrae_flashcard_v1_${userId}_${cardId || "default"}`;
+}
+
+function readCache(userId: string, cardId?: string): CacheEntry | null {
+    try {
+        const raw = localStorage.getItem(cacheKey(userId, cardId));
+        if (!raw) return null;
+        const parsed = JSON.parse(raw) as CacheEntry;
+        if (!parsed || typeof parsed.ts !== "number" || !parsed.data) return null;
+        const d = parsed.data;
+        // shape validation
+        if (typeof d.id !== "string" || typeof d.text !== "string") return null;
+        if (Date.now() - parsed.ts > CACHE_HARD_STALE_MS) {
+            localStorage.removeItem(cacheKey(userId, cardId));
+            return null;
+        }
+        return parsed;
+    } catch {
+        return null;
+    }
+}
+
+function writeCache(userId: string, cardId: string | undefined, data: FlashcardType): void {
+    try {
+        localStorage.setItem(
+            cacheKey(userId, cardId),
+            JSON.stringify({ data, ts: Date.now() })
+        );
+    } catch {
+        // quota or serialization failure — ignore
+    }
+}
+
+function isFresh(entry: CacheEntry | null): boolean {
+    return !!entry && Date.now() - entry.ts < CACHE_FRESH_MS;
+}
+
+// ============================================================
 // DATA LAYER
 // ============================================================
 function normalizeCard(row: any): FlashcardType {
@@ -141,7 +196,7 @@ function normalizeCard(row: any): FlashcardType {
     };
 }
 
-async function pickFlashcard(userId: string): Promise<FlashcardType | null> {
+async function pickFlashcardRaw(userId: string): Promise<FlashcardType | null> {
     try {
         const { data, error } = await withTimeout(
             Promise.resolve(supabase.rpc("get_unseen_flashcard", { p_user_id: userId })),
@@ -161,9 +216,27 @@ async function pickFlashcard(userId: string): Promise<FlashcardType | null> {
     }
 }
 
-function fireCounterRpc(rpcName: string, cardId: string): void {
+// Module-level in-flight dedupe — one logical pick per userId+cardId
+function pickFlashcard(userId: string, cardId?: string): Promise<FlashcardType | null> {
+    const key = `${userId}:${cardId || "default"}`;
+    const existing = inflightPicks.get(key);
+    if (existing) return existing;
+    const p = pickFlashcardRaw(userId).finally(() => {
+        inflightPicks.delete(key);
+    });
+    inflightPicks.set(key, p);
+    return p;
+}
+
+function fireCounterRpc(rpcName: string, cardId: string, userId: string): void {
+    const key = `${rpcName}:${cardId}:${userId}`;
+    if (firedCounters.has(key)) return;
+    firedCounters.add(key);
     supabase.rpc(rpcName, { card_id_param: cardId }).then(({ error }) => {
-        if (error) console.warn(`[Flashcard] ${rpcName} failed:`, error.message);
+        if (error) {
+            firedCounters.delete(key);
+            console.warn(`[Flashcard] ${rpcName} failed:`, error.message);
+        }
     });
 }
 
@@ -200,51 +273,30 @@ const FlashcardFooterNew = memo(function FlashcardFooterNew({
                 <button
                     onClick={onLike}
                     className={`${base} ${liked ? "" : idleBg}`}
-                    style={
-                        liked
-                            ? { background: themePrimary, color: "#fff" }
-                            : undefined
-                    }
+                    style={liked ? { background: themePrimary, color: "#fff" } : undefined}
                     aria-label="Like"
                 >
-                    <ThumbsUp
-                        size={14}
-                        fill={liked ? "currentColor" : "none"}
-                    />
+                    <ThumbsUp size={14} fill={liked ? "currentColor" : "none"} />
                     <span className="tabular-nums">{likes}</span>
                 </button>
 
                 <button
                     onClick={onSave}
                     className={`${base} ${saved ? "" : idleBg}`}
-                    style={
-                        saved
-                            ? { background: "#f59e0b", color: "#fff" }
-                            : undefined
-                    }
+                    style={saved ? { background: "#f59e0b", color: "#fff" } : undefined}
                     aria-label="Save"
                 >
-                    <Bookmark
-                        size={14}
-                        fill={saved ? "currentColor" : "none"}
-                    />
+                    <Bookmark size={14} fill={saved ? "currentColor" : "none"} />
                     <span className="tabular-nums">{saves}</span>
                 </button>
 
                 <button
                     onClick={onReport}
                     className={`${base} ${reported ? "" : idleBg}`}
-                    style={
-                        reported
-                            ? { background: "#e11d48", color: "#fff" }
-                            : undefined
-                    }
+                    style={reported ? { background: "#e11d48", color: "#fff" } : undefined}
                     aria-label="Report"
                 >
-                    <Flag
-                        size={14}
-                        fill={reported ? "currentColor" : "none"}
-                    />
+                    <Flag size={14} fill={reported ? "currentColor" : "none"} />
                 </button>
             </div>
 
@@ -254,9 +306,7 @@ const FlashcardFooterNew = memo(function FlashcardFooterNew({
                            text-slate-700 dark:text-slate-200"
             >
                 <Eye className="w-3.5 h-3.5" />
-                <span className="text-[11px] font-bold tabular-nums">
-                    {views}
-                </span>
+                <span className="text-[11px] font-bold tabular-nums">{views}</span>
             </div>
         </div>
     );
@@ -277,19 +327,19 @@ export const Flashcard = memo(function Flashcard({ cardId }: { cardId?: string }
     const [customReasonText, setCustomReasonText] = useState("");
     const [viewReportReason, setViewReportReason] = useState<{ show: boolean; reason: string }>({ show: false, reason: "" });
     const [isSubmittingReport, setIsSubmittingReport] = useState(false);
+    const [imageFailed, setImageFailed] = useState(false);
 
     const tapSound = useMemo(
         () => (typeof Audio !== "undefined" ? new Audio("/sounds/tap0.mp3") : null),
         []
     );
-    const session = useSession();
-    const user = session?.user || null;
-    const isMounted = useRef(true);
+    const { user } = useAuth();
+    const userId = user?.id;
     const isMobile = useMobileDetect();
     const isDark = useDarkMode();
-    const viewedCardsRef = useRef<Set<string>>(new Set());
     const lastTapRef = useRef(0);
     const { isOnline } = useConnectivity();
+
     const playTap = useCallback(() => {
         if (!tapSound || isMobile) return;
         const now = Date.now();
@@ -299,62 +349,100 @@ export const Flashcard = memo(function Flashcard({ cardId }: { cardId?: string }
         tapSound.play().catch(() => { });
     }, [tapSound, isMobile]);
 
-    // 🔥 THEME — drives every color below
+    // 🔥 THEME
     const theme = useMemo(() => getCardTheme(card?.related_unit), [card?.related_unit]);
     const UnitIcon = useMemo(() => getUnitIcon(card?.related_unit), [card?.related_unit]);
 
-    // 🔥 Dark-mode aware tokens
     const paperBg = isDark ? theme.paperDark : theme.paper;
     const inkColor = isDark ? theme.inkDark : theme.ink;
     const chipBgColor = isDark ? theme.chipBgDark : theme.chipBg;
     const tipBgColor = isDark ? theme.tipBgDark : theme.tipBg;
     const tipTextColor = isDark ? theme.tipTextDark : theme.tipText;
 
-    // ── Load card ──────────────────────────────────────────
+    // ── Load card: CACHE-FIRST ──────────────────────────────
     useEffect(() => {
-        if (!user?.id) { setLoading(false); return; }
+        if (!userId) { setLoading(false); return; }
 
-        // 👇 MOVE THIS HERE — skip the 7s RPC when offline
-        if (!isOnline) { setLoading(false); setNoCard(true); return; }
+        let cancelled = false;
 
-        isMounted.current = true;
-        const load = async () => {
+        // 1) Read cache immediately
+        const cached = readCache(userId, cardId);
+        if (cached) {
+            setCard(cached.data);
+            setLiked(!!cached.data.is_liked);
+            setSaved(!!cached.data.is_saved);
+            setReported(!!cached.data.is_reported);
+            setImageFailed(false);
+            setNoCard(false);
+            setLoading(false);
+        } else {
             setLoading(true);
+        }
+
+        // 2) If fresh → zero network
+        if (isFresh(cached)) {
+            return () => { cancelled = true; };
+        }
+
+        // 3) If offline → keep cached data (if any), no network
+        if (!isOnline) {
+            if (!cached) {
+                setLoading(false);
+                setNoCard(true);
+            }
+            return () => { cancelled = true; };
+        }
+
+        // 4) Stale & online → quiet background refresh, replace only on success
+        const load = async () => {
             try {
-                const picked = await pickFlashcard(user.id);
-                // 👈 REMOVE the `if (!isOnline)` line that was here
-                if (!isMounted.current) return;
-                if (!picked) { setNoCard(true); return; }
-                setCard({ ...picked, views_count: picked.views_count + 1 });
+                const picked = await pickFlashcard(userId, cardId);
+                if (cancelled) return;
+
+                if (!picked) {
+                    // success response with no data
+                    if (!cached) { setNoCard(true); setLoading(false); }
+                    return;
+                }
+
+                setCard({ ...picked, views_count: picked.views_count + (cached ? 0 : 1) });
                 setLiked(!!picked.is_liked);
                 setSaved(!!picked.is_saved);
                 setReported(!!picked.is_reported);
+                setImageFailed(false);
                 setNoCard(false);
+                writeCache(userId, cardId, picked);
 
-                if (!viewedCardsRef.current.has(picked.id)) {
-                    viewedCardsRef.current.add(picked.id);
-                    supabase.from("flashcard_views").insert({ user_id: user.id, card_id: picked.id })
+                // session-level view dedupe (global, survives remounts)
+                const viewKey = `${userId}:${picked.id}`;
+                if (!viewedCardsGlobal.has(viewKey)) {
+                    viewedCardsGlobal.add(viewKey);
+                    supabase.from("flashcard_views").insert({ user_id: userId, card_id: picked.id })
                         .then(({ error }) => {
                             if (error && error.code !== "23505") {
                                 console.warn("[Flashcard] view row failed:", error.message);
                             }
                         });
-                    fireCounterRpc("increment_flashcard_views", picked.id);
+                    fireCounterRpc("increment_flashcard_views", picked.id, userId);
                 }
             } catch (err) {
                 console.error("[Flashcard] load failed:", err);
-                if (isMounted.current) setNoCard(true);
+                // keep cached card if any; only show noCard when nothing to show
+                if (!cancelled && !cached) setNoCard(true);
             } finally {
-                if (isMounted.current) setLoading(false);
+                if (!cancelled) setLoading(false);
             }
         };
         load();
-        return () => { isMounted.current = false; };
-    }, [user?.id, cardId, isOnline]);
+
+        return () => { cancelled = true; };
+        // isOnline intentionally NOT a dep: reconnect must not reload fresh cache
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [userId, cardId]);
 
     // ── Save ───────────────────────────────────────────────
     const handleSave = useCallback(async () => {
-        if (!card || !user?.id) return;
+        if (!card || !userId) return;
         playTap();
         const newStatus = !saved;
         if (!newStatus && card.saves_count <= 0) return;
@@ -364,24 +452,24 @@ export const Flashcard = memo(function Flashcard({ cardId }: { cardId?: string }
         try {
             if (newStatus) {
                 const { error } = await supabase.from("flashcard_saves")
-                    .upsert({ user_id: user.id, card_id: card.id }, { onConflict: "user_id,card_id" });
+                    .upsert({ user_id: userId, card_id: card.id }, { onConflict: "user_id,card_id" });
                 if (error) throw error;
-                fireCounterRpc("increment_flashcard_saves", card.id);
+                fireCounterRpc("increment_flashcard_saves", card.id, userId);
             } else {
                 const { error } = await supabase.from("flashcard_saves")
-                    .delete().match({ user_id: user.id, card_id: card.id });
+                    .delete().match({ user_id: userId, card_id: card.id });
                 if (error) throw error;
-                fireCounterRpc("decrement_flashcard_saves", card.id);
+                fireCounterRpc("decrement_flashcard_saves", card.id, userId);
             }
         } catch (err) {
             console.warn("[Flashcard] save failed:", err);
             setSaved(!newStatus); setCard(prevCard);
         }
-    }, [card, user?.id, saved, playTap]);
+    }, [card, userId, saved, playTap]);
 
     // ── Like ───────────────────────────────────────────────
     const handleLike = useCallback(async () => {
-        if (!card || !user?.id) return;
+        if (!card || !userId) return;
         playTap();
         const newStatus = !liked;
         if (!newStatus && card.likes_count <= 0) return;
@@ -391,24 +479,24 @@ export const Flashcard = memo(function Flashcard({ cardId }: { cardId?: string }
         try {
             if (newStatus) {
                 const { error } = await supabase.from("flashcard_likes")
-                    .upsert({ user_id: user.id, card_id: card.id }, { onConflict: "user_id,card_id" });
+                    .upsert({ user_id: userId, card_id: card.id }, { onConflict: "user_id,card_id" });
                 if (error) throw error;
-                fireCounterRpc("increment_flashcard_likes", card.id);
+                fireCounterRpc("increment_flashcard_likes", card.id, userId);
             } else {
                 const { error } = await supabase.from("flashcard_likes")
-                    .delete().match({ user_id: user.id, card_id: card.id });
+                    .delete().match({ user_id: userId, card_id: card.id });
                 if (error) throw error;
-                fireCounterRpc("decrement_flashcard_likes", card.id);
+                fireCounterRpc("decrement_flashcard_likes", card.id, userId);
             }
         } catch (err) {
             console.warn("[Flashcard] like failed:", err);
             setLiked(!newStatus); setCard(prevCard);
         }
-    }, [card, user?.id, liked, playTap]);
+    }, [card, userId, liked, playTap]);
 
     // ── Report ─────────────────────────────────────────────
     const submitReportWithReason = useCallback(async () => {
-        if (!card || !user?.id || !reportReason.trim()) return;
+        if (!card || !userId || !reportReason.trim()) return;
         let finalReason = reportReason;
         if (customReasonText.trim()) finalReason = `${reportReason}\n\nDetails: ${customReasonText.trim()}`;
         setIsSubmittingReport(true);
@@ -418,26 +506,34 @@ export const Flashcard = memo(function Flashcard({ cardId }: { cardId?: string }
         setCard((prev) => prev ? { ...prev, reports_count: prev.reports_count + 1 } : prev);
         try {
             const { error } = await supabase.from("flashcard_reports")
-                .upsert({ user_id: user.id, card_id: card.id, reason: finalReason }, { onConflict: "user_id,card_id" });
+                .upsert({ user_id: userId, card_id: card.id, reason: finalReason }, { onConflict: "user_id,card_id" });
             if (error) throw error;
-            fireCounterRpc("increment_flashcard_reports", card.id);
+            fireCounterRpc("increment_flashcard_reports", card.id, userId);
         } catch (err) {
             console.warn("[Flashcard] report failed:", err);
             setReported(prevReported); setCard(prevCard);
         } finally {
             setShowReportDialog(false); setReportReason(""); setCustomReasonText(""); setIsSubmittingReport(false);
         }
-    }, [card, user?.id, reportReason, customReasonText, reported]);
+    }, [card, userId, reportReason, customReasonText, reported]);
 
     const fetchAndViewReportReason = useCallback(async () => {
-        if (!user || !card) return;
-        const { data, error } = await supabase.from("flashcard_reports")
-            .select("reason").eq("user_id", user.id).eq("card_id", card.id).maybeSingle();
-        if (!error && data?.reason) setViewReportReason({ show: true, reason: data.reason });
-        else setViewReportReason({ show: true, reason: "No reason provided" });
-    }, [user, card]);
+        if (!userId || !card) return;
+        if (!isOnline) {
+            setViewReportReason({ show: true, reason: "You're offline — connect to view your report." });
+            return;
+        }
+        try {
+            const { data, error } = await supabase.from("flashcard_reports")
+                .select("reason").eq("user_id", userId).eq("card_id", card.id).maybeSingle();
+            if (!error && data?.reason) setViewReportReason({ show: true, reason: data.reason });
+            else setViewReportReason({ show: true, reason: "No reason provided" });
+        } catch {
+            setViewReportReason({ show: true, reason: "Could not load report reason." });
+        }
+    }, [userId, card, isOnline]);
 
-    // ── Skeleton — neutral, no theme color ─────────────────
+    // ── Skeleton ───────────────────────────────────────────
     const LoadingSkeleton = useMemo(
         () => (
             <div className="w-full min-h-[400px] rounded-none overflow-hidden shadow-lg bg-card border border-border animate-pulse">
@@ -487,7 +583,7 @@ export const Flashcard = memo(function Flashcard({ cardId }: { cardId?: string }
         []
     );
 
-    // ── Rich text — every color comes from `theme` ─────────
+    // ── Rich text ─────────────────────────────────────────
     const renderStyledText = useCallback((rawText: string) => {
         const cleanText = rawText.replace(/\\n/g, "\n");
         const lines = cleanText.split("\n").filter((line) => line.trim() !== "" || line.length > 0);
@@ -590,7 +686,6 @@ export const Flashcard = memo(function Flashcard({ cardId }: { cardId?: string }
     if (loading) return LoadingSkeleton;
 
     if (noCard || !card) {
-        // 👇 NEW: distinguish offline from "all done"
         if (!isOnline) {
             return (
                 <div className="w-full py-10 rounded-none bg-muted border border-border">
@@ -617,24 +712,19 @@ export const Flashcard = memo(function Flashcard({ cardId }: { cardId?: string }
             </div>
         );
     }
+
     return (
         <>
-            {/* 🔥 Shell — per-unit gradient */}
             <article
                 className="w-full relative rounded-none overflow-hidden
                            bg-white dark:bg-[#161b22]
                            shadow-sm"
             >
-                {/* Header */}
                 <header className="pt-4 pb-3 px-4 border-b border-slate-100 dark:border-white/[0.04]">
                     <div className="flex items-start gap-3">
-                        {/* Unit icon chip — carries the color identity */}
                         <div
                             className="p-2 rounded-xl flex-shrink-0"
-                            style={{
-                                background: `${theme.primary}1a`,
-                                color: theme.primary,
-                            }}
+                            style={{ background: `${theme.primary}1a`, color: theme.primary }}
                         >
                             <UnitIcon className="w-4 h-4" />
                         </div>
@@ -654,7 +744,6 @@ export const Flashcard = memo(function Flashcard({ cardId }: { cardId?: string }
                         </div>
                     </div>
 
-                    {/* Difficulty + unit badges */}
                     <div className="flex flex-wrap gap-1.5 mt-3">
                         {card.difficulty && (
                             <span
@@ -677,24 +766,23 @@ export const Flashcard = memo(function Flashcard({ cardId }: { cardId?: string }
                     </div>
                 </header>
 
-                {/* Body — flat inner panel, no paper, no spine */}
                 <div className="px-4 py-4">
                     <div className="space-y-1">{renderStyledText(card.text)}</div>
 
-                    {card.image_url && (
-                        <div className="mt-4 rounded-xl overflow-hidden border border-slate-100 dark:border-white/[0.04]">
+                    {card.image_url && !imageFailed && (
+                        <div className="mt-4 rounded-xl overflow-hidden border border-slate-100 dark:border-white/[0.04] min-h-[8rem]">
                             <img
                                 src={card.image_url}
                                 alt="Study reference"
                                 className="w-full h-auto max-h-80 object-contain bg-slate-50 dark:bg-[#0d1117]"
                                 loading="lazy"
                                 decoding="async"
+                                onError={() => setImageFailed(true)}
                             />
                         </div>
                     )}
                 </div>
 
-                {/* Meta row — 2 columns, neutral, no dark cells */}
                 <div className="grid grid-cols-2 gap-2 mx-4 mb-3">
                     <div className="rounded-xl bg-slate-50 dark:bg-[#0d1117] p-2.5">
                         <div className="flex items-center gap-1.5 mb-1">
@@ -720,7 +808,6 @@ export const Flashcard = memo(function Flashcard({ cardId }: { cardId?: string }
                     </div>
                 </div>
 
-                {/* Tags */}
                 {tags.length > 0 && (
                     <div className="flex flex-wrap gap-1.5 px-4 pb-3">
                         {tags.map((tag) => (
@@ -739,7 +826,6 @@ export const Flashcard = memo(function Flashcard({ cardId }: { cardId?: string }
                     </div>
                 )}
 
-                {/* Footer — flat, no scrim, no colored pills */}
                 <footer className="px-4 py-3 border-t border-slate-100 dark:border-white/[0.04]">
                     <FlashcardFooterNew
                         views={card.views_count}
@@ -760,7 +846,6 @@ export const Flashcard = memo(function Flashcard({ cardId }: { cardId?: string }
                 </footer>
             </article>
 
-            {/* Report Dialog */}
             {showReportDialog && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm"
                     onClick={() => setShowReportDialog(false)}>
@@ -825,7 +910,6 @@ export const Flashcard = memo(function Flashcard({ cardId }: { cardId?: string }
                 </div>
             )}
 
-            {/* View Report Dialog */}
             {viewReportReason.show && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm"
                     onClick={() => setViewReportReason({ show: false, reason: "" })}>
