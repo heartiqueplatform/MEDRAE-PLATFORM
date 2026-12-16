@@ -11,7 +11,7 @@ import {
 import { playSound } from "@/lib/soundManager";
 import type { Unit, PaperData } from "@/hooks/useUnits";
 import { useAuth } from "@/context/AuthProvider";
-import { UserAvatar } from "@/components/ui/Avatar";
+import { UserAvatar } from "@/components/ui/avatar";
 import {
     getAccentGradient, getLevelVariant, getQuizTypeColor,
     hasStartedQuiz, markUnitStarted,
