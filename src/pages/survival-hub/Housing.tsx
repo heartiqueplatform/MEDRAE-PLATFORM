@@ -364,13 +364,14 @@ const HousingPage = () => {
                 to="/survival-hub/add-housing"
                 onClick={() => tap("success")}
                 aria-label="Add housing listing"
-                className="fixed bottom-24 right-5 z-40
+                className="fixed right-5 z-40
                            h-14 w-14 rounded-full
                            bg-blue-600 text-white
                            flex items-center justify-center
                            active:scale-[0.92] transition-transform"
                 style={{
                     touchAction: "manipulation",
+                    bottom: "calc(1.5rem + env(safe-area-inset-bottom, 0px))",
                     boxShadow: "0 8px 24px rgba(37,99,235,0.35)",
                 }}
             >

@@ -44,7 +44,6 @@ function tap(type: "light" | "success" | "warning" = "light") {
     else haptic(12);
 }
 
-/* ── Cloudinary upload with real abort on timeout ───── */
 async function uploadWithTimeout(file: File, folder: string): Promise<string> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), UPLOAD_TIMEOUT_MS);
@@ -94,7 +93,6 @@ const AddPlacementPage = () => {
     const previewsRef = useRef<string[]>([]);
     previewsRef.current = previews;
 
-    /* ── Blob URL cleanup on unmount ─────────────────── */
     useEffect(() => {
         mountedRef.current = true;
         return () => {
@@ -109,7 +107,6 @@ const AddPlacementPage = () => {
         };
     }, []);
 
-    /* ── Subscription check (via subscription.ts) ────── */
     useEffect(() => {
         if (authLoading || !initialized) return;
 
@@ -149,7 +146,6 @@ const AddPlacementPage = () => {
         };
     }, [user?.id, authLoading, initialized]);
 
-    /* ── File picker ─────────────────────────────────── */
     const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         if (!e.target.files) return;
         const files = Array.from(e.target.files);
@@ -200,7 +196,6 @@ const AddPlacementPage = () => {
         setSelectedFiles((prev) => prev.filter((_, i) => i !== index));
     }, []);
 
-    /* ── Submit ──────────────────────────────────────── */
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
 
@@ -276,7 +271,7 @@ const AddPlacementPage = () => {
     }, [navigate]);
 
     return (
-        <div className="h-full w-full flex flex-col bg-slate-50 dark:bg-[#0d1117]">
+        <div className="h-[100dvh] w-full flex flex-col bg-slate-50 dark:bg-[#0d1117]">
             {/* ── Header ──────────────────────────────────────── */}
             <header className="shrink-0 flex items-center gap-2 px-2 h-14
                                bg-white dark:bg-[#0d1117]
@@ -325,7 +320,8 @@ const AddPlacementPage = () => {
                         hidden: {},
                         show: { transition: { staggerChildren: 0.04 } },
                     }}
-                    className="w-full max-w-2xl mx-auto px-4 py-4 pb-32 space-y-3 safe-bottom"
+                    className="w-full max-w-2xl mx-auto px-4 py-4 space-y-3 safe-bottom"
+                    style={{ paddingBottom: "calc(6rem + env(safe-area-inset-bottom, 0px))" }}
                 >
                     {/* Hospital info */}
                     <motion.section
@@ -579,102 +575,107 @@ const AddPlacementPage = () => {
                             />
                         </Field>
                     </motion.section>
-                </motion.form>
-            </main>
 
-            {/* ── Pinned footer ────────────────────────────────── */}
-            <footer className="shrink-0 px-4 py-3
-                               bg-white dark:bg-[#0d1117]
-                               border-t border-slate-200/70 dark:border-white/[0.06]
-                               safe-bottom">
-                <div className="w-full max-w-2xl mx-auto">
-                    {showLockOverlay && (
-                        <div className="mb-2 rounded-xl bg-amber-50 dark:bg-amber-400/10 p-3 space-y-2">
-                            <div className="flex items-start justify-between gap-2">
-                                <div className="flex items-center gap-1.5">
-                                    <Sparkles className="h-3 w-3 text-amber-600 dark:text-amber-400" />
-                                    <span className="text-[10px] font-bold uppercase tracking-wider
-                                                     text-amber-700 dark:text-amber-400">
-                                        Contributor verification
-                                    </span>
+                    {/* ── Inline Pro notice + Save button (scroll-end) ───── */}
+                    <motion.section
+                        variants={sectionVariant}
+                        className="pt-1 space-y-2"
+                    >
+                        {showLockOverlay && (
+                            <div className="rounded-xl bg-amber-50 dark:bg-amber-400/10 p-3 space-y-2">
+                                <div className="flex items-start justify-between gap-2">
+                                    <div className="flex items-center gap-1.5">
+                                        <Sparkles className="h-3 w-3 text-amber-600 dark:text-amber-400" />
+                                        <span className="text-[10px] font-bold uppercase tracking-wider
+                                                         text-amber-700 dark:text-amber-400">
+                                            Contributor verification
+                                        </span>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            tap();
+                                            setShowLockOverlay(false);
+                                        }}
+                                        aria-label="Close"
+                                        className="h-6 w-6 rounded-full
+                                                   text-amber-700 dark:text-amber-400
+                                                   flex items-center justify-center
+                                                   active:bg-amber-100 dark:active:bg-amber-400/20"
+                                        style={{ touchAction: "manipulation" }}
+                                    >
+                                        <X className="h-3 w-3" strokeWidth={2.5} />
+                                    </button>
                                 </div>
+                                <p className="text-[11px] text-amber-700 dark:text-amber-300 leading-snug">
+                                    Placement data is vital for students. Only{" "}
+                                    <strong>Medrae Pro</strong> members can contribute
+                                    to this directory — this keeps every site verified
+                                    and trustworthy.
+                                </p>
                                 <button
                                     type="button"
                                     onClick={() => {
-                                        tap();
-                                        setShowLockOverlay(false);
+                                        tap("success");
+                                        navigate("/subscription");
                                     }}
-                                    aria-label="Close"
-                                    className="h-6 w-6 rounded-full
-                                               text-amber-700 dark:text-amber-400
-                                               flex items-center justify-center
-                                               active:bg-amber-100 dark:active:bg-amber-400/20"
+                                    className="w-full h-9 rounded-lg
+                                               bg-amber-500 text-white
+                                               text-[11px] font-bold
+                                               active:scale-[0.97] transition-transform"
                                     style={{ touchAction: "manipulation" }}
                                 >
-                                    <X className="h-3 w-3" strokeWidth={2.5} />
+                                    Upgrade to unlock
                                 </button>
                             </div>
-                            <p className="text-[11px] text-amber-700 dark:text-amber-300 leading-snug">
-                                Placement data is vital for students. Only{" "}
-                                <strong>Medrae Pro</strong> members can contribute
-                                to this directory.
-                            </p>
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    tap("success");
-                                    navigate("/subscription");
-                                }}
-                                className="w-full h-9 rounded-lg
-                                           bg-amber-500 text-white
-                                           text-[11px] font-bold
-                                           active:scale-[0.97] transition-transform"
-                                style={{ touchAction: "manipulation" }}
-                            >
-                                Upgrade to unlock
-                            </button>
-                        </div>
-                    )}
-
-                    <button
-                        disabled={submitting || uploadingImage || checkingSub}
-                        type={isPremium ? "submit" : "button"}
-                        form={isPremium ? FORM_ID : undefined}
-                        onClick={() => {
-                            if (!isPremium) {
-                                tap("warning");
-                                setShowLockOverlay(true);
-                            }
-                        }}
-                        className={`w-full h-11 rounded-xl
-                                    text-sm font-bold
-                                    flex items-center justify-center gap-2
-                                    transition-transform
-                                    ${isPremium
-                                ? "bg-amber-500 text-white active:scale-[0.97]"
-                                : "bg-slate-200 dark:bg-white/[0.08] text-slate-500 dark:text-slate-400"
-                            }
-                                    disabled:opacity-60 disabled:cursor-not-allowed`}
-                        style={{ touchAction: "manipulation" }}
-                    >
-                        {submitting || uploadingImage ? (
-                            <>
-                                <Loader2 className="h-4 w-4 animate-spin" />
-                                {uploadingImage ? "Uploading images…" : "Saving site…"}
-                            </>
-                        ) : (
-                            <>
-                                {isPremium ? (
-                                    <Save className="h-4 w-4" />
-                                ) : (
-                                    <Lock className="h-4 w-4" />
-                                )}
-                                {isPremium ? "Save placement site" : "Upgrade to publish"}
-                            </>
                         )}
-                    </button>
-                </div>
-            </footer>
+
+                        <button
+                            disabled={submitting || uploadingImage || checkingSub}
+                            type={isPremium ? "submit" : "button"}
+                            form={isPremium ? FORM_ID : undefined}
+                            onClick={() => {
+                                if (!isPremium) {
+                                    tap("warning");
+                                    setShowLockOverlay(true);
+                                }
+                            }}
+                            className="w-full h-11 rounded-xl
+                                       bg-amber-500 text-white
+                                       text-sm font-bold
+                                       flex items-center justify-center gap-2
+                                       active:scale-[0.97] transition-transform
+                                       disabled:opacity-60 disabled:cursor-not-allowed
+                                       disabled:active:scale-100"
+                            style={{ touchAction: "manipulation" }}
+                        >
+                            {submitting || uploadingImage ? (
+                                <>
+                                    <Loader2 className="h-4 w-4 animate-spin" />
+                                    {uploadingImage ? "Uploading images…" : "Saving site…"}
+                                </>
+                            ) : (
+                                <>
+                                    {isPremium ? (
+                                        <Save className="h-4 w-4" />
+                                    ) : (
+                                        <Lock className="h-4 w-4" />
+                                    )}
+                                    Save placement site
+                                </>
+                            )}
+                        </button>
+
+                        {!isPremium && !checkingSub && (
+                            <p className="text-[10px] text-center text-slate-500 dark:text-slate-400 leading-snug px-2">
+                                Contributing is a Pro feature to keep the directory
+                                verified and trusted. You can still browse placements
+                                freely.
+                            </p>
+                        )}
+                    </motion.section>
+                </motion.form>
+            </main>
         </div>
     );
 };
