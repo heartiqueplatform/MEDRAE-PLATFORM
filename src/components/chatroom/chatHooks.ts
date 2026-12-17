@@ -1,4 +1,14 @@
 // src/components/chatroom/chatHooks.ts
+// ─────────────────────────────────────────────────────────────
+// Unit chat data hook. Cache-first, SWR, realtime per active unit.
+//
+// Perf notes (Phase 5):
+//   • visibleUnits: memoized on [userUnits, archivedUnits, pinnedUnits] ONLY.
+//     Search is NOT applied here — the panel filters a smaller grouped view.
+//   • groupedUnits: letters → Unit[] precomputed once per data change.
+//   • lastMessageByUnit + unreadByUnit: precomputed once per messagesMap change.
+//   • openUnit marks read AFTER messages load (fixes first-open stale read).
+// ─────────────────────────────────────────────────────────────
 import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { supabase } from "@/lib/supabaseClient";
 import { playSound } from "@/lib/soundManager";
@@ -6,6 +16,15 @@ import { haptic } from "@/lib/haptics";
 import { toast } from "@/hooks/use-toast";
 import { getCached, setCached, invalidateCached, fetchCached, purgeOldCacheVersions } from "./chatCache";
 import { Message, Unit, CK, TTL } from "./types";
+
+export type UnitGroup = { letter: string; units: Unit[] };
+
+function letterOf(title: string | null | undefined): string {
+    const t = (title || "").trim();
+    if (!t) return "#";
+    const c = t[0].toUpperCase();
+    return /[A-Z]/.test(c) ? c : "#";
+}
 
 export function useChatData(currentUserId: string | undefined) {
     const [userUnits, setUserUnits] = useState<Unit[]>([]);
@@ -17,30 +36,32 @@ export function useChatData(currentUserId: string | undefined) {
     const [pinnedUnits, setPinnedUnits] = useState<Map<string, number>>(new Map());
     const [searchQuery, setSearchQuery] = useState("");
     const [unitsLoaded, setUnitsLoaded] = useState(false);
-    // Bumping this re-runs the realtime effect (used after tab visibility returns).
     const [visibilityTick, setVisibilityTick] = useState(0);
 
     const messagesLoadedRef = useRef<Set<string>>(new Set());
     const unitsLoadedRef = useRef(false);
-    // Mirror of messagesMap for stable reads inside callbacks/effects.
     const messagesMapRef = useRef<Record<string, Message[]>>({});
     useEffect(() => {
         messagesMapRef.current = messagesMap;
     }, [messagesMap]);
 
     const vibrate = (ms = 30) => {
-        try { haptic(ms); } catch { /* haptic is best-effort */ }
+        try { haptic(ms); } catch { /* ignore */ }
     };
 
-    // ── Load units (cached first, then network) ────────────────
+    // ── Load units ─────────────────────────────────────────────
     const loadUserUnits = useCallback(async () => {
         if (unitsLoadedRef.current) return;
+
+        // 1. Instant read from cache — no spinner, no wait.
         const cached = getCached<Unit[]>(CK.UNITS);
         if (cached?.length) {
             setUserUnits(cached);
             unitsLoadedRef.current = true;
             setUnitsLoaded(true);
         }
+
+        // 2. Only hit network if cache is missing OR stale.
         try {
             const units = await fetchCached<Unit[]>(
                 CK.UNITS,
@@ -48,12 +69,13 @@ export function useChatData(currentUserId: string | undefined) {
                     const { data, error } = await supabase
                         .from("quizzes")
                         .select("id, unit_code, unit, image_url")
+                        .not("unit_code", "is", null)
                         .order("unit", { ascending: true });
                     if (error) throw error;
                     return (data || [])
                         .filter((u: any) => u && typeof u.unit_code === "string" && u.unit_code.trim().length > 0)
                         .map((u: any) => ({
-                            id: u.id,
+                            id: String(u.id),
                             unit_code: u.unit_code,
                             title: u.unit || u.unit_code || "Untitled unit",
                             image_url: u.image_url || null,
@@ -61,7 +83,16 @@ export function useChatData(currentUserId: string | undefined) {
                 },
                 { ttl: TTL.UNITS, revalidate: true }
             );
-            if (units?.length) setUserUnits(units);
+            // Shape-equality guard — skip re-render if identical.
+            if (units?.length) {
+                setUserUnits((prev) => {
+                    if (prev.length === units.length && prev[0]?.id === units[0]?.id
+                        && prev[prev.length - 1]?.id === units[units.length - 1]?.id) {
+                        return prev;
+                    }
+                    return units;
+                });
+            }
             unitsLoadedRef.current = true;
             setUnitsLoaded(true);
         } catch (err) {
@@ -71,7 +102,7 @@ export function useChatData(currentUserId: string | undefined) {
         }
     }, []);
 
-    // ── Load pin/archive state ─────────────────────────────────
+    // ── Load pin/archive state ────────────────────────────────
     const loadUserUnitState = useCallback(async () => {
         if (!currentUserId) return;
         const cachedA = getCached<string[]>(CK.ARCHIVED);
@@ -98,8 +129,15 @@ export function useChatData(currentUserId: string | undefined) {
                 if (r.archived_at) archived.push(r.unit_code);
                 if (r.pinned_at) pinned[r.unit_code] = new Date(r.pinned_at).getTime();
             });
-            setArchivedUnits(new Set(archived));
-            setPinnedUnits(new Map(Object.entries(pinned)));
+            setArchivedUnits((prev) => {
+                if (prev.size === archived.length && archived.every((a) => prev.has(a))) return prev;
+                return new Set(archived);
+            });
+            setPinnedUnits((prev) => {
+                const same = prev.size === Object.keys(pinned).length
+                    && Object.keys(pinned).every((k) => prev.get(k) === pinned[k]);
+                return same ? prev : new Map(Object.entries(pinned));
+            });
             setCached(CK.ARCHIVED, archived, TTL.STATE);
             setCached(CK.PINNED, pinned, TTL.STATE);
         } catch (err) {
@@ -107,7 +145,7 @@ export function useChatData(currentUserId: string | undefined) {
         }
     }, [currentUserId]);
 
-    // ── Load messages for a unit ───────────────────────────────
+    // ── Load messages for a unit ──────────────────────────────
     const loadMessages = useCallback(async (unitCode: string) => {
         if (messagesLoadedRef.current.has(unitCode)) return;
         messagesLoadedRef.current.add(unitCode);
@@ -127,7 +165,8 @@ export function useChatData(currentUserId: string | undefined) {
                         .from("unit_messages")
                         .select(`*, profiles!fk_unit_messages_user(name, avatar_url)`)
                         .eq("unit_code", unitCode)
-                        .order("created_at", { ascending: true });
+                        .order("created_at", { ascending: true })
+                        .limit(100);
                     if (error) throw error;
                     const mapped: Message[] = (data || []).map((m: any) => ({
                         id: m.id,
@@ -156,22 +195,32 @@ export function useChatData(currentUserId: string | undefined) {
             }
         } catch (err) {
             console.warn("[chat] messages fetch failed:", err);
-            // Allow retry on next open.
             messagesLoadedRef.current.delete(unitCode);
         }
     }, []);
 
-    // ── Open a unit ────────────────────────────────────────────
     const openUnit = useCallback((unitCode: string) => {
         setActiveUnit(unitCode);
         setActiveScreen("chat");
-        loadMessages(unitCode);
+
+        // Mark read immediately from current cache so unread badge disappears
+        // right away, even before fresh messages load.
         const current = messagesMapRef.current[unitCode] || [];
         if (current.length > 0) {
             const lastId = current[current.length - 1].id;
             setLastReadMap((p) => ({ ...p, [unitCode]: lastId }));
             setCached(`${CK.LAST_READ_PREFIX}${unitCode}`, lastId, TTL.MESSAGES);
         }
+
+        // Kick the fetch — when it lands, mark read again with the latest id.
+        loadMessages(unitCode).then(() => {
+            const latest = messagesMapRef.current[unitCode] || [];
+            if (latest.length > 0) {
+                const lastId = latest[latest.length - 1].id;
+                setLastReadMap((p) => (p[unitCode] === lastId ? p : { ...p, [unitCode]: lastId }));
+                setCached(`${CK.LAST_READ_PREFIX}${unitCode}`, lastId, TTL.MESSAGES);
+            }
+        });
     }, [loadMessages]);
 
     const backToList = useCallback(() => {
@@ -179,10 +228,7 @@ export function useChatData(currentUserId: string | undefined) {
         setActiveUnit(null);
     }, []);
 
-    // ── Realtime channel — one per active unit, no churn ───────
-    // Depends only on [activeScreen, activeUnit, visibilityTick].
-    // Messages are read via messagesMapRef so this effect does NOT
-    // re-run on every incoming message.
+    // ── Realtime — one channel per active unit ────────────────
     useEffect(() => {
         if (activeScreen !== "chat" || !activeUnit) return;
         const unitCode = activeUnit;
@@ -197,7 +243,6 @@ export function useChatData(currentUserId: string | undefined) {
                     const current = messagesMapRef.current[unitCode] || [];
                     if (current.some((m) => m.id === msgData.id)) return;
 
-                    // Reuse sender profile from the loaded list if we've seen them.
                     const existing = current.find((m) => m.user_id === msgData.user_id);
                     let senderName = existing?.sender_name;
                     let avatarUrl = existing?.avatar_url ?? null;
@@ -232,16 +277,19 @@ export function useChatData(currentUserId: string | undefined) {
                         setCached(`${CK.MESSAGES_PREFIX}${unitCode}`, updated[unitCode], TTL.MESSAGES);
                         return updated;
                     });
+                    // Auto-advance last-read when a new message arrives in the open unit.
+                    setLastReadMap((prev) => {
+                        if (prev[unitCode] === newMessage.id) return prev;
+                        return { ...prev, [unitCode]: newMessage.id };
+                    });
+                    setCached(`${CK.LAST_READ_PREFIX}${unitCode}`, newMessage.id, TTL.MESSAGES);
                     try { playSound("notification", false); } catch { }
                 }
             )
             .subscribe();
 
         const onVis = () => {
-            if (!document.hidden) {
-                // Returning to tab — bump tick to force fresh subscription.
-                setVisibilityTick((t) => t + 1);
-            }
+            if (!document.hidden) setVisibilityTick((t) => t + 1);
         };
         document.addEventListener("visibilitychange", onVis);
         return () => {
@@ -250,7 +298,7 @@ export function useChatData(currentUserId: string | undefined) {
         };
     }, [activeUnit, activeScreen, visibilityTick]);
 
-    // ── Send message ───────────────────────────────────────────
+    // ── Send / edit / delete ──────────────────────────────────
     const sendMessage = useCallback(async (unitCode: string, content: string, replyToId?: number | null) => {
         if (!currentUserId || !content.trim()) return;
         const unit = userUnits.find((u) => u.unit_code === unitCode);
@@ -271,7 +319,6 @@ export function useChatData(currentUserId: string | undefined) {
         vibrate(40);
     }, [currentUserId, userUnits]);
 
-    // ── Edit message ───────────────────────────────────────────
     const editMessage = useCallback(async (unitCode: string, id: number, newContent: string) => {
         const { error } = await supabase.from("unit_messages").update({ content: newContent }).eq("id", id);
         if (error) return;
@@ -285,7 +332,6 @@ export function useChatData(currentUserId: string | undefined) {
         });
     }, []);
 
-    // ── Delete message ─────────────────────────────────────────
     const deleteMessage = useCallback(async (unitCode: string, id: number) => {
         const { error } = await supabase
             .from("unit_messages")
@@ -304,7 +350,7 @@ export function useChatData(currentUserId: string | undefined) {
         });
     }, []);
 
-    // ── Pin / Unpin ────────────────────────────────────────────
+    // ── Pin / Unpin / Archive / Unarchive ────────────────────
     const pinUnit = useCallback(async (unitCode: string) => {
         if (!currentUserId) return;
         const now = Date.now();
@@ -359,7 +405,6 @@ export function useChatData(currentUserId: string | undefined) {
         }
     }, [currentUserId]);
 
-    // ── Archive / Unarchive ────────────────────────────────────
     const archiveUnit = useCallback(async (unitCode: string) => {
         if (!currentUserId) return;
         const wasPinned = pinnedUnits.has(unitCode);
@@ -427,30 +472,78 @@ export function useChatData(currentUserId: string | undefined) {
         }
     }, [currentUserId]);
 
-    // ── Init ───────────────────────────────────────────────────
+    // ── Init ──────────────────────────────────────────────────
     useEffect(() => {
         purgeOldCacheVersions();
         loadUserUnits();
     }, [loadUserUnits]);
     useEffect(() => { loadUserUnitState(); }, [loadUserUnitState]);
 
-    // ── Derived lists ──────────────────────────────────────────
+    // ═══════════════════════════════════════════════════════════
+    // PRECOMPUTED VIEWS — computed once per data change, not per render
+    // ═══════════════════════════════════════════════════════════
+
+    // Units NOT archived. Sorted: pinned by recency, then alphabetical.
+    // Search is applied by the panel — we don't touch it here.
     const visibleUnits = useMemo(() => {
-        const q = searchQuery.trim().toLowerCase();
-        const filtered = userUnits.filter((u) => {
-            if (archivedUnits.has(u.unit_code)) return false;
-            if (!q) return true;
-            return (u.title || "").toLowerCase().includes(q)
-                || (u.unit_code || "").toLowerCase().includes(q);
-        });
         const pinned: Unit[] = [];
         const unpinned: Unit[] = [];
-        filtered.forEach((u) => (pinnedUnits.has(u.unit_code) ? pinned : unpinned).push(u));
-        pinned.sort((a, b) =>
-            (pinnedUnits.get(b.unit_code) ?? 0) - (pinnedUnits.get(a.unit_code) ?? 0)
-        );
-        return [...pinned, ...unpinned];
-    }, [userUnits, archivedUnits, pinnedUnits, searchQuery]);
+        for (const u of userUnits) {
+            if (archivedUnits.has(u.unit_code)) continue;
+            (pinnedUnits.has(u.unit_code) ? pinned : unpinned).push(u);
+        }
+        if (pinned.length > 1) {
+            pinned.sort((a, b) =>
+                (pinnedUnits.get(b.unit_code) ?? 0) - (pinnedUnits.get(a.unit_code) ?? 0)
+            );
+        }
+        // userUnits is already alphabetical from the query — no re-sort needed.
+        return pinned.length > 0 ? [...pinned, ...unpinned] : unpinned;
+    }, [userUnits, archivedUnits, pinnedUnits]);
+
+    // Alphabetical groups: letter → units. Computed once per visibleUnits change.
+    const groupedUnits = useMemo<UnitGroup[]>(() => {
+        const buckets = new Map<string, Unit[]>();
+        for (const u of visibleUnits) {
+            const letter = letterOf(u.title);
+            if (!buckets.has(letter)) buckets.set(letter, []);
+            buckets.get(letter)!.push(u);
+        }
+        const letters = Array.from(buckets.keys()).sort((a, b) => {
+            if (a === "#") return 1;
+            if (b === "#") return -1;
+            return a.localeCompare(b);
+        });
+        return letters.map((letter) => ({ letter, units: buckets.get(letter)! }));
+    }, [visibleUnits]);
+
+    // Last message per unit — computed once per messagesMap change.
+    const lastMessageByUnit = useMemo(() => {
+        const out: Record<string, Message | undefined> = {};
+        for (const u of visibleUnits) {
+            const msgs = messagesMap[u.unit_code];
+            out[u.unit_code] = msgs && msgs.length > 0 ? msgs[msgs.length - 1] : undefined;
+        }
+        return out;
+    }, [visibleUnits, messagesMap]);
+
+    // Unread count per unit — computed once per messagesMap/lastReadMap change.
+    const unreadByUnit = useMemo(() => {
+        const out: Record<string, number> = {};
+        for (const u of visibleUnits) {
+            const msgs = messagesMap[u.unit_code];
+            if (!msgs || msgs.length === 0) { out[u.unit_code] = 0; continue; }
+            const lastRead = lastReadMap[u.unit_code];
+            if (!lastRead) { out[u.unit_code] = msgs.length; continue; }
+            // Binary-ish scan from end — usually hits quickly.
+            let idx = -1;
+            for (let i = msgs.length - 1; i >= 0; i--) {
+                if (msgs[i].id === lastRead) { idx = i; break; }
+            }
+            out[u.unit_code] = idx >= 0 ? msgs.length - (idx + 1) : msgs.length;
+        }
+        return out;
+    }, [visibleUnits, messagesMap, lastReadMap]);
 
     const archivedList = useMemo(
         () => userUnits.filter((u) => archivedUnits.has(u.unit_code)),
@@ -461,7 +554,10 @@ export function useChatData(currentUserId: string | undefined) {
         userUnits, messagesMap, lastReadMap, archivedUnits, pinnedUnits,
         searchQuery, setSearchQuery,
         activeScreen, activeUnit,
+        // Precomputed views
         visibleUnits, archivedList,
+        groupedUnits, lastMessageByUnit, unreadByUnit,
+        // Actions
         openUnit, backToList,
         sendMessage, editMessage, deleteMessage,
         pinUnit, unpinUnit, archiveUnit, unarchiveUnit,

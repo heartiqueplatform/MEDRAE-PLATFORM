@@ -10,7 +10,7 @@ import { CenteredModal } from "@/components/ui/CenteredModal";
 import { playSound } from "@/lib/soundManager";
 import type { Unit } from "@/hooks/useUnits";
 import { useAuth } from "@/context/AuthProvider";
-import { UserAvatar } from "@/components/ui/Avatar";
+import { UserAvatar } from "@/components/ui/avatar";
 import { getLevelVariant, getQuizTypeColor, getRoleLabel, markUnitStarted } from "./shared";
 
 type LocalState = {

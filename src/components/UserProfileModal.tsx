@@ -31,7 +31,8 @@ import { useFollow } from "@/hooks/useFollow";
 import { FollowButton } from "@/components/FollowButton";
 import { useAuth } from "@/context/AuthProvider";
 import { UserAvatar } from "@/components/ui/avatar";
-
+import { haptic } from "@/lib/haptics";
+import ProfileMessageButton from "@/components/chatroom/ProfileMessageButton";
 /* ------------------------------------------------------------------ */
 /*  Types                                                             */
 /* ------------------------------------------------------------------ */
@@ -325,6 +326,11 @@ export const UserProfileModal = ({ userId, onClose }: Props) => {
 
     const [isRefreshing, setIsRefreshing] = useState(false);
     const isMounted = useRef(true);
+    // Light haptic when profile modal opens (once per userId change)
+    useEffect(() => {
+        if (!userId) return;
+        try { haptic(6); } catch { /* ignore */ }
+    }, [userId]);
     const abortControllerRef = useRef<AbortController | null>(null);
     const paperTitlesLoadedRef = useRef(false);
     const inFlightRef = useRef<AbortController | null>(null);
@@ -887,10 +893,17 @@ export const UserProfileModal = ({ userId, onClose }: Props) => {
                                             </div>
                                         )}
 
-                                    <div className="mt-3 flex justify-center [&_button]:h-10 [&_button]:px-5 [&_button]:text-[12px] [&_button]:font-bold [&_button]:gap-1.5 [&_button]:rounded-xl">
+                                    <div className="mt-3 flex justify-center items-center gap-2 [&_button]:h-10 [&_button]:px-5 [&_button]:text-[12px] [&_button]:font-bold [&_button]:gap-1.5 [&_button]:rounded-xl">
                                         <FollowButton
                                             targetUserId={userData.profile.user_id}
                                             size="md"
+                                        />
+                                        <ProfileMessageButton
+                                            userId={userData.profile.user_id}
+                                            name={userData.profile.name}
+                                            avatarUrl={userData.profile.avatar_url}
+                                            hidden={isSelf}
+                                            onAfterClick={handleClose}
                                         />
                                     </div>
 

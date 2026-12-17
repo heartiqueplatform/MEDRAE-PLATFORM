@@ -88,6 +88,35 @@ export const HousingCard = React.memo(function HousingCard({
         onDelete?.(house.id);
     };
 
+    // ── Contributor tap → open DM directly ──────────────────────
+    // Uses the same global events the ProfileMessageButton fires:
+    //   • __pendingDM  → buffer for FloatingChat's mount-time check
+    //   • open-dm-user → FloatingChatButton opens overlay + FloatingChat opens DM
+    const handleContributorTap = () => {
+        tap();
+
+        // Owner viewing their own listing — no action (avoids self-DM / 404)
+        if (house.is_owner) {
+            return;
+        }
+
+        const targetUserId = house.created_by;
+        if (!targetUserId) {
+            console.warn("[HousingCard] no created_by — cannot open DM", house.id);
+            return;
+        }
+
+        if (typeof window !== "undefined") {
+            const detail = {
+                userId: targetUserId,
+                name: contributor?.name || "User",
+                avatar_url: contributor?.avatar_url ?? null,
+            };
+            (window as any).__pendingDM = detail;
+            window.dispatchEvent(new CustomEvent("open-dm-user", { detail }));
+        }
+    };
+
     return (
         <>
             <article
@@ -274,14 +303,11 @@ export const HousingCard = React.memo(function HousingCard({
                                 bg-slate-50 dark:bg-[#0d1117] px-3 py-2
                                 border-t border-slate-100 dark:border-white/[0.04]">
                     <button
-                        onClick={() => {
-                            tap();
-                            navigate(
-                                `/profile/${contributor?.username || house.created_by}`
-                            );
-                        }}
-                        className="flex items-center gap-2 text-left flex-1 min-w-0"
+                        onClick={handleContributorTap}
+                        className="flex items-center gap-2 text-left flex-1 min-w-0
+                                   active:opacity-70 transition-opacity"
                         style={{ touchAction: "manipulation" }}
+                        aria-label={`Message ${contributor?.name || "this user"}`}
                     >
                         <UserAvatar
                             src={contributor?.avatar_url}
@@ -329,9 +355,6 @@ export const HousingCard = React.memo(function HousingCard({
                         <X className="h-5 w-5" strokeWidth={2.5} />
                     </button>
 
-                    {/* Stop drag-dismiss when swiping photos: capture pointerdown here and
-                        set touch-action pan-y so vertical drag still scrolls but horizontal
-                        swipes stay inside the image instead of dragging the sheet. */}
                     <div
                         className="relative w-full flex items-center justify-center"
                         onPointerDown={(e) => e.stopPropagation()}

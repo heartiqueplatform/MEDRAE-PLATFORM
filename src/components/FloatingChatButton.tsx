@@ -1,8 +1,13 @@
-import { useState, useEffect, lazy, Suspense, useCallback, Component, type ReactNode } from "react";
+// src/components/FloatingChatButton.tsx
+import {
+    useState, useEffect, lazy, Suspense, useCallback,
+    Component, type ReactNode,
+} from "react";
 import { cn } from "@/lib/utils";
 import { useDrawer } from "@/contexts/DrawerContext";
 import { ChatBubbleIcon } from "@/components/icons/ChatBubbleIcon";
 import { haptic } from "@/lib/haptics";
+import { useUnreadDMCount } from "@/components/chatroom/useUnreadDMCount";
 
 const loadFloatingChat = () => import("@/components/FloatingChat");
 const FloatingChat = lazy(loadFloatingChat);
@@ -14,7 +19,11 @@ const dispatchChatVisibility = (open: boolean) => {
     );
 };
 
-/* ── Error boundary for lazy chunk failures (slow/offline networks) ── */
+/* ── Gentle haptic — 6ms is a light tap on Android, silent on iOS ── */
+const softTap = () => {
+    try { haptic(6); } catch { /* ignore */ }
+};
+
 class ChatErrorBoundary extends Component<
     { children: ReactNode; onRetry: () => void },
     { hasError: boolean }
@@ -56,29 +65,82 @@ class ChatErrorBoundary extends Component<
     }
 }
 
+/**
+ * Skeleton shown while the FloatingChat chunk loads.
+ * Mirrors the list panel layout: header → search → pills → rows.
+ * Uses Tailwind pulse; no dependencies.
+ */
+function ChatLoadingSkeleton() {
+    return (
+        <div className="flex flex-col h-full w-full bg-white dark:bg-[#161b22] overflow-hidden">
+            {/* HEADER — two lines + a placeholder for the close button */}
+            <div className="shrink-0 px-4 pt-4 pb-3 flex items-center justify-between gap-2">
+                <div className="flex flex-col gap-1.5 min-w-0 flex-1">
+                    <div className="h-4 w-40 rounded bg-gray-100 dark:bg-[#21262d] animate-pulse" />
+                    <div className="h-2.5 w-28 rounded bg-gray-100 dark:bg-[#21262d] animate-pulse" />
+                </div>
+                <div className="h-8 w-8 rounded-lg bg-gray-100 dark:bg-[#21262d] animate-pulse shrink-0" />
+            </div>
+
+            {/* SEARCH — one full-width bar */}
+            <div className="shrink-0 px-3 pb-2">
+                <div className="h-9 w-full rounded-lg bg-gray-100 dark:bg-[#21262d] animate-pulse" />
+            </div>
+
+            {/* PILLS — three small pills */}
+            <div className="shrink-0 px-3 pb-2 flex items-center gap-1.5">
+                <div className="h-8 w-20 rounded-full bg-gray-100 dark:bg-[#21262d] animate-pulse" />
+                <div className="h-8 w-16 rounded-full bg-gray-100 dark:bg-[#21262d] animate-pulse" />
+                <div className="h-8 w-14 rounded-full bg-gray-100 dark:bg-[#21262d] animate-pulse" />
+            </div>
+
+            {/* ROWS — buddy-style rows (48px avatar + 2 text lines) */}
+            <div className="flex-1 overflow-hidden px-2 pt-1">
+                <div className="space-y-1">
+                    {Array.from({ length: 12 }).map((_, i) => (
+                        <div
+                            key={i}
+                            className="flex items-center gap-3 px-2.5 h-16 animate-pulse"
+                            style={{
+                                animationDelay: `${(i % 8) * 60}ms`,
+                                // Fade out rows progressively toward the bottom
+                                opacity: Math.max(0.25, 1 - i * 0.07),
+                            }}
+                        >
+                            <div className="h-12 w-12 rounded-full bg-gray-100 dark:bg-[#21262d] shrink-0" />
+                            <div className="flex-1 min-w-0 space-y-2">
+                                <div className="h-3 rounded bg-gray-100 dark:bg-[#21262d] w-1/3" />
+                                <div className="h-2.5 rounded bg-gray-100 dark:bg-[#21262d] w-2/3" />
+                            </div>
+                            <div className="h-2.5 w-8 rounded bg-gray-100 dark:bg-[#21262d] shrink-0" />
+                        </div>
+                    ))}
+                </div>
+            </div>
+
+            {/* FOOTER */}
+            <div className="shrink-0 py-2.5 flex justify-center bg-gray-50 dark:bg-[#21262d]/50">
+                <div className="h-2 w-24 rounded bg-gray-100 dark:bg-[#21262d] animate-pulse" />
+            </div>
+        </div>
+    );
+}
+
 interface FloatingChatButtonProps {
     userId: string;
 }
 
 export function FloatingChatButton({ userId }: FloatingChatButtonProps) {
     const [isOpen, setIsOpen] = useState(false);
-    const [unreadCount, setUnreadCount] = useState(0);
     const { isOpen: isDrawerOpen } = useDrawer();
-
-    useEffect(() => {
-        const handleNewMessage = () => {
-            if (!isOpen) setUnreadCount((prev) => prev + 1);
-        };
-        window.addEventListener("newChatMessage", handleNewMessage as EventListener);
-        return () =>
-            window.removeEventListener("newChatMessage", handleNewMessage as EventListener);
-    }, [isOpen]);
+    const unreadCount = useUnreadDMCount(userId);
 
     useEffect(() => {
         const handleEscape = (e: KeyboardEvent) => {
             if (e.key === "Escape") {
                 setIsOpen(false);
                 dispatchChatVisibility(false);
+                window.dispatchEvent(new CustomEvent("chat-reads-updated"));
             }
         };
         document.addEventListener("keydown", handleEscape);
@@ -86,20 +148,21 @@ export function FloatingChatButton({ userId }: FloatingChatButtonProps) {
     }, []);
 
     const handleOpen = useCallback(() => {
-        haptic(12);
+        softTap();
         setIsOpen(true);
-        setUnreadCount(0);
         dispatchChatVisibility(true);
         void loadFloatingChat();
     }, []);
 
     const handleClose = useCallback(() => {
-        haptic(12);
+        softTap();
         dispatchChatVisibility(false);
         setIsOpen(false);
+        window.setTimeout(() => {
+            window.dispatchEvent(new CustomEvent("chat-reads-updated"));
+        }, 400);
     }, []);
 
-    // Preload chat chunk when the browser is idle so first open is instant.
     useEffect(() => {
         if (typeof window === "undefined") return;
         const w = window as unknown as {
@@ -114,7 +177,6 @@ export function FloatingChatButton({ userId }: FloatingChatButtonProps) {
         return () => window.clearTimeout(t);
     }, []);
 
-    // Hide FAB while any full-screen sheet/overlay is open
     const [isSheetOpen, setIsSheetOpen] = useState(false);
     useEffect(() => {
         const onSheet = (e: Event) => {
@@ -125,15 +187,31 @@ export function FloatingChatButton({ userId }: FloatingChatButtonProps) {
         return () =>
             window.removeEventListener("sheet-overlay-visibility", onSheet as EventListener);
     }, []);
-
+    // External callers (ProfileMessageButton) fire `open-dm-user` — we
+    // respond by opening the chat overlay. FloatingChat itself handles
+    // the actual DM navigation.
+    useEffect(() => {
+        const onOpenDM = () => {
+            setIsOpen(true);
+            dispatchChatVisibility(true);
+            void loadFloatingChat();
+        };
+        window.addEventListener("open-dm-user", onOpenDM);
+        return () => window.removeEventListener("open-dm-user", onOpenDM);
+    }, []);
     if (isDrawerOpen || isSheetOpen) return null;
 
     return (
         <>
-            {/* Trigger — solid blue FAB, matches app primary color */}
             <button
                 onClick={handleOpen}
-                aria-label="Open chat"
+                onPointerEnter={() => void loadFloatingChat()}
+                onTouchStart={() => void loadFloatingChat()}
+                aria-label={
+                    unreadCount > 0
+                        ? `Open chat (${unreadCount} unread)`
+                        : "Open chat"
+                }
                 className={cn(
                     "group fixed right-4 z-[90]",
                     "max-md:bottom-[calc(60px+env(safe-area-inset-bottom,0px)+100px)]",
@@ -177,7 +255,7 @@ export function FloatingChatButton({ userId }: FloatingChatButtonProps) {
                                 "ring-2 ring-white dark:ring-blue-600"
                             )}
                         >
-                            {unreadCount > 9 ? "9+" : unreadCount}
+                            {unreadCount > 99 ? "99+" : unreadCount > 9 ? "9+" : unreadCount}
                         </span>
                     )}
                 </span>
@@ -187,7 +265,6 @@ export function FloatingChatButton({ userId }: FloatingChatButtonProps) {
                 </span>
             </button>
 
-            {/* Chat panel — mounted only when open */}
             {isOpen && (
                 <div
                     className={cn(
@@ -198,15 +275,7 @@ export function FloatingChatButton({ userId }: FloatingChatButtonProps) {
                     )}
                 >
                     <ChatErrorBoundary onRetry={() => void loadFloatingChat()}>
-                        <Suspense
-                            fallback={
-                                <div className="flex h-full w-full items-center justify-center rounded-2xl bg-white dark:bg-[#161b22]">
-                                    <div className="animate-pulse text-sm text-slate-500 dark:text-slate-400">
-                                        Loading chat…
-                                    </div>
-                                </div>
-                            }
-                        >
+                        <Suspense fallback={<ChatLoadingSkeleton />}>
                             <FloatingChat
                                 currentUserId={userId}
                                 isOpen={isOpen}

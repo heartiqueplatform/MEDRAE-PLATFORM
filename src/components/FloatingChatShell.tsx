@@ -64,8 +64,8 @@ export default function FloatingChatShell({
 
     if (!isOpen) return null;
 
-    const gridTemplate = `minmax(240px, 300px) minmax(0, 1fr) ${rightWidth > 0 ? `${rightWidth}px` : "0px"}`;
-
+    // Chat list: 280 → 380px wide (was 240–300) — 33% wider on desktop
+    const gridTemplate = `minmax(280px, 380px) minmax(0, 1fr) ${rightWidth > 0 ? `${rightWidth}px` : "0px"}`;
     return (
         <>
             {/* ── PHONE ────────────────────────────────────────────── */}

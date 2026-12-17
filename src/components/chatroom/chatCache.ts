@@ -1,176 +1,279 @@
 // src/components/chatroom/chatCache.ts
 // ─────────────────────────────────────────────────────────────
-// Two-layer cache for the chat feature.
+// Local-database cache for the chat feature.
 //
-//   L1 (memory)      → Map, ~0.1ms reads, dies on reload
-//   L2 (localStorage)→ JSON, ~1-5ms reads, survives reload + offline
-//   L3 (Supabase)    → network, only hit on cache miss or explicit refresh
+//   L1 memory      → Map, ~0.1ms reads. Hydrated from IDB at boot.
+//   L2 IndexedDB   → Persistent local DB. Survives reload, cache clear,
+//                    offline. Hundreds of MB capacity. Async writes.
+//   L3 Supabase    → Network, only on cache miss or stale refresh.
 //
-// Design goals:
-//   • Never more than 1 in-flight request per key (dedupe)
-//   • Stale-while-revalidate: return cache, refresh in background
-//   • Hard cap on memory (LRU eviction above MAX_ENTRIES)
-//   • TTL per entry (configurable per call)
-//   • Offline: serve cache regardless of TTL (never blank)
+// Public API is unchanged — same functions, same signatures.
+// Callers (chatHooks, dmHooks) don't need to change.
 // ─────────────────────────────────────────────────────────────
+
 type CacheEntry<T> = {
     data: T;
-    ts: number;      // when cached
-    ttl: number;     // ms
+    ts: number;
+    ttl: number;
 };
 
-const MAX_ENTRIES = 200; // hard cap on memory map size
+const MAX_ENTRIES = 500; // memory cap — IDB has no meaningful cap
+
+// ── CACHE VERSIONING ────────────────────────────────────────
+// Bump when the SHAPE of cached data changes. Old DB entries
+// become invisible and are wiped by purgeOldCacheVersions().
+// ────────────────────────────────────────────────────────────
+const CACHE_VERSION = "v6";
+
+const DB_NAME = "medrae_chat_db";
+const DB_STORE = "kv";
+const DB_META_STORE = "meta";
+const DB_VERSION = 1;
 
 const memory = new Map<string, CacheEntry<any>>();
 const pending = new Map<string, Promise<any>>();
 
-// ── CACHE VERSIONING ────────────────────────────────────────
-// Bump this number whenever you change the SHAPE of cached data
-// (e.g. adding image_url to Unit). Old cache entries become
-// invisible automatically — users never have to clear anything.
-// ────────────────────────────────────────────────────────────
-const CACHE_VERSION = "v3";
+// ── IndexedDB plumbing ──────────────────────────────────────
+let dbPromise: Promise<IDBDatabase> | null = null;
+let hydrated = false;
+let hydrationPromise: Promise<void> | null = null;
 
-const LS_PREFIX = `chatcache_${CACHE_VERSION}_`;
-const LS_TS_PREFIX = `chatcache_${CACHE_VERSION}_ts_`;
 const isOffline = (): boolean =>
     typeof navigator !== "undefined" && navigator.onLine === false;
 
-// ── LRU-ish eviction: when over cap, drop the oldest ─────────
+function openDB(): Promise<IDBDatabase> {
+    if (dbPromise) return dbPromise;
+    dbPromise = new Promise((resolve, reject) => {
+        if (typeof indexedDB === "undefined") {
+            reject(new Error("IndexedDB unavailable"));
+            return;
+        }
+        const req = indexedDB.open(DB_NAME, DB_VERSION);
+        req.onupgradeneeded = () => {
+            const db = req.result;
+            if (!db.objectStoreNames.contains(DB_STORE)) {
+                db.createObjectStore(DB_STORE);
+            }
+            if (!db.objectStoreNames.contains(DB_META_STORE)) {
+                db.createObjectStore(DB_META_STORE);
+            }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error || new Error("IDB open failed"));
+    });
+    return dbPromise;
+}
+
+async function idbGet<T>(key: string): Promise<CacheEntry<T> | null> {
+    try {
+        const db = await openDB();
+        return await new Promise((resolve) => {
+            const tx = db.transaction(DB_STORE, "readonly");
+            const store = tx.objectStore(DB_STORE);
+            const req = store.get(key);
+            req.onsuccess = () => resolve((req.result as CacheEntry<T>) || null);
+            req.onerror = () => resolve(null);
+        });
+    } catch {
+        return null;
+    }
+}
+
+async function idbSet<T>(key: string, entry: CacheEntry<T>): Promise<void> {
+    try {
+        const db = await openDB();
+        await new Promise<void>((resolve) => {
+            const tx = db.transaction(DB_STORE, "readwrite");
+            const store = tx.objectStore(DB_STORE);
+            store.put(entry, key);
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => resolve();
+            tx.onabort = () => resolve();
+        });
+    } catch {
+        // IDB write failure is not fatal — memory copy still exists
+    }
+}
+
+async function idbDelete(key: string): Promise<void> {
+    try {
+        const db = await openDB();
+        await new Promise<void>((resolve) => {
+            const tx = db.transaction(DB_STORE, "readwrite");
+            tx.objectStore(DB_STORE).delete(key);
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => resolve();
+        });
+    } catch { }
+}
+
+async function idbClearAll(): Promise<void> {
+    try {
+        const db = await openDB();
+        await new Promise<void>((resolve) => {
+            const tx = db.transaction(DB_STORE, "readwrite");
+            tx.objectStore(DB_STORE).clear();
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => resolve();
+        });
+    } catch { }
+}
+
+async function idbGetAllKeys(): Promise<string[]> {
+    try {
+        const db = await openDB();
+        return await new Promise<string[]>((resolve) => {
+            const tx = db.transaction(DB_STORE, "readonly");
+            const store = tx.objectStore(DB_STORE);
+            const req = store.getAllKeys();
+            req.onsuccess = () => resolve((req.result as IDBValidKey[]).map(String));
+            req.onerror = () => resolve([]);
+        });
+    } catch {
+        return [];
+    }
+}
+
+async function idbGetMeta<T>(key: string): Promise<T | null> {
+    try {
+        const db = await openDB();
+        return await new Promise<T | null>((resolve) => {
+            const tx = db.transaction(DB_META_STORE, "readonly");
+            const req = tx.objectStore(DB_META_STORE).get(key);
+            req.onsuccess = () => resolve((req.result as T) ?? null);
+            req.onerror = () => resolve(null);
+        });
+    } catch {
+        return null;
+    }
+}
+
+async function idbSetMeta<T>(key: string, value: T): Promise<void> {
+    try {
+        const db = await openDB();
+        await new Promise<void>((resolve) => {
+            const tx = db.transaction(DB_META_STORE, "readwrite");
+            tx.objectStore(DB_META_STORE).put(value, key);
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => resolve();
+        });
+    } catch { }
+}
+
+// ── Hydration: load everything from IDB into memory once ────
+// Called automatically on first getCached/setCached. ~5-20ms.
+function hydrate(): Promise<void> {
+    if (hydrated) return Promise.resolve();
+    if (hydrationPromise) return hydrationPromise;
+
+    hydrationPromise = (async () => {
+        try {
+            const dbVersion = await idbGetMeta<string>("cacheVersion");
+            if (dbVersion !== CACHE_VERSION) {
+                // Old shape — wipe and re-sync version.
+                await idbClearAll();
+                await idbSetMeta("cacheVersion", CACHE_VERSION);
+            }
+
+            const keys = await idbGetAllKeys();
+            // Load in parallel but bounded (IDB handles concurrency well).
+            await Promise.all(
+                keys.map(async (k) => {
+                    const entry = await idbGet<any>(k);
+                    if (entry && typeof entry.ts === "number") {
+                        memory.set(k, entry);
+                    }
+                })
+            );
+            hydrated = true;
+        } catch {
+            // If IDB totally fails, app still works — memory-only fallback.
+            hydrated = true;
+        }
+    })();
+
+    return hydrationPromise;
+}
+
+// Re-hydrate if IDB is unavailable at first but becomes available later —
+// not needed in practice, but harmless. No-op most of the time.
+function ensureHydrated(): void {
+    if (!hydrated && !hydrationPromise) {
+        // Fire and forget — caller gets null on this first read, next read hits memory.
+        void hydrate();
+    }
+}
+
+// ── Public API (unchanged signatures) ───────────────────────
+
+export function getCached<T>(key: string): T | null {
+    ensureHydrated();
+    const mem = memory.get(key);
+    if (!mem) return null;
+
+    const fresh = Date.now() - mem.ts < mem.ttl;
+    if (fresh || isOffline()) return mem.data as T;
+
+    // Expired online — drop and signal miss.
+    memory.delete(key);
+    void idbDelete(key);
+    return null;
+}
+
+export function setCached<T>(key: string, data: T, ttl = 5 * 60 * 1000): void {
+    ensureHydrated();
+    const entry: CacheEntry<T> = { data, ts: Date.now(), ttl };
+    memory.set(key, entry);
+    evictIfNeeded();
+    // Write-through to IDB (async, best-effort).
+    void idbSet(key, entry);
+}
+
+export function invalidateCached(key: string): void {
+    memory.delete(key);
+    void idbDelete(key);
+}
+
+export function clearAllChatCache(): void {
+    memory.clear();
+    void idbClearAll();
+}
+
 const evictIfNeeded = () => {
     if (memory.size <= MAX_ENTRIES) return;
-    // delete oldest by ts
     const entries = Array.from(memory.entries()).sort(
         (a, b) => a[1].ts - b[1].ts
     );
     const toDrop = entries.length - MAX_ENTRIES;
     for (let i = 0; i < toDrop; i++) {
         memory.delete(entries[i][0]);
+        // Do NOT delete from IDB — memory eviction is just an LRU trim,
+        // IDB still has the data for the next getCached() call.
     }
 };
 
-// ── Public API ───────────────────────────────────────────────
-
-/**
- * Read from memory first, then localStorage.
- * Returns null if absent or expired (unless offline — then returns stale).
- */
-export function getCached<T>(key: string): T | null {
-    // L1 memory
-    const mem = memory.get(key);
-    if (mem) {
-        const fresh = Date.now() - mem.ts < mem.ttl;
-        if (fresh || isOffline()) return mem.data as T;
-        // expired — drop and fall through to L2
-        memory.delete(key);
-    }
-
-    // L2 localStorage
-    try {
-        const raw = localStorage.getItem(LS_PREFIX + key);
-        if (!raw) return null;
-        const tsRaw = localStorage.getItem(LS_TS_PREFIX + key);
-        const ts = tsRaw ? parseInt(tsRaw) : 0;
-        const data = JSON.parse(raw) as T;
-
-        // we don't know the TTL of a localStorage entry without metadata,
-        // so use a default of 5 min. Callers can override by re-caching.
-        const ttl = 5 * 60 * 1000;
-        const fresh = Date.now() - ts < ttl;
-        if (fresh || isOffline()) {
-            // rehydrate L1
-            memory.set(key, { data, ts, ttl });
-            return data;
-        }
-        return null;
-    } catch {
-        return null;
-    }
-}
-
-/**
- * Write to both layers.
- */
-export function setCached<T>(key: string, data: T, ttl = 5 * 60 * 1000): void {
-    const entry: CacheEntry<T> = { data, ts: Date.now(), ttl };
-
-    // L1
-    memory.set(key, entry);
-    evictIfNeeded();
-
-    // L2
-    try {
-        localStorage.setItem(LS_PREFIX + key, JSON.stringify(data));
-        localStorage.setItem(LS_TS_PREFIX + key, String(entry.ts));
-    } catch {
-        // quota exceeded — ignore, memory still works
-    }
-}
-
-/**
- * Delete from both layers.
- */
-export function invalidateCached(key: string): void {
-    memory.delete(key);
-    try {
-        localStorage.removeItem(LS_PREFIX + key);
-        localStorage.removeItem(LS_TS_PREFIX + key);
-    } catch { }
-}
-
-/**
- * Clear EVERYTHING (all chat cache).
- */
-export function clearAllChatCache(): void {
-    memory.clear();
-    try {
-        const toRemove: string[] = [];
-        for (let i = 0; i < localStorage.length; i++) {
-            const k = localStorage.key(i);
-            if (k && (k.startsWith(LS_PREFIX) || k.startsWith(LS_TS_PREFIX))) {
-                toRemove.push(k);
-            }
-        }
-        toRemove.forEach((k) => localStorage.removeItem(k));
-    } catch { }
-}
-
-/**
- * Fetch-with-cache. This is the workhorse.
- *
- * - Cache hit → returns instantly.
- * - Cache miss → fetches, caches, returns.
- * - `revalidate: true` + cache exists → returns cache, fetches in background.
- * - In-flight dedupe → same key won't fire 2 requests.
- *
- * @example
- *   const units = await fetchCached(
- *     "units",
- *     () => supabase.from("quizzes").select("*"),
- *     { ttl: 60_000, revalidate: true }
- *   );
- */
 export async function fetchCached<T>(
     key: string,
     fetcher: () => Promise<T>,
     opts?: { ttl?: number; revalidate?: boolean }
 ): Promise<T> {
+    ensureHydrated();
+    // Give IDB a brief moment to hydrate on first-ever read.
+    if (!hydrated) await hydrate();
+
     const ttl = opts?.ttl ?? 5 * 60 * 1000;
     const cached = getCached<T>(key);
 
-    // Offline + cache → return cache, skip network entirely
     if (cached !== null && isOffline()) return cached;
 
-    // Cache hit
     if (cached !== null) {
-        // Stale-while-revalidate: return cache now, refresh in background
         if (opts?.revalidate && !pending.has(key)) {
             const p = fetcher()
                 .then((data) => {
                     setCached(key, data, ttl);
                     return data;
                 })
-                .catch(() => cached) // silent failure, keep cache
+                .catch(() => cached)
                 .finally(() => {
                     pending.delete(key);
                 });
@@ -179,7 +282,6 @@ export async function fetchCached<T>(
         return cached;
     }
 
-    // Cache miss — dedupe
     if (pending.has(key)) return pending.get(key)!;
 
     const p = fetcher()
@@ -195,39 +297,33 @@ export async function fetchCached<T>(
     return p;
 }
 
-/**
- * In-flight request count — handy for debugging / network tab awareness.
- */
 export function getCacheStats() {
     return {
         memorySize: memory.size,
         pendingSize: pending.size,
         maxEntries: MAX_ENTRIES,
+        hydrated,
     };
 }
+
 /**
- * Purge any cache entries from OLD versions.
- * Called once on app boot — safe to call repeatedly.
- * Removes `chatcache_units`, `chatcache_v1_units`, etc.,
- * but leaves current version's keys intact.
+ * Wipe any old cache entries.
+ * With IDB we version-wipe in hydrate() — this function is kept
+ * for API compatibility and as a manual escape hatch.
  */
 export function purgeOldCacheVersions(): void {
+    // Trigger hydration (which wipes old DB if version changed).
+    void hydrate();
+    // Also wipe localStorage keys from previous chatCache versions (v3/v4/v5).
     try {
-        const currentPrefix = `chatcache_${CACHE_VERSION}_`;
-        const allPrefix = "chatcache_";
         const toRemove: string[] = [];
         for (let i = 0; i < localStorage.length; i++) {
             const k = localStorage.key(i);
-            if (!k) continue;
-            if (!k.startsWith(allPrefix)) continue;
-            if (k.startsWith(currentPrefix)) continue; // keep current
-            toRemove.push(k);
+            if (k && k.startsWith("chatcache_")) toRemove.push(k);
         }
         toRemove.forEach((k) => localStorage.removeItem(k));
         if (toRemove.length > 0) {
-            console.info(`[chat-cache] purged ${toRemove.length} old cache keys`);
+            console.info(`[chat-cache] purged ${toRemove.length} old localStorage keys`);
         }
-    } catch {
-        // Ignore — cache purge must never break the app
-    }
+    } catch { }
 }

@@ -1,3 +1,4 @@
+// src/pages/HousingPage.tsx
 import { useEffect, useState, useRef, useMemo, useCallback } from "react";
 import { useSearchParams, Link, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
@@ -9,6 +10,8 @@ import SmartSelect from "@/components/ui/SmartSelect";
 import { toast } from "sonner";
 import { playSound } from "@/lib/soundManager";
 import { haptic } from "@/lib/haptics";
+import { useAuth } from "@/context/AuthProvider";
+import { FloatingChatButton } from "@/components/FloatingChatButton";
 
 function tap(type: "light" | "success" | "warning" = "light") {
     try {
@@ -45,6 +48,9 @@ type CenterOption = {
 
 const HousingPage = () => {
     const navigate = useNavigate();
+    const { user } = useAuth();
+    const currentUserId = user?.id || "";
+
     const [searchParams, setSearchParams] = useSearchParams();
     const centerId = searchParams.get("centerId") || "";
     const hospitalId = searchParams.get("hospitalId") || "";
@@ -58,10 +64,8 @@ const HousingPage = () => {
 
     const mountedRef = useRef(true);
     const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-    // Track the current housing request to ignore stale responses when filters change fast.
     const housingReqIdRef = useRef(0);
 
-    // Debounce search input 150ms.
     useEffect(() => {
         if (debounceTimer.current) clearTimeout(debounceTimer.current);
         debounceTimer.current = setTimeout(() => {
@@ -72,7 +76,6 @@ const HousingPage = () => {
         };
     }, [searchTerm]);
 
-    // Load housing whenever filters change. Cache-first via cachedSurvivalService.
     useEffect(() => {
         mountedRef.current = true;
         const reqId = ++housingReqIdRef.current;
@@ -89,7 +92,6 @@ const HousingPage = () => {
             } catch (err) {
                 console.error("Failed to load housing:", err);
                 if (!mountedRef.current || reqId !== housingReqIdRef.current) return;
-                // Never wipe valid cache — keep previous data if we have it.
                 setHousing((prev) => prev ?? []);
             }
         }
@@ -100,7 +102,6 @@ const HousingPage = () => {
         };
     }, [centerId, hospitalId, placementId]);
 
-    // Load exam centers for the filter dropdown. Cache-first via cachedSurvivalService.
     useEffect(() => {
         let cancelled = false;
 
@@ -111,7 +112,6 @@ const HousingPage = () => {
                 setCenters((data || []) as CenterOption[]);
             } catch (err) {
                 console.error("Failed to load centers:", err);
-                // Leave centers as-is — dropdown will just show "All Kenya Centers".
             }
         }
         loadCenters();
@@ -156,13 +156,12 @@ const HousingPage = () => {
 
     const handleDeleteHousing = useCallback(
         async (id: string) => {
-            if (deletingId) return; // prevent double-tap
+            if (deletingId) return;
             tap("warning");
             setDeletingId(id);
             try {
                 await cachedSurvivalService.deleteHousing(id);
                 toast.success("Housing listing deleted");
-                // Refetch from service — cache was invalidated by deleteHousing().
                 const fresh = await cachedSurvivalService.getHousing({
                     centerId: centerId || undefined,
                     hospitalId: hospitalId || undefined,
@@ -377,6 +376,9 @@ const HousingPage = () => {
             >
                 <Plus className="h-6 w-6" strokeWidth={2.5} />
             </Link>
+
+            {/* ── Floating chat button — enables the open-dm-user flow ── */}
+            {currentUserId && <FloatingChatButton userId={currentUserId} />}
         </div>
     );
 };
