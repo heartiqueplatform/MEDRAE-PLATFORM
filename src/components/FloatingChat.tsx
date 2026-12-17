@@ -1,7 +1,6 @@
 // src/components/FloatingChat.tsx
-"use client";
 import { useEffect, useState } from "react";
-import { useSession } from "@supabase/auth-helpers-react";
+import { useAuth } from "@/context/AuthProvider";
 import FloatingChatShell, { type DesktopChatMode } from "./FloatingChatShell";
 import { useChatData } from "./chatroom/chatHooks";
 import ChatListPanel from "./chatroom/ChatListPanel";
@@ -21,9 +20,14 @@ const INFO_MIN = 180;
 const INFO_MAX = 400;
 const INFO_DEFAULT = 260;
 
-export default function FloatingChat({ currentUserId: propUserId, isOpen = true, onClose }: FloatingChatProps) {
-  const session = useSession();
-  const currentUserId = propUserId || session?.user?.id;
+export default function FloatingChat({
+  currentUserId: propUserId,
+  isOpen = true,
+  onClose,
+}: FloatingChatProps) {
+  // AuthProvider is the only source of truth for the current user.
+  const { user } = useAuth();
+  const currentUserId = propUserId || user?.id || "";
 
   const [desktopMode, setDesktopMode] = useState<DesktopChatMode>(() => {
     if (typeof window === "undefined") return "fullscreen";
@@ -40,7 +44,12 @@ export default function FloatingChat({ currentUserId: propUserId, isOpen = true,
   });
 
   const [actionSheetUnit, setActionSheetUnit] = useState<Unit | null>(null);
-  const [isDesktop, setIsDesktop] = useState(false);
+
+  // Initialize synchronously — no flash of phone layout on desktop.
+  const [isDesktop, setIsDesktop] = useState<boolean>(() => {
+    if (typeof window === "undefined") return false;
+    return window.matchMedia("(min-width: 768px)").matches;
+  });
 
   useEffect(() => {
     const mq = window.matchMedia("(min-width: 768px)");
@@ -60,21 +69,22 @@ export default function FloatingChat({ currentUserId: propUserId, isOpen = true,
     localStorage.setItem("chat_info_width", String(rightWidth));
   }, [rightWidth]);
 
+  // Gate on a real user id — never fire chat queries with an empty id.
   const data = useChatData(currentUserId);
 
+  if (!currentUserId) {
+    return (
+      <div className="flex h-full w-full items-center justify-center bg-white dark:bg-[#161b22]">
+        <p className="text-sm text-slate-500 dark:text-slate-400">Sign in to chat</p>
+      </div>
+    );
+  }
+
   const activeUnitData = data.userUnits.find((u) => u.unit_code === data.activeUnit);
-  const activeMessages = data.activeUnit ? (data.messagesMap[data.activeUnit] || []) : [];
+  const activeMessages = data.activeUnit ? data.messagesMap[data.activeUnit] || [] : [];
 
   const collapsed = rightWidth === 0;
 
-  // ── Which panes render? ──────────────────────────────────────
-  // Fullscreen (any device):
-  //   List    → always (desktop) / when activeScreen==="list" (phone)
-  //   Chat    → always (desktop) / when activeScreen==="chat" (phone)
-  //   Info    → desktop only
-  //
-  // Floating (desktop minimize):
-  //   Show ONE pane at a time — mirrors the phone behavior, in a bubble.
   const isFullscreenDesktop = isDesktop && desktopMode === "fullscreen";
   const isFloatingDesktop = isDesktop && desktopMode === "floating";
 

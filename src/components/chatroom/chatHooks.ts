@@ -1,8 +1,9 @@
 // src/components/chatroom/chatHooks.ts
-"use client";
 import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { supabase } from "@/lib/supabaseClient";
 import { playSound } from "@/lib/soundManager";
+import { haptic } from "@/lib/haptics";
+import { toast } from "@/hooks/use-toast";
 import { getCached, setCached, invalidateCached, fetchCached, purgeOldCacheVersions } from "./chatCache";
 import { Message, Unit, CK, TTL } from "./types";
 
@@ -16,22 +17,28 @@ export function useChatData(currentUserId: string | undefined) {
     const [pinnedUnits, setPinnedUnits] = useState<Map<string, number>>(new Map());
     const [searchQuery, setSearchQuery] = useState("");
     const [unitsLoaded, setUnitsLoaded] = useState(false);
+    // Bumping this re-runs the realtime effect (used after tab visibility returns).
+    const [visibilityTick, setVisibilityTick] = useState(0);
 
     const messagesLoadedRef = useRef<Set<string>>(new Set());
+    const unitsLoadedRef = useRef(false);
+    // Mirror of messagesMap for stable reads inside callbacks/effects.
+    const messagesMapRef = useRef<Record<string, Message[]>>({});
+    useEffect(() => {
+        messagesMapRef.current = messagesMap;
+    }, [messagesMap]);
 
     const vibrate = (ms = 30) => {
-        if (typeof navigator !== "undefined" && "vibrate" in navigator) navigator.vibrate(ms);
+        try { haptic(ms); } catch { /* haptic is best-effort */ }
     };
 
     // ── Load units (cached first, then network) ────────────────
-    // ✅ image_url is now included so chat avatars can use the SAME
-    //    image as the Medrae Quizzes page — instant recognition + cached
-    //    by the browser, so no extra network hit.
     const loadUserUnits = useCallback(async () => {
-        if (unitsLoaded) return;
+        if (unitsLoadedRef.current) return;
         const cached = getCached<Unit[]>(CK.UNITS);
         if (cached?.length) {
             setUserUnits(cached);
+            unitsLoadedRef.current = true;
             setUnitsLoaded(true);
         }
         try {
@@ -43,22 +50,26 @@ export function useChatData(currentUserId: string | undefined) {
                         .select("id, unit_code, unit, image_url")
                         .order("unit", { ascending: true });
                     if (error) throw error;
-                    return (data || []).map((u: any) => ({
-                        id: u.id,
-                        unit_code: u.unit_code,
-                        title: u.unit || u.unit_code,
-                        image_url: u.image_url || null,
-                    }));
+                    return (data || [])
+                        .filter((u: any) => u && typeof u.unit_code === "string" && u.unit_code.trim().length > 0)
+                        .map((u: any) => ({
+                            id: u.id,
+                            unit_code: u.unit_code,
+                            title: u.unit || u.unit_code || "Untitled unit",
+                            image_url: u.image_url || null,
+                        }));
                 },
                 { ttl: TTL.UNITS, revalidate: true }
             );
             if (units?.length) setUserUnits(units);
+            unitsLoadedRef.current = true;
             setUnitsLoaded(true);
         } catch (err) {
             console.warn("[chat] units fetch failed:", err);
+            unitsLoadedRef.current = true;
             setUnitsLoaded(true);
         }
-    }, [unitsLoaded]);
+    }, []);
 
     // ── Load pin/archive state ─────────────────────────────────
     const loadUserUnitState = useCallback(async () => {
@@ -145,6 +156,8 @@ export function useChatData(currentUserId: string | undefined) {
             }
         } catch (err) {
             console.warn("[chat] messages fetch failed:", err);
+            // Allow retry on next open.
+            messagesLoadedRef.current.delete(unitCode);
         }
     }, []);
 
@@ -153,38 +166,54 @@ export function useChatData(currentUserId: string | undefined) {
         setActiveUnit(unitCode);
         setActiveScreen("chat");
         loadMessages(unitCode);
-        const messages = messagesMap[unitCode] || [];
-        if (messages.length > 0) {
-            const lastId = messages[messages.length - 1].id;
+        const current = messagesMapRef.current[unitCode] || [];
+        if (current.length > 0) {
+            const lastId = current[current.length - 1].id;
             setLastReadMap((p) => ({ ...p, [unitCode]: lastId }));
             setCached(`${CK.LAST_READ_PREFIX}${unitCode}`, lastId, TTL.MESSAGES);
         }
-    }, [loadMessages, messagesMap]);
+    }, [loadMessages]);
 
     const backToList = useCallback(() => {
         setActiveScreen("list");
         setActiveUnit(null);
     }, []);
 
-    // ── Realtime channel ───────────────────────────────────────
+    // ── Realtime channel — one per active unit, no churn ───────
+    // Depends only on [activeScreen, activeUnit, visibilityTick].
+    // Messages are read via messagesMapRef so this effect does NOT
+    // re-run on every incoming message.
     useEffect(() => {
         if (activeScreen !== "chat" || !activeUnit) return;
+        const unitCode = activeUnit;
+
         const channel = supabase
-            .channel(`active-messages-${activeUnit}`)
+            .channel(`active-messages-${unitCode}`)
             .on(
                 "postgres_changes",
-                { event: "INSERT", schema: "public", table: "unit_messages", filter: `unit_code=eq.${activeUnit}` },
+                { event: "INSERT", schema: "public", table: "unit_messages", filter: `unit_code=eq.${unitCode}` },
                 async (payload) => {
                     const msgData = payload.new as any;
-                    if ((messagesMap[activeUnit] || []).some((m) => m.id === msgData.id)) return;
-                    const { data: profile } = await supabase
-                        .from("profiles")
-                        .select("name, avatar_url")
-                        .eq("user_id", msgData.user_id)
-                        .maybeSingle();
+                    const current = messagesMapRef.current[unitCode] || [];
+                    if (current.some((m) => m.id === msgData.id)) return;
+
+                    // Reuse sender profile from the loaded list if we've seen them.
+                    const existing = current.find((m) => m.user_id === msgData.user_id);
+                    let senderName = existing?.sender_name;
+                    let avatarUrl = existing?.avatar_url ?? null;
+                    if (!senderName) {
+                        const { data: profile } = await supabase
+                            .from("profiles")
+                            .select("name, avatar_url")
+                            .eq("user_id", msgData.user_id)
+                            .maybeSingle();
+                        senderName = profile?.name || "Unknown";
+                        avatarUrl = profile?.avatar_url || null;
+                    }
+
                     let replyToContent: string | undefined;
                     if (msgData.reply_to_id) {
-                        const r = (messagesMap[activeUnit] || []).find((m) => m.id === msgData.reply_to_id);
+                        const r = current.find((m) => m.id === msgData.reply_to_id);
                         replyToContent = r ? r.content : "Referenced Data";
                     }
                     const newMessage: Message = {
@@ -193,34 +222,40 @@ export function useChatData(currentUserId: string | undefined) {
                         user_id: msgData.user_id,
                         content: msgData.content,
                         created_at: msgData.created_at,
-                        sender_name: profile?.name || "Unknown",
-                        avatar_url: profile?.avatar_url || null,
+                        sender_name: senderName,
+                        avatar_url: avatarUrl,
                         replyToId: msgData.reply_to_id || null,
                         replyToContent,
                     };
                     setMessagesMap((prev) => {
-                        const updated = { ...prev, [activeUnit]: [...(prev[activeUnit] || []), newMessage] };
-                        setCached(`${CK.MESSAGES_PREFIX}${activeUnit}`, updated[activeUnit], TTL.MESSAGES);
+                        const updated = { ...prev, [unitCode]: [...(prev[unitCode] || []), newMessage] };
+                        setCached(`${CK.MESSAGES_PREFIX}${unitCode}`, updated[unitCode], TTL.MESSAGES);
                         return updated;
                     });
-                    playSound("notification", false);
+                    try { playSound("notification", false); } catch { }
                 }
             )
             .subscribe();
-        const onVis = () => { if (document.hidden) supabase.removeChannel(channel); };
+
+        const onVis = () => {
+            if (!document.hidden) {
+                // Returning to tab — bump tick to force fresh subscription.
+                setVisibilityTick((t) => t + 1);
+            }
+        };
         document.addEventListener("visibilitychange", onVis);
         return () => {
             supabase.removeChannel(channel);
             document.removeEventListener("visibilitychange", onVis);
         };
-    }, [activeUnit, activeScreen, messagesMap]);
+    }, [activeUnit, activeScreen, visibilityTick]);
 
     // ── Send message ───────────────────────────────────────────
     const sendMessage = useCallback(async (unitCode: string, content: string, replyToId?: number | null) => {
         if (!currentUserId || !content.trim()) return;
         const unit = userUnits.find((u) => u.unit_code === unitCode);
         if (!unit) return;
-        const { data, error } = await supabase
+        const { error } = await supabase
             .from("unit_messages")
             .insert([{
                 unit_id: unit.id,
@@ -228,9 +263,11 @@ export function useChatData(currentUserId: string | undefined) {
                 user_id: currentUserId,
                 content: content.trim(),
                 reply_to_id: replyToId || null,
-            }])
-            .select();
-        if (error) { alert(`DB Error: ${error.message}`); return; }
+            }]);
+        if (error) {
+            toast({ title: "Message failed", description: error.message, variant: "destructive" });
+            return;
+        }
         vibrate(40);
     }, [currentUserId, userUnits]);
 
@@ -391,9 +428,7 @@ export function useChatData(currentUserId: string | undefined) {
     }, [currentUserId]);
 
     // ── Init ───────────────────────────────────────────────────
-    // ── Init ───────────────────────────────────────────────────
     useEffect(() => {
-        // ✅ Purge stale cache from older app versions on boot
         purgeOldCacheVersions();
         loadUserUnits();
     }, [loadUserUnits]);
@@ -423,12 +458,10 @@ export function useChatData(currentUserId: string | undefined) {
     );
 
     return {
-        // state
         userUnits, messagesMap, lastReadMap, archivedUnits, pinnedUnits,
         searchQuery, setSearchQuery,
         activeScreen, activeUnit,
         visibleUnits, archivedList,
-        // actions
         openUnit, backToList,
         sendMessage, editMessage, deleteMessage,
         pinUnit, unpinUnit, archiveUnit, unarchiveUnit,

@@ -35,7 +35,7 @@ import {
 import { bumpPulse, clearPulse } from "@/lib/dailystatus/pulseStore";
 import { createPortal } from "react-dom";
 import CreatePostLottie from "./CreatePostLottie";
-import { UserAvatar } from "@/components/ui/avatar";
+import { UserAvatar } from "@/components/ui/Avatar";
 
 import { loadSeenSet, saveSeenSet, flushSeenWrites } from "./dailystatus/seenStore";
 import {

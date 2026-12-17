@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { formatCount } from "./helpers";
 import { PostImage } from "./PostImage";
-import { UserAvatar } from "@/components/ui/avatar";
+import { UserAvatar } from "@/components/ui/Avatar";
 
 interface PostCardProps {
     post: any;

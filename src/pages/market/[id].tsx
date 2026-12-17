@@ -11,7 +11,7 @@ import { playSound } from "@/lib/soundManager";
 import { haptic } from "@/lib/haptics";
 import { useAuth } from "@/context/AuthProvider";
 import { useConnectivity } from "@/context/ConnectivityContext";
-import { UserAvatar } from "@/components/ui/avatar";
+import { UserAvatar } from "@/components/ui/Avatar";
 import {
     useSavedSet, useReportedSet,
     toggleSave, markReported,

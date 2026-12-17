@@ -7,7 +7,7 @@ import { supabase } from "@/lib/supabaseClient";
 import { CenteredModal } from "@/components/ui/CenteredModal";
 import { useAuth } from "@/context/AuthProvider";
 import { useConnectivity } from "@/context/ConnectivityContext";
-import { UserAvatar } from "@/components/ui/avatar";
+import { UserAvatar } from "@/components/ui/Avatar";
 
 // ---- Module-level cache & in-flight dedupe --------------------------------
 

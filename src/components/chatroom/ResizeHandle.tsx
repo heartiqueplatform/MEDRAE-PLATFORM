@@ -1,6 +1,5 @@
 // src/components/chatroom/ResizeHandle.tsx
-"use client";
-import { useCallback, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { cn } from "@/lib/utils";
 
 interface Props {
@@ -34,6 +33,21 @@ export default function ResizeHandle({
     const lastXRef = useRef(0);
     const rafRef = useRef<number | null>(null);
     const draggingRef = useRef(false);
+    const pointerIdRef = useRef<number | null>(null);
+
+    const resetBodyStyles = () => {
+        document.body.style.cursor = "";
+        document.body.style.userSelect = "";
+    };
+
+    const releaseCapture = (el?: Element | null) => {
+        const pid = pointerIdRef.current;
+        pointerIdRef.current = null;
+        if (!el || pid == null) return;
+        try {
+            (el as HTMLElement).releasePointerCapture(pid);
+        } catch { /* ignore */ }
+    };
 
     const onPointerDown = useCallback((e: React.PointerEvent) => {
         e.preventDefault();
@@ -42,6 +56,7 @@ export default function ResizeHandle({
         startXRef.current = e.clientX;
         lastXRef.current = e.clientX;
         startWidthRef.current = width;
+        pointerIdRef.current = e.pointerId;
         (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
         document.body.style.cursor = "col-resize";
         document.body.style.userSelect = "none";
@@ -69,11 +84,20 @@ export default function ResizeHandle({
             cancelAnimationFrame(rafRef.current);
             rafRef.current = null;
         }
-        document.body.style.cursor = "";
-        document.body.style.userSelect = "";
-        try {
-            (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
-        } catch { }
+        resetBodyStyles();
+        releaseCapture(e.currentTarget);
+    }, []);
+
+    // Safety: if component unmounts mid-drag, restore body styles + cancel rAF.
+    useEffect(() => {
+        return () => {
+            draggingRef.current = false;
+            if (rafRef.current !== null) {
+                cancelAnimationFrame(rafRef.current);
+                rafRef.current = null;
+            }
+            resetBodyStyles();
+        };
     }, []);
 
     return (
@@ -82,6 +106,16 @@ export default function ResizeHandle({
             onPointerMove={onPointerMove}
             onPointerUp={stop}
             onPointerCancel={stop}
+            onLostPointerCapture={() => {
+                // If we lost capture unexpectedly (e.g. alt-tab), stop cleanly.
+                draggingRef.current = false;
+                if (rafRef.current !== null) {
+                    cancelAnimationFrame(rafRef.current);
+                    rafRef.current = null;
+                }
+                pointerIdRef.current = null;
+                resetBodyStyles();
+            }}
             role="separator"
             aria-orientation="vertical"
             aria-label="Resize panel"

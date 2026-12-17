@@ -1,5 +1,5 @@
 // src/components/chatroom/UnitInfoPanel.tsx
-"use client";
+import { useMemo } from "react";
 import { Unit, Message } from "./types";
 import { Users, MessageCircle, Shield, Info, ChevronRight } from "lucide-react";
 
@@ -11,6 +11,11 @@ interface Props {
 }
 
 export default function UnitInfoPanel({ unit, messages, onCollapse }: Props) {
+    const activeMemberCount = useMemo(
+        () => new Set(messages.map((m) => m.user_id)).size,
+        [messages]
+    );
+
     return (
         <div className="flex flex-col h-full bg-white dark:bg-[#161b22] overflow-y-auto relative">
             {/* Header row with collapse button */}
@@ -65,7 +70,7 @@ export default function UnitInfoPanel({ unit, messages, onCollapse }: Props) {
                             <div className="flex-1 min-w-0">
                                 <p className="text-[9px] text-gray-400 dark:text-gray-500 font-medium leading-none">Active members</p>
                                 <p className="text-[12px] font-bold text-gray-800 dark:text-gray-200 tabular-nums mt-0.5">
-                                    {new Set(messages.map((m) => m.user_id)).size}
+                                    {activeMemberCount}
                                 </p>
                             </div>
                         </div>

@@ -1,13 +1,14 @@
 // src/components/chatroom/ChatRoomPanel.tsx
-"use client";
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, lazy, Suspense } from "react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Send, Check, MessageCircle, X, Edit2, Trash2, CornerUpLeft } from "lucide-react";
-import EmojiPicker from "emoji-picker-react";
 import { cn } from "@/lib/utils";
 import { Message, Unit, LayoutMode } from "./types";
+
+// Lazy-load the emoji picker — huge dependency, only needed when opened.
+const EmojiPicker = lazy(() => import("emoji-picker-react"));
 
 interface Props {
     activeUnit: string | null;
@@ -27,7 +28,6 @@ export default function ChatRoomPanel({
     activeUnitData,
     messages,
     currentUserId,
-    layout,
     onBack,
     onClose,
     onSend,
@@ -38,8 +38,15 @@ export default function ChatRoomPanel({
     const [replyingTo, setReplyingTo] = useState<Message | null>(null);
     const [selectedMessage, setSelectedMessage] = useState<number | null>(null);
     const [emojiOpen, setEmojiOpen] = useState(false);
+    const [emojiTheme, setEmojiTheme] = useState<"light" | "dark">("light");
+    const [avatarFailed, setAvatarFailed] = useState(false);
     const emojiRef = useRef<HTMLDivElement | null>(null);
     const endRef = useRef<HTMLDivElement | null>(null);
+
+    // Reset avatar error when active unit changes.
+    useEffect(() => {
+        setAvatarFailed(false);
+    }, [activeUnit]);
 
     useEffect(() => {
         endRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -54,7 +61,7 @@ export default function ChatRoomPanel({
         return () => document.removeEventListener("mousedown", h);
     }, [emojiOpen]);
 
-    // ✅ Lock panel height to the VISUAL viewport (fixes iOS/Android keyboard push)
+    // Lock panel height to the visual viewport (fixes iOS/Android keyboard push).
     useEffect(() => {
         if (typeof window === "undefined") return;
         const vv = window.visualViewport;
@@ -80,7 +87,6 @@ export default function ChatRoomPanel({
         };
     }, []);
 
-    // ── Empty state (no unit selected) ─────────────────────────
     if (!activeUnit) {
         return (
             <div className="flex-1 flex flex-col items-center justify-center text-gray-400 space-y-4 bg-white dark:bg-[#0d1117]">
@@ -99,33 +105,37 @@ export default function ChatRoomPanel({
         setReplyingTo(null);
     };
 
-    // ✅ Unit avatar in header — same image as the chat list
-    const headerAvatar = activeUnitData?.image_url?.trim()
-        ? activeUnitData.image_url
-        : null;
+    const headerAvatar = activeUnitData?.image_url?.trim() ? activeUnitData.image_url : null;
+    const showAvatar = headerAvatar && !avatarFailed;
+
+    const openEmoji = () => {
+        // Read theme once, when opening.
+        setEmojiTheme(
+            document.documentElement.classList.contains("dark") ? "dark" : "light"
+        );
+        setEmojiOpen((v) => !v);
+    };
 
     return (
         <div
             className="flex flex-col min-h-0 w-full overflow-hidden relative bg-white dark:bg-[#0d1117]"
             style={{ height: "var(--chat-panel-height, 100%)" }}
         >
-            {/* HEADER — fixed, never scrolls */}
+            {/* HEADER */}
             <div className="flex-none bg-white dark:bg-[#161b22] px-3 py-2.5 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5 min-w-0 flex-1">
-
-                    {/* ✅ Unit avatar — WhatsApp / Instagram style */}
                     <div className="relative shrink-0">
                         <div className="h-10 w-10 rounded-full overflow-hidden bg-gray-100 dark:bg-[#21262d]">
-                            {headerAvatar ? (
+                            {showAvatar ? (
                                 <img
-                                    src={headerAvatar}
+                                    src={headerAvatar!}
                                     alt={activeUnitData?.title || "unit"}
                                     className="h-full w-full object-cover"
                                     draggable={false}
                                     loading="eager"
                                     decoding="async"
-                                    crossOrigin="anonymous"
                                     referrerPolicy="no-referrer"
+                                    onError={() => setAvatarFailed(true)}
                                 />
                             ) : (
                                 <div className="h-full w-full flex items-center justify-center bg-gradient-to-br from-emerald-400 to-teal-500 text-white text-[13px] font-bold">
@@ -133,7 +143,6 @@ export default function ChatRoomPanel({
                                 </div>
                             )}
                         </div>
-                        {/* online dot */}
                         <div className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-white dark:ring-[#161b22] bg-emerald-500" />
                     </div>
 
@@ -158,20 +167,22 @@ export default function ChatRoomPanel({
                 )}
             </div>
 
-            {/* MESSAGES — only this scrolls */}
-            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar px-4 bg-gray-50 dark:bg-[#0d1117]"
+            {/* MESSAGES */}
+            <div
+                className="flex-1 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar px-4 bg-gray-50 dark:bg-[#0d1117]"
                 style={{ touchAction: "pan-y" }}
             >
                 {messages.length === 0 ? (
                     <div className="h-full min-h-[450px] flex flex-col items-center justify-center py-10 text-center">
                         <div className="h-28 w-28 rounded-full overflow-hidden bg-gray-100 dark:bg-[#21262d] mb-6">
-                            {headerAvatar ? (
+                            {showAvatar ? (
                                 <img
-                                    src={headerAvatar}
+                                    src={headerAvatar!}
                                     alt="Unit Roster"
                                     className="h-full w-full object-cover"
                                     loading="eager"
                                     decoding="async"
+                                    onError={() => setAvatarFailed(true)}
                                 />
                             ) : (
                                 <img src="/background05.jpg" alt="Unit Roster" className="h-full w-full object-cover" />
@@ -296,7 +307,7 @@ export default function ChatRoomPanel({
                 )}
             </div>
 
-            {/* COMPOSER — fixed at bottom, never scrolls */}
+            {/* COMPOSER */}
             <div className="flex-none relative bg-white dark:bg-[#161b22]">
                 {replyingTo && (
                     <div className="px-4 py-3 bg-gray-50 dark:bg-[#21262d] flex justify-between items-center">
@@ -330,7 +341,7 @@ export default function ChatRoomPanel({
                         />
                         <button
                             type="button"
-                            onClick={() => setEmojiOpen((v) => !v)}
+                            onClick={openEmoji}
                             className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 transition-colors"
                         >
                             😊
@@ -346,15 +357,17 @@ export default function ChatRoomPanel({
                 </div>
             </div>
 
-            {/* EMOJI PICKER */}
+            {/* EMOJI PICKER — lazy */}
             {emojiOpen && (
                 <div ref={emojiRef} className="absolute bottom-20 right-4 z-[30] rounded-2xl overflow-hidden">
-                    <EmojiPicker
-                        onEmojiClick={(d) => { setInput((p) => p + d.emoji); setEmojiOpen(false); }}
-                        theme={document.documentElement.classList.contains("dark") ? "dark" : "light"}
-                        width={280}
-                        height={350}
-                    />
+                    <Suspense fallback={<div className="h-[350px] w-[280px] bg-white dark:bg-[#161b22] rounded-2xl animate-pulse" />}>
+                        <EmojiPicker
+                            onEmojiClick={(d) => { setInput((p) => p + d.emoji); setEmojiOpen(false); }}
+                            theme={emojiTheme}
+                            width={280}
+                            height={350}
+                        />
+                    </Suspense>
                 </div>
             )}
         </div>

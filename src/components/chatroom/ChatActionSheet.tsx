@@ -1,5 +1,4 @@
 // src/components/chatroom/ChatActionSheet.tsx
-"use client";
 import { X, Pin, PinOff, Archive, ArchiveRestore } from "lucide-react";
 import { Unit } from "./types";
 

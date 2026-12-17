@@ -1,5 +1,4 @@
 // src/components/FloatingChatShell.tsx
-"use client";
 import { useEffect } from "react";
 import { cn } from "@/lib/utils";
 
@@ -26,7 +25,6 @@ interface FloatingChatShellProps {
  *   DESKTOP FLOATING (after minimize)
  *     → single-pane floating window bottom-right (Facebook-bubble style)
  *     → shows only ONE pane at a time — the list OR the chat room
- *     → "no split" — like the original pre-3-pane version
  *
  * Panels are told which mode they're in via `FloatingChat.tsx` — the shell
  * itself only owns the outer container, so it works with any pane count.
@@ -39,6 +37,7 @@ export default function FloatingChatShell({
     rightWidth,
     onExpandRight,
 }: FloatingChatShellProps) {
+    // Lock body scroll on phone only while chat is open
     useEffect(() => {
         if (!isOpen) return;
         const isPhone = window.matchMedia("(max-width: 767px)").matches;
@@ -50,6 +49,7 @@ export default function FloatingChatShell({
         };
     }, [isOpen]);
 
+    // Escape closes chat on desktop
     useEffect(() => {
         if (!isOpen) return;
         const onKey = (e: KeyboardEvent) => {
