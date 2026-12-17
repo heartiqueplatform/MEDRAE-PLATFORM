@@ -93,41 +93,14 @@ export const AddHospitalModal = ({
             maxWidthClass="max-w-md"
             maxHeight="92dvh"
             locked={loading}
-            footer={
-                <div className="px-4 py-3">
-                    <button
-                        type="submit"
-                        form="add-hospital-form"
-                        disabled={!isValid || loading}
-                        className={`w-full h-11 rounded-xl
-                                    text-sm font-bold
-                                    flex items-center justify-center gap-2
-                                    transition-transform
-                                    ${isValid && !loading
-                                ? "bg-rose-600 text-white active:scale-[0.97]"
-                                : "bg-slate-200 dark:bg-white/[0.08] text-slate-400 dark:text-slate-500 cursor-not-allowed"
-                            }`}
-                        style={{ touchAction: "manipulation" }}
-                    >
-                        {loading ? (
-                            <>
-                                <Loader2 className="h-4 w-4 animate-spin" />
-                                Saving…
-                            </>
-                        ) : (
-                            <>
-                                <Save className="h-4 w-4" />
-                                {isEditing ? "Save changes" : "Save facility"}
-                            </>
-                        )}
-                    </button>
-                </div>
-            }
         >
             <form
                 id="add-hospital-form"
                 onSubmit={handleSubmit}
                 className="px-4 py-4 space-y-3"
+                style={{
+                    paddingBottom: "calc(2.5rem + env(safe-area-inset-bottom, 0px))",
+                }}
             >
                 {/* Hospital name */}
                 <Field label="Hospital name" required>
@@ -406,6 +379,36 @@ export const AddHospitalModal = ({
                         />
                     </div>
                 </Field>
+
+                {/* ── Save button (in-scroll, at end of form) ──────── */}
+                <div className="pt-1">
+                    <button
+                        type="submit"
+                        form="add-hospital-form"
+                        disabled={!isValid || loading}
+                        className={`w-full h-11 rounded-xl
+                                    text-sm font-bold
+                                    flex items-center justify-center gap-2
+                                    transition-transform
+                                    ${isValid && !loading
+                                ? "bg-rose-600 text-white active:scale-[0.97]"
+                                : "bg-slate-200 dark:bg-white/[0.08] text-slate-400 dark:text-slate-500 cursor-not-allowed"
+                            }`}
+                        style={{ touchAction: "manipulation" }}
+                    >
+                        {loading ? (
+                            <>
+                                <Loader2 className="h-4 w-4 animate-spin" />
+                                Saving…
+                            </>
+                        ) : (
+                            <>
+                                <Save className="h-4 w-4" />
+                                {isEditing ? "Save changes" : "Save facility"}
+                            </>
+                        )}
+                    </button>
+                </div>
             </form>
         </CenteredModal>
     );

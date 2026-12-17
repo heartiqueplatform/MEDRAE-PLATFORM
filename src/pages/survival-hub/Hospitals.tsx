@@ -294,19 +294,19 @@ const HospitalsPage = () => {
                     setIsModalOpen(true);
                 }}
                 aria-label="Add hospital"
-                className="fixed bottom-24 right-5 z-40
+                className="fixed right-5 z-40
                            h-14 w-14 rounded-full
                            bg-rose-600 text-white
                            flex items-center justify-center
                            active:scale-[0.92] transition-transform"
                 style={{
                     touchAction: "manipulation",
+                    bottom: "calc(1.5rem + env(safe-area-inset-bottom, 0px))",
                     boxShadow: "0 8px 24px rgba(225,29,72,0.35)",
                 }}
             >
                 <Plus className="h-6 w-6" strokeWidth={2.5} />
             </button>
-
             {/* ── Modal ───────────────────────────────────────── */}
             <AddHospitalModal
                 isOpen={isModalOpen}

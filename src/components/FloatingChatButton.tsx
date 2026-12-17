@@ -3,6 +3,7 @@ import {
     useState, useEffect, lazy, Suspense, useCallback,
     Component, type ReactNode,
 } from "react";
+import { useLocation } from "react-router-dom";
 import { cn } from "@/lib/utils";
 import { useDrawer } from "@/contexts/DrawerContext";
 import { ChatBubbleIcon } from "@/components/icons/ChatBubbleIcon";
@@ -12,6 +13,13 @@ import { useUnreadDMCount } from "@/components/chatroom/useUnreadDMCount";
 const loadFloatingChat = () => import("@/components/FloatingChat");
 const FloatingChat = lazy(loadFloatingChat);
 
+/* Routes where the chat FAB is hidden — those pages have their own add FAB. */
+const HIDE_FAB_ROUTES = [
+    "/survival-hub/housing",
+    "/survival-hub/placements",
+    "/survival-hub/hospitals",
+];
+
 const dispatchChatVisibility = (open: boolean) => {
     if (typeof window === "undefined") return;
     window.dispatchEvent(
@@ -19,7 +27,6 @@ const dispatchChatVisibility = (open: boolean) => {
     );
 };
 
-/* ── Gentle haptic — 6ms is a light tap on Android, silent on iOS ── */
 const softTap = () => {
     try { haptic(6); } catch { /* ignore */ }
 };
@@ -65,15 +72,9 @@ class ChatErrorBoundary extends Component<
     }
 }
 
-/**
- * Skeleton shown while the FloatingChat chunk loads.
- * Mirrors the list panel layout: header → search → pills → rows.
- * Uses Tailwind pulse; no dependencies.
- */
 function ChatLoadingSkeleton() {
     return (
         <div className="flex flex-col h-full w-full bg-white dark:bg-[#161b22] overflow-hidden">
-            {/* HEADER — two lines + a placeholder for the close button */}
             <div className="shrink-0 px-4 pt-4 pb-3 flex items-center justify-between gap-2">
                 <div className="flex flex-col gap-1.5 min-w-0 flex-1">
                     <div className="h-4 w-40 rounded bg-gray-100 dark:bg-[#21262d] animate-pulse" />
@@ -82,19 +83,16 @@ function ChatLoadingSkeleton() {
                 <div className="h-8 w-8 rounded-lg bg-gray-100 dark:bg-[#21262d] animate-pulse shrink-0" />
             </div>
 
-            {/* SEARCH — one full-width bar */}
             <div className="shrink-0 px-3 pb-2">
                 <div className="h-9 w-full rounded-lg bg-gray-100 dark:bg-[#21262d] animate-pulse" />
             </div>
 
-            {/* PILLS — three small pills */}
             <div className="shrink-0 px-3 pb-2 flex items-center gap-1.5">
                 <div className="h-8 w-20 rounded-full bg-gray-100 dark:bg-[#21262d] animate-pulse" />
                 <div className="h-8 w-16 rounded-full bg-gray-100 dark:bg-[#21262d] animate-pulse" />
                 <div className="h-8 w-14 rounded-full bg-gray-100 dark:bg-[#21262d] animate-pulse" />
             </div>
 
-            {/* ROWS — buddy-style rows (48px avatar + 2 text lines) */}
             <div className="flex-1 overflow-hidden px-2 pt-1">
                 <div className="space-y-1">
                     {Array.from({ length: 12 }).map((_, i) => (
@@ -103,7 +101,6 @@ function ChatLoadingSkeleton() {
                             className="flex items-center gap-3 px-2.5 h-16 animate-pulse"
                             style={{
                                 animationDelay: `${(i % 8) * 60}ms`,
-                                // Fade out rows progressively toward the bottom
                                 opacity: Math.max(0.25, 1 - i * 0.07),
                             }}
                         >
@@ -118,7 +115,6 @@ function ChatLoadingSkeleton() {
                 </div>
             </div>
 
-            {/* FOOTER */}
             <div className="shrink-0 py-2.5 flex justify-center bg-gray-50 dark:bg-[#21262d]/50">
                 <div className="h-2 w-24 rounded bg-gray-100 dark:bg-[#21262d] animate-pulse" />
             </div>
@@ -134,6 +130,11 @@ export function FloatingChatButton({ userId }: FloatingChatButtonProps) {
     const [isOpen, setIsOpen] = useState(false);
     const { isOpen: isDrawerOpen } = useDrawer();
     const unreadCount = useUnreadDMCount(userId);
+    const location = useLocation();
+
+    const shouldHideFab = HIDE_FAB_ROUTES.some((r) =>
+        location.pathname === r || location.pathname.startsWith(r + "/")
+    );
 
     useEffect(() => {
         const handleEscape = (e: KeyboardEvent) => {
@@ -187,9 +188,7 @@ export function FloatingChatButton({ userId }: FloatingChatButtonProps) {
         return () =>
             window.removeEventListener("sheet-overlay-visibility", onSheet as EventListener);
     }, []);
-    // External callers (ProfileMessageButton) fire `open-dm-user` — we
-    // respond by opening the chat overlay. FloatingChat itself handles
-    // the actual DM navigation.
+
     useEffect(() => {
         const onOpenDM = () => {
             setIsOpen(true);
@@ -199,71 +198,74 @@ export function FloatingChatButton({ userId }: FloatingChatButtonProps) {
         window.addEventListener("open-dm-user", onOpenDM);
         return () => window.removeEventListener("open-dm-user", onOpenDM);
     }, []);
+
     if (isDrawerOpen || isSheetOpen) return null;
 
     return (
         <>
-            <button
-                onClick={handleOpen}
-                onPointerEnter={() => void loadFloatingChat()}
-                onTouchStart={() => void loadFloatingChat()}
-                aria-label={
-                    unreadCount > 0
-                        ? `Open chat (${unreadCount} unread)`
-                        : "Open chat"
-                }
-                className={cn(
-                    "group fixed right-4 z-[90]",
-                    "max-md:bottom-[calc(60px+env(safe-area-inset-bottom,0px)+100px)]",
-                    "md:bottom-32 md:right-5",
-                    "max-md:w-14 max-md:h-14 max-md:p-0 max-md:rounded-full max-md:justify-center",
-                    "md:flex md:items-center md:gap-2 md:rounded-full md:pl-3 md:pr-4 md:py-2.5 md:min-w-[110px] md:justify-center",
-                    "bg-blue-600 hover:bg-blue-700",
-                    "text-white",
-                    "ring-1 ring-blue-500/40 hover:ring-blue-500/60",
-                    "dark:bg-blue-600 dark:hover:bg-blue-700",
-                    "dark:ring-blue-400/30 dark:hover:ring-blue-400/50",
-                    "shadow-lg shadow-blue-600/25",
-                    "dark:shadow-blue-900/40",
-                    "transition-all duration-300 ease-out",
-                    "active:scale-[0.96]",
-                    "focus:outline-none focus-visible:ring-2",
-                    "focus-visible:ring-white/80 dark:focus-visible:ring-white/70",
-                    isOpen && "pointer-events-none scale-0 opacity-0"
-                )}
-                style={{ touchAction: "manipulation" }}
-            >
-                <span
+            {!shouldHideFab && (
+                <button
+                    onClick={handleOpen}
+                    onPointerEnter={() => void loadFloatingChat()}
+                    onTouchStart={() => void loadFloatingChat()}
+                    aria-label={
+                        unreadCount > 0
+                            ? `Open chat (${unreadCount} unread)`
+                            : "Open chat"
+                    }
                     className={cn(
-                        "relative flex items-center justify-center rounded-full",
-                        "max-md:w-full max-md:h-full max-md:bg-transparent",
-                        "md:w-7 md:h-7 md:bg-white/15",
-                        "text-white"
+                        "group fixed right-4 z-[90]",
+                        "max-md:bottom-[calc(60px+env(safe-area-inset-bottom,0px)+100px)]",
+                        "md:bottom-32 md:right-5",
+                        "max-md:w-14 max-md:h-14 max-md:p-0 max-md:rounded-full max-md:justify-center",
+                        "md:flex md:items-center md:gap-2 md:rounded-full md:pl-3 md:pr-4 md:py-2.5 md:min-w-[110px] md:justify-center",
+                        "bg-blue-600 hover:bg-blue-700",
+                        "text-white",
+                        "ring-1 ring-blue-500/40 hover:ring-blue-500/60",
+                        "dark:bg-blue-600 dark:hover:bg-blue-700",
+                        "dark:ring-blue-400/30 dark:hover:ring-blue-400/50",
+                        "shadow-lg shadow-blue-600/25",
+                        "dark:shadow-blue-900/40",
+                        "transition-all duration-300 ease-out",
+                        "active:scale-[0.96]",
+                        "focus:outline-none focus-visible:ring-2",
+                        "focus-visible:ring-white/80 dark:focus-visible:ring-white/70",
+                        isOpen && "pointer-events-none scale-0 opacity-0"
                     )}
+                    style={{ touchAction: "manipulation" }}
                 >
-                    <ChatBubbleIcon
-                        className="w-6 h-6 md:w-4 md:h-4 text-white"
-                        strokeWidth={2}
-                    />
+                    <span
+                        className={cn(
+                            "relative flex items-center justify-center rounded-full",
+                            "max-md:w-full max-md:h-full max-md:bg-transparent",
+                            "md:w-7 md:h-7 md:bg-white/15",
+                            "text-white"
+                        )}
+                    >
+                        <ChatBubbleIcon
+                            className="w-6 h-6 md:w-4 md:h-4 text-white"
+                            strokeWidth={2}
+                        />
 
-                    {unreadCount > 0 && (
-                        <span
-                            className={cn(
-                                "absolute -top-1 -right-1 z-10",
-                                "flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1",
-                                "bg-amber-500 text-[10px] font-bold leading-none text-white",
-                                "ring-2 ring-white dark:ring-blue-600"
-                            )}
-                        >
-                            {unreadCount > 99 ? "99+" : unreadCount > 9 ? "9+" : unreadCount}
-                        </span>
-                    )}
-                </span>
+                        {unreadCount > 0 && (
+                            <span
+                                className={cn(
+                                    "absolute -top-1 -right-1 z-10",
+                                    "flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1",
+                                    "bg-amber-500 text-[10px] font-bold leading-none text-white",
+                                    "ring-2 ring-white dark:ring-blue-600"
+                                )}
+                            >
+                                {unreadCount > 99 ? "99+" : unreadCount > 9 ? "9+" : unreadCount}
+                            </span>
+                        )}
+                    </span>
 
-                <span className="hidden md:inline text-sm font-semibold text-white">
-                    Chat
-                </span>
-            </button>
+                    <span className="hidden md:inline text-sm font-semibold text-white">
+                        Chat
+                    </span>
+                </button>
+            )}
 
             {isOpen && (
                 <div
