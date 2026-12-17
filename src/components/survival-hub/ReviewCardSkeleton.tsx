@@ -1,11 +1,11 @@
 import React from "react";
 
-export const ReviewCardSkeleton = () => {
+export const ReviewCardSkeleton = React.memo(function ReviewCardSkeleton() {
     return (
         <div className="rounded-2xl bg-white dark:bg-[#161b22] p-3 space-y-2.5 animate-pulse">
             {/* Header */}
             <div className="flex items-center gap-2.5">
-                <div className="h-9 w-9 rounded-full bg-slate-100 dark:bg-white/[0.06] shrink-0" />
+                <div className="h-8 w-8 rounded-full bg-slate-100 dark:bg-white/[0.06] shrink-0" />
                 <div className="flex-1 min-w-0 space-y-1.5">
                     <div className="h-3.5 w-32 rounded bg-slate-100 dark:bg-white/[0.06]" />
                     <div className="h-2.5 w-24 rounded bg-slate-100 dark:bg-white/[0.06]" />
@@ -31,4 +31,4 @@ export const ReviewCardSkeleton = () => {
             </div>
         </div>
     );
-};
+});

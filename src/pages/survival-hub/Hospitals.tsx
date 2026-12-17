@@ -1,22 +1,38 @@
-import React, { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useRef, useMemo, useCallback } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
+import { motion } from "framer-motion";
 import { cachedSurvivalService } from "../../lib/services/survivalService";
-import { useCachedQuery } from "../../hooks/useCachedQuery";
 import { HospitalCard } from "../../components/survival-hub/HospitalCard";
 import { HospitalCardSkeleton } from "../../components/survival-hub/HospitalCardSkeleton";
 import { AddHospitalModal } from "../../components/survival-hub/AddHospitalModal";
 import { ChevronLeft, Search, Activity, Plus } from "lucide-react";
 import { useAuth } from "@/context/AuthProvider";
+import { toast } from "sonner";
 import { playSound } from "@/lib/soundManager";
+import { haptic } from "@/lib/haptics";
 
-const tap = (type: "light" | "success" | "warning" = "light") => {
-    playSound("ui-tap");
-    if (typeof navigator !== "undefined" && "vibrate" in navigator) {
-        if (type === "success") navigator.vibrate([15, 30, 15]);
-        else if (type === "warning") navigator.vibrate(40);
-        else navigator.vibrate(12);
+function tap(type: "light" | "success" | "warning" = "light") {
+    try {
+        playSound("ui-tap");
+    } catch {
+        /* ignore */
     }
+    if (type === "success") haptic([15, 30, 15]);
+    else if (type === "warning") haptic(40);
+    else haptic(12);
+}
+
+type HospitalRow = {
+    id: string;
+    hospital_name?: string | null;
+    hospital_type?: string | null;
+    [key: string]: unknown;
 };
+
+const cardVariant = {
+    hidden: { opacity: 0, y: 6 },
+    show: { opacity: 1, y: 0, transition: { duration: 0.18, ease: [0.32, 0.72, 0, 1] } },
+} as const;
 
 const HospitalsPage = () => {
     const navigate = useNavigate();
@@ -28,90 +44,147 @@ const HospitalsPage = () => {
     const placementId = searchParams.get("placementId");
 
     const [searchQuery, setSearchQuery] = useState("");
+    const [debouncedSearch, setDebouncedSearch] = useState("");
+    const [hospitals, setHospitals] = useState<HospitalRow[] | null>(null);
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [editingHospital, setEditingHospital] = useState<any>(null);
-    const [triggerRefresh, setTriggerRefresh] = useState(0);
+    const [saving, setSaving] = useState(false);
+    const [deletingId, setDeletingId] = useState<string | null>(null);
 
-    const { data: hospitals = [], loading } = useCachedQuery(
-        `hospitals-${centerId}-${hospitalId}-${placementId}`,
-        () =>
-            cachedSurvivalService.getHospitals({
+    const mountedRef = useRef(true);
+    const reqIdRef = useRef(0);
+    const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+    // Debounce search 150ms.
+    useEffect(() => {
+        if (debounceTimer.current) clearTimeout(debounceTimer.current);
+        debounceTimer.current = setTimeout(() => {
+            setDebouncedSearch(searchQuery);
+        }, 150);
+        return () => {
+            if (debounceTimer.current) clearTimeout(debounceTimer.current);
+        };
+    }, [searchQuery]);
+
+    const fetchHospitals = useCallback(async () => {
+        const reqId = ++reqIdRef.current;
+        try {
+            const data = await cachedSurvivalService.getHospitals({
                 centerId: centerId || undefined,
                 hospitalId: hospitalId || undefined,
                 placementId: placementId || undefined,
-            }),
-        [centerId, hospitalId, placementId, triggerRefresh],
-        { ttl: 5 * 60 * 1000 }
+            });
+            if (!mountedRef.current || reqId !== reqIdRef.current) return;
+            setHospitals((data || []) as HospitalRow[]);
+        } catch (err) {
+            console.error("Failed to load hospitals:", err);
+            if (!mountedRef.current || reqId !== reqIdRef.current) return;
+            setHospitals((prev) => prev ?? []);
+        }
+    }, [centerId, hospitalId, placementId]);
+
+    useEffect(() => {
+        mountedRef.current = true;
+        fetchHospitals();
+        return () => {
+            mountedRef.current = false;
+        };
+    }, [fetchHospitals]);
+
+    const handleSaveHospital = useCallback(
+        async (formData: any) => {
+            if (saving) return;
+            if (!user) {
+                toast.error("Please log in first");
+                return;
+            }
+            setSaving(true);
+            try {
+                if (editingHospital) {
+                    await cachedSurvivalService.updateHospital(editingHospital.id, formData);
+                    toast.success("Facility updated");
+                } else {
+                    await cachedSurvivalService.addHospital({
+                        ...formData,
+                        created_by: user.id,
+                    });
+                    toast.success("Facility added");
+                }
+                setIsModalOpen(false);
+                setEditingHospital(null);
+                // Cache was invalidated by the service; refetch fresh.
+                await fetchHospitals();
+            } catch (error: any) {
+                console.error("Error saving hospital:", error);
+                toast.error(error?.message || "Could not save facility");
+            } finally {
+                if (mountedRef.current) setSaving(false);
+            }
+        },
+        [saving, user, editingHospital, fetchHospitals],
     );
 
-    const handleSaveHospital = async (formData: any) => {
-        try {
-            if (editingHospital) {
-                await cachedSurvivalService.updateHospital(editingHospital.id, formData);
-            } else {
-                await cachedSurvivalService.addHospital({
-                    ...formData,
-                    created_by: user?.id,
-                });
+    const handleDelete = useCallback(
+        async (id: string) => {
+            if (deletingId) return;
+            setDeletingId(id);
+            try {
+                await cachedSurvivalService.deleteHospital(id);
+                toast.success("Facility deleted");
+                await fetchHospitals();
+            } catch (error: any) {
+                console.error("Error deleting hospital:", error);
+                toast.error(error?.message || "Could not delete facility");
+            } finally {
+                if (mountedRef.current) setDeletingId(null);
             }
-            setIsModalOpen(false);
-            setEditingHospital(null);
-            setTriggerRefresh((prev) => prev + 1);
-        } catch (error: any) {
-            console.error("Error saving hospital:", error);
-            alert("Error saving: " + error.message);
-        }
-    };
+        },
+        [deletingId, fetchHospitals],
+    );
 
-    const handleDelete = async (id: string) => {
-        if (!window.confirm("Delete this facility?")) return;
-        tap("warning");
-        try {
-            await cachedSurvivalService.deleteHospital(id);
-            setTriggerRefresh((prev) => prev + 1);
-        } catch {
-            alert("Could not delete facility.");
-        }
-    };
-
-    const handleEdit = (hospital: any) => {
+    const handleEdit = useCallback((hospital: any) => {
         tap();
         setEditingHospital(hospital);
         setIsModalOpen(true);
-    };
+    }, []);
 
-    const closeModal = () => {
+    const closeModal = useCallback(() => {
         setIsModalOpen(false);
         setEditingHospital(null);
-    };
+    }, []);
 
-    const handleBack = () => {
+    const handleBack = useCallback(() => {
         tap();
         navigate("/survival-hub", { replace: true });
-    };
+    }, [navigate]);
 
-    const filteredHospitals = Array.isArray(hospitals)
-        ? hospitals.filter(
-            (h: any) =>
-                h.hospital_name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                (h.hospital_type &&
-                    h.hospital_type.toLowerCase().includes(searchQuery.toLowerCase()))
-        )
-        : [];
+    const filteredHospitals = useMemo(() => {
+        if (!hospitals) return [];
+        const q = debouncedSearch.trim().toLowerCase();
+        if (!q) return hospitals;
+        return hospitals.filter(
+            (h) =>
+                h.hospital_name?.toLowerCase().includes(q) ||
+                h.hospital_type?.toLowerCase().includes(q),
+        );
+    }, [hospitals, debouncedSearch]);
+
+    const showSkeleton = hospitals === null;
 
     return (
         <div className="h-full w-full flex flex-col bg-slate-50 dark:bg-[#0d1117]">
             {/* ── Header ──────────────────────────────────────── */}
             <header className="shrink-0 flex items-center gap-2 px-2 h-14
                                bg-white dark:bg-[#0d1117]
-                            border-0
+                               border-0
                                z-30 safe-top">
                 <button
                     onClick={handleBack}
                     aria-label="Back to survival hub"
                     className="h-10 w-10 rounded-full flex items-center justify-center
                                text-slate-700 dark:text-slate-200
-                               active:bg-slate-100 dark:active:bg-white/5"
+                               active:bg-slate-100 dark:active:bg-white/5
+                               transition-colors"
                     style={{ touchAction: "manipulation" }}
                 >
                     <ChevronLeft className="h-5 w-5" strokeWidth={2.5} />
@@ -122,7 +195,7 @@ const HospitalsPage = () => {
                         Nearby hospitals
                     </h1>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-tight truncate tabular-nums">
-                        {loading
+                        {showSkeleton
                             ? "Loading…"
                             : `${filteredHospitals.length} facilit${filteredHospitals.length === 1 ? "y" : "ies"}`}
                     </p>
@@ -144,7 +217,8 @@ const HospitalsPage = () => {
                                        pl-10 pr-3.5 text-sm
                                        text-slate-900 dark:text-white
                                        placeholder:text-slate-400 dark:placeholder:text-slate-500
-                                       focus:ring-2 focus:ring-rose-500/40"
+                                       focus:ring-2 focus:ring-rose-500/40
+                                       transition-shadow"
                             value={searchQuery}
                             onChange={(e) => setSearchQuery(e.target.value)}
                             style={{ touchAction: "manipulation" }}
@@ -152,23 +226,33 @@ const HospitalsPage = () => {
                     </div>
 
                     {/* Results */}
-                    {loading ? (
+                    {showSkeleton ? (
                         <div className="space-y-2">
                             {Array.from({ length: 4 }).map((_, i) => (
                                 <HospitalCardSkeleton key={i} />
                             ))}
                         </div>
                     ) : filteredHospitals.length > 0 ? (
-                        <div className="space-y-2">
-                            {filteredHospitals.map((h: any) => (
-                                <HospitalCard
-                                    key={h.id}
-                                    hospital={h}
-                                    onEdit={handleEdit}
-                                    onDelete={handleDelete}
-                                />
+                        <motion.div
+                            initial="hidden"
+                            animate="show"
+                            variants={{
+                                hidden: {},
+                                show: { transition: { staggerChildren: 0.03 } },
+                            }}
+                            className="space-y-2"
+                        >
+                            {filteredHospitals.map((h) => (
+                                <motion.div key={h.id} variants={cardVariant}>
+                                    <HospitalCard
+                                        hospital={h}
+                                        onEdit={handleEdit}
+                                        onDelete={handleDelete}
+                                        isDeleting={deletingId === h.id}
+                                    />
+                                </motion.div>
                             ))}
-                        </div>
+                        </motion.div>
                     ) : (
                         <div className="rounded-2xl bg-white dark:bg-[#161b22] p-8 text-center space-y-3">
                             <div className="h-14 w-14 rounded-full
@@ -178,11 +262,11 @@ const HospitalsPage = () => {
                             </div>
                             <div>
                                 <p className="text-sm font-bold text-slate-900 dark:text-white">
-                                    {searchQuery ? "No matches" : "No hospitals yet"}
+                                    {debouncedSearch ? "No matches" : "No hospitals yet"}
                                 </p>
                                 <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 max-w-[260px] mx-auto leading-snug">
-                                    {searchQuery
-                                        ? `Nothing matches "${searchQuery}"`
+                                    {debouncedSearch
+                                        ? `Nothing matches "${debouncedSearch}"`
                                         : "Be the first to add a facility here."}
                                 </p>
                             </div>
@@ -230,6 +314,7 @@ const HospitalsPage = () => {
                 onSubmit={handleSaveHospital}
                 centerId={centerId}
                 initialData={editingHospital}
+                loading={saving}
             />
         </div>
     );

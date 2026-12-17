@@ -1,44 +1,50 @@
-import { useState } from "react";
-import { authManager } from "@/lib/authManager";
+import React, { useState, useCallback } from "react";
+import { useAuth } from "@/context/AuthProvider";
 import { cachedSurvivalService } from "@/lib/services/survivalService";
+import { UserAvatar } from "@/components/ui/avatar";
 import { Pencil, Trash2, Check, X, Star, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { playSound } from "@/lib/soundManager";
+import { haptic } from "@/lib/haptics";
 
-const tap = (type: "light" | "success" | "warning" = "light") => {
-    playSound("ui-tap");
-    if (typeof navigator !== "undefined" && "vibrate" in navigator) {
-        if (type === "success") navigator.vibrate([15, 30, 15]);
-        else if (type === "warning") navigator.vibrate(40);
-        else navigator.vibrate(12);
+function tap(type: "light" | "success" | "warning" = "light") {
+    try {
+        playSound("ui-tap");
+    } catch {
+        /* ignore */
     }
-};
+    if (type === "success") haptic([15, 30, 15]);
+    else if (type === "warning") haptic(40);
+    else haptic(12);
+}
 
-export const ReviewCard = ({
-    review,
-    onUpdate,
-}: {
+interface ReviewCardProps {
     review: any;
     onUpdate?: () => void;
-}) => {
+}
+
+export const ReviewCard = React.memo(function ReviewCard({
+    review,
+    onUpdate,
+}: ReviewCardProps) {
+    const { user } = useAuth();
     const reviewer = review.reviewer;
-    const currentUser = authManager.getUser();
-    const isOwner = currentUser?.id === review.user_id;
+    const isOwner = user?.id === review.user_id;
 
     const [isEditing, setIsEditing] = useState(false);
-    const [editedComment, setEditedComment] = useState(review.comment);
+    const [editedComment, setEditedComment] = useState(review.comment ?? "");
     const [saving, setSaving] = useState(false);
     const [deleting, setDeleting] = useState(false);
 
-    const handleSave = async () => {
-        if (!editedComment.trim()) return;
+    const handleSave = useCallback(async () => {
+        if (!editedComment.trim() || saving) return;
         tap("success");
         setSaving(true);
         try {
             await cachedSurvivalService.updateReview(
                 review.id,
                 review.target_id,
-                { comment: editedComment }
+                { comment: editedComment },
             );
             setIsEditing(false);
             onUpdate?.();
@@ -49,36 +55,37 @@ export const ReviewCard = ({
         } finally {
             setSaving(false);
         }
-    };
+    }, [editedComment, saving, review.id, review.target_id, onUpdate]);
 
-    const handleDelete = async () => {
+    const handleDelete = useCallback(async () => {
+        if (deleting) return;
         if (!window.confirm("Delete this review?")) return;
         tap("warning");
         setDeleting(true);
         try {
             await cachedSurvivalService.deleteReview(
                 review.id,
-                review.target_id
+                review.target_id,
             );
             onUpdate?.();
             toast.success("Review deleted");
         } catch (err) {
             console.error("Delete review error:", err);
             toast.error("Failed to delete review");
-        } finally {
             setDeleting(false);
         }
-    };
+    }, [deleting, review.id, review.target_id, onUpdate]);
 
-    const handleCancelEdit = () => {
+    const handleCancelEdit = useCallback(() => {
         tap();
-        setEditedComment(review.comment);
+        setEditedComment(review.comment ?? "");
         setIsEditing(false);
-    };
+    }, [review.comment]);
 
     return (
         <article
             className={`relative rounded-2xl bg-white dark:bg-[#161b22] p-3 space-y-2.5
+                        shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:shadow-none
                         ${deleting ? "opacity-50 pointer-events-none" : ""}`}
         >
             {/* Deleting overlay */}
@@ -96,12 +103,10 @@ export const ReviewCard = ({
 
             {/* Header row */}
             <div className="flex items-center gap-2.5">
-                <img
-                    src={reviewer?.avatar_url || "https://via.placeholder.com/150"}
-                    className="h-9 w-9 rounded-full object-cover shrink-0
-                               bg-slate-100 dark:bg-white/[0.06]
-                               ring-2 ring-slate-200 dark:ring-white/[0.08]"
-                    alt=""
+                <UserAvatar
+                    src={reviewer?.avatar_url}
+                    name={reviewer?.name || "Verified user"}
+                    size="sm"
                 />
 
                 <div className="flex-1 min-w-0">
@@ -156,7 +161,7 @@ export const ReviewCard = ({
                 {[1, 2, 3, 4, 5].map((n) => (
                     <Star
                         key={n}
-                        className={`h-3.5 w-3.5 ${n <= review.rating
+                        className={`h-3.5 w-3.5 ${n <= (review.rating ?? 0)
                             ? "fill-amber-400 text-amber-400"
                             : "text-slate-200 dark:text-white/[0.1]"
                             }`}
@@ -208,7 +213,8 @@ export const ReviewCard = ({
                                        text-slate-700 dark:text-slate-200
                                        text-[11px] font-bold
                                        flex items-center justify-center gap-1.5
-                                       active:scale-[0.97] transition-transform"
+                                       active:scale-[0.97] transition-transform
+                                       disabled:opacity-60"
                             style={{ touchAction: "manipulation" }}
                         >
                             <X className="h-3.5 w-3.5" strokeWidth={2.5} />
@@ -224,4 +230,4 @@ export const ReviewCard = ({
             )}
         </article>
     );
-};
+});

@@ -1,7 +1,9 @@
-import React, { useEffect, useState, useCallback } from "react";
+import React, { useEffect, useState, useCallback, useMemo, useRef, memo } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
-import { survivalApi } from "../../lib/survivalApi";
+import { motion } from "framer-motion";
+import { cachedSurvivalService } from "../../lib/services/survivalService";
 import { useAuth } from "@/context/AuthProvider";
+import { UserAvatar } from "@/components/ui/avatar";
 import {
     ChevronLeft,
     Users,
@@ -14,32 +16,162 @@ import {
     GraduationCap,
     Phone,
     CheckCircle2,
-    X,
     ArrowLeftRight,
 } from "lucide-react";
 import { CenteredModal } from "@/components/ui/CenteredModal";
 import { toast } from "sonner";
 import { playSound } from "@/lib/soundManager";
+import { haptic } from "@/lib/haptics";
 
-const tap = (type: "light" | "success" | "warning" = "light") => {
-    playSound("ui-tap");
-    if (typeof navigator !== "undefined" && "vibrate" in navigator) {
-        if (type === "success") navigator.vibrate([15, 30, 15]);
-        else if (type === "warning") navigator.vibrate(40);
-        else navigator.vibrate(12);
+function tap(type: "light" | "success" | "warning" = "light") {
+    try {
+        playSound("ui-tap");
+    } catch {
+        /* ignore */
     }
+    if (type === "success") haptic([15, 30, 15]);
+    else if (type === "warning") haptic(40);
+    else haptic(12);
+}
+
+const CURRENT_CYCLE = "June 2024";
+
+type Buddy = {
+    id: string;
+    whatsapp_number?: string | null;
+    is_looking_for_roommate?: boolean | null;
+    is_looking_for_study_partner?: boolean | null;
+    student?: {
+        name?: string | null;
+        avatar_url?: string | null;
+        institution?: string | null;
+        course?: string | null;
+        specialization?: string | null;
+        phone?: string | null;
+    } | null;
 };
+
+function cleanPhone(val: string): string {
+    let num = val.replace(/\D/g, "");
+    if (num.startsWith("0")) num = "254" + num.substring(1);
+    return num;
+}
+
+/* ── Memoized buddy row ─────────────────────────────── */
+const BuddyRow = memo(function BuddyRow({
+    buddy,
+    centerName,
+}: {
+    buddy: Buddy;
+    centerName: string;
+}) {
+    const waNumber =
+        buddy.whatsapp_number?.replace(/\D/g, "") ||
+        cleanPhone(buddy.student?.phone || "");
+    const waHref = waNumber
+        ? `https://wa.me/${waNumber}?text=${encodeURIComponent(
+            `Hi ${buddy.student?.name || "there"}, I'm also sitting exams at ${centerName}. Found you on Medrae Hub!`,
+        )}`
+        : "";
+
+    return (
+        <article className="rounded-2xl bg-white dark:bg-[#161b22] p-3
+                            flex items-center gap-3
+                            shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:shadow-none">
+            <div className="relative shrink-0">
+                <UserAvatar
+                    src={buddy.student?.avatar_url}
+                    name={buddy.student?.name || "Student"}
+                    size="md"
+                />
+                <div className="absolute -bottom-0.5 -right-0.5
+                                h-3 w-3 rounded-full
+                                bg-emerald-500
+                                ring-2 ring-white dark:ring-[#161b22]" />
+            </div>
+
+            <div className="flex-1 min-w-0">
+                <h4 className="text-[13px] font-bold
+                               text-slate-900 dark:text-white truncate leading-tight">
+                    {buddy.student?.name || "Student"}
+                </h4>
+                <div className="flex items-center gap-1 mt-0.5
+                                text-[10px] font-bold uppercase tracking-wider
+                                text-slate-500 dark:text-slate-400">
+                    <GraduationCap className="h-3 w-3 shrink-0" />
+                    <p className="truncate">
+                        {buddy.student?.institution || "Medical student"}
+                    </p>
+                </div>
+
+                <div className="flex gap-1 mt-1.5 flex-wrap">
+                    {buddy.is_looking_for_roommate && (
+                        <span className="inline-flex items-center gap-1
+                                         bg-slate-100 dark:bg-white/[0.06]
+                                         text-slate-600 dark:text-slate-300
+                                         text-[9px] font-bold uppercase tracking-wider
+                                         px-1.5 py-0.5 rounded-md">
+                            <BedDouble className="h-2.5 w-2.5" />
+                            Room
+                        </span>
+                    )}
+                    {buddy.is_looking_for_study_partner && (
+                        <span className="inline-flex items-center gap-1
+                                         bg-blue-50 dark:bg-blue-400/10
+                                         text-blue-700 dark:text-blue-400
+                                         text-[9px] font-bold uppercase tracking-wider
+                                         px-1.5 py-0.5 rounded-md">
+                            <BookOpen className="h-2.5 w-2.5" />
+                            Study
+                        </span>
+                    )}
+                </div>
+            </div>
+
+            {waHref ? (
+                <a
+                    href={waHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => tap()}
+                    className="h-10 w-10 rounded-xl shrink-0
+                               bg-emerald-50 dark:bg-emerald-400/10
+                               text-emerald-700 dark:text-emerald-400
+                               flex items-center justify-center
+                               active:scale-[0.92] transition-transform"
+                    style={{ touchAction: "manipulation" }}
+                    aria-label={`Message ${buddy.student?.name || "student"}`}
+                >
+                    <MessageSquare className="h-4 w-4" />
+                </a>
+            ) : (
+                <button
+                    disabled
+                    className="h-10 w-10 rounded-xl shrink-0
+                               bg-slate-100 dark:bg-white/[0.06]
+                               text-slate-400 dark:text-slate-500
+                               flex items-center justify-center
+                               cursor-not-allowed"
+                    aria-label="No contact shared"
+                    style={{ touchAction: "manipulation" }}
+                >
+                    <MessageSquare className="h-4 w-4" />
+                </button>
+            )}
+        </article>
+    );
+});
 
 const ExamBuddiesPage = () => {
     const navigate = useNavigate();
     const [searchParams] = useSearchParams();
     const { user } = useAuth();
-    const [userGlobalStatus, setUserGlobalStatus] = useState<any>(null);
-    const centerId = searchParams.get("centerId");
-    const centerName = searchParams.get("name");
 
-    const [buddies, setBuddies] = useState<any[]>([]);
-    const [loading, setLoading] = useState(true);
+    const centerId = searchParams.get("centerId");
+    const centerName = searchParams.get("name") || "Exam center";
+
+    const [buddies, setBuddies] = useState<Buddy[] | null>(null);
+    const [userGlobalStatus, setUserGlobalStatus] = useState<any>(null);
     const [isJoining, setIsJoining] = useState(false);
 
     const [showJoinModal, setShowJoinModal] = useState(false);
@@ -47,28 +179,38 @@ const ExamBuddiesPage = () => {
     const [prefRoommate, setPrefRoommate] = useState(false);
     const [prefStudy, setPrefStudy] = useState(false);
 
-    const currentCycle = "June 2024";
+    const mountedRef = useRef(true);
+    const reqIdRef = useRef(0);
+
+    useEffect(() => {
+        mountedRef.current = true;
+        return () => {
+            mountedRef.current = false;
+        };
+    }, []);
 
     const fetchData = useCallback(async () => {
         if (!centerId || !user?.id) return;
+        const reqId = ++reqIdRef.current;
         try {
-            setLoading(true);
-            const data = await survivalApi.getExamBuddies(centerId);
-            setBuddies(data || []);
-
-            const globalStatus = await survivalApi.getUserRegistrationStatus(
-                user.id,
-                currentCycle
-            );
-            setUserGlobalStatus(globalStatus);
-
+            const [buddyData, globalStatus] = await Promise.all([
+                cachedSurvivalService.getExamBuddies(centerId),
+                cachedSurvivalService.getUserRegistrationStatus(
+                    user.id,
+                    CURRENT_CYCLE,
+                ),
+            ]);
+            if (!mountedRef.current || reqId !== reqIdRef.current) return;
+            setBuddies((buddyData || []) as Buddy[]);
+            setUserGlobalStatus(globalStatus ?? null);
             if (globalStatus?.whatsapp_number) {
                 setPhone(globalStatus.whatsapp_number);
             }
         } catch (error) {
-            console.error("Error fetching data:", error);
-        } finally {
-            setLoading(false);
+            console.error("Error fetching buddies:", error);
+            if (!mountedRef.current || reqId !== reqIdRef.current) return;
+            // Never wipe valid cache — keep previous buddies if any.
+            setBuddies((prev) => prev ?? []);
         }
     }, [centerId, user?.id]);
 
@@ -80,93 +222,96 @@ const ExamBuddiesPage = () => {
     const isRegisteredElsewhere =
         userGlobalStatus && userGlobalStatus.exam_center_id !== centerId;
 
-    const cleanPhone = (val: string) => {
-        let num = val.replace(/\D/g, "");
-        if (num.startsWith("0")) num = "254" + num.substring(1);
-        return num;
-    };
-
     const handleJoinSubmit = async () => {
         if (!phone || phone.length < 9) {
             toast.error("Please enter a valid WhatsApp number");
             return;
         }
+        if (!centerId || !user?.id) return;
 
         tap("success");
+        setIsJoining(true);
         try {
-            setIsJoining(true);
-
-            if (isRegisteredElsewhere) {
-                await survivalApi.leaveExamCenter(
-                    userGlobalStatus.exam_center_id
-                );
-            }
-
-            await survivalApi.joinExamCenter({
+            // Safer order: join the new center FIRST, then leave the old one.
+            // If join fails, user stays registered at their old center (safe).
+            // If leave fails, user is registered at both (recoverable — they
+            // can leave the old one later). Orphan-registration is worse.
+            await cachedSurvivalService.joinExamCenter({
                 centerId,
-                examCycle: currentCycle,
+                examCycle: CURRENT_CYCLE,
                 roommate: prefRoommate,
                 study: prefStudy,
                 whatsapp_number: cleanPhone(phone),
             });
 
+            if (isRegisteredElsewhere) {
+                try {
+                    await cachedSurvivalService.leaveExamCenter(
+                        userGlobalStatus.exam_center_id,
+                    );
+                } catch (err) {
+                    // Non-fatal — new center registration already succeeded.
+                    console.warn("Could not leave old center:", err);
+                }
+            }
+
             toast.success(
                 isRegisteredElsewhere
                     ? `Switched to ${centerName}`
-                    : "You're on the list"
+                    : "You're on the list",
             );
             setShowJoinModal(false);
-            fetchData();
+            await fetchData();
         } catch (error) {
             console.error("Join error:", error);
             toast.error("Failed to join. Please try again.");
         } finally {
-            setIsJoining(false);
+            if (mountedRef.current) setIsJoining(false);
         }
     };
 
     const handleLeave = async () => {
-        if (
-            !window.confirm(
-                `Remove your details from ${centerName}?`
-            )
-        )
-            return;
+        if (!centerId) return;
+        if (!window.confirm(`Remove your details from ${centerName}?`)) return;
 
         tap("warning");
+        setIsJoining(true);
         try {
-            setIsJoining(true);
-            await survivalApi.leaveExamCenter(centerId);
+            await cachedSurvivalService.leaveExamCenter(centerId);
             toast.success("Removed from the list");
-            fetchData();
+            await fetchData();
             setPrefRoommate(false);
             setPrefStudy(false);
         } catch (error) {
             console.error("Error leaving center:", error);
             toast.error("Action failed. Please try again.");
         } finally {
-            setIsJoining(false);
+            if (mountedRef.current) setIsJoining(false);
         }
     };
 
-    const handleBack = () => {
+    const handleBack = useCallback(() => {
         tap();
         navigate(-1);
-    };
+    }, [navigate]);
+
+    const showSkeleton = buddies === null;
+    const buddyCount = buddies?.length ?? 0;
 
     return (
         <div className="h-full w-full flex flex-col bg-slate-50 dark:bg-[#0d1117]">
             {/* ── Header ──────────────────────────────────────── */}
             <header className="shrink-0 flex items-center gap-2 px-2 h-14
                                bg-white dark:bg-[#0d1117]
-                            border-0
+                               border-0
                                z-30 safe-top">
                 <button
                     onClick={handleBack}
                     aria-label="Go back"
                     className="h-10 w-10 rounded-full flex items-center justify-center
                                text-slate-700 dark:text-slate-200
-                               active:bg-slate-100 dark:active:bg-white/5"
+                               active:bg-slate-100 dark:active:bg-white/5
+                               transition-colors"
                     style={{ touchAction: "manipulation" }}
                 >
                     <ChevronLeft className="h-5 w-5" strokeWidth={2.5} />
@@ -177,7 +322,7 @@ const ExamBuddiesPage = () => {
                         Exam buddies
                     </h1>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-tight truncate">
-                        {centerName || "Exam center"}
+                        {centerName}
                     </p>
                 </div>
             </header>
@@ -186,7 +331,8 @@ const ExamBuddiesPage = () => {
             <main className="flex-1 min-h-0 overflow-y-auto no-scrollbar">
                 <div className="w-full max-w-2xl mx-auto px-4 py-4 pb-24 space-y-3 safe-bottom">
                     {/* Status card */}
-                    <section className="rounded-2xl bg-white dark:bg-[#161b22] p-4 space-y-3 text-center">
+                    <section className="rounded-2xl bg-white dark:bg-[#161b22] p-4 space-y-3 text-center
+                                        shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:shadow-none">
                         <div className="h-14 w-14 rounded-2xl
                                         bg-blue-50 dark:bg-blue-400/10
                                         flex items-center justify-center mx-auto">
@@ -196,7 +342,7 @@ const ExamBuddiesPage = () => {
                         <div>
                             <p className="text-[10px] font-bold uppercase tracking-wider
                                           text-blue-600 dark:text-blue-400 leading-none mb-1">
-                                {currentCycle}
+                                {CURRENT_CYCLE}
                             </p>
                             <h2 className="text-[15px] font-bold text-slate-900 dark:text-white
                                            leading-snug">
@@ -319,19 +465,19 @@ const ExamBuddiesPage = () => {
                                 Candidates
                             </p>
                             <h3 className="text-sm font-bold text-slate-900 dark:text-white leading-tight">
-                                {buddies.length} student
-                                {buddies.length === 1 ? "" : "s"} here
+                                {buddyCount} student
+                                {buddyCount === 1 ? "" : "s"} here
                             </h3>
                         </div>
                         <span className="shrink-0 text-[10px] font-bold tabular-nums
                                          bg-blue-50 dark:bg-blue-400/10
                                          text-blue-700 dark:text-blue-400
                                          px-2 py-0.5 rounded-full">
-                            {buddies.length}
+                            {buddyCount}
                         </span>
                     </div>
 
-                    {loading ? (
+                    {showSkeleton ? (
                         <div className="space-y-2">
                             {[1, 2, 3].map((i) => (
                                 <div
@@ -348,90 +494,25 @@ const ExamBuddiesPage = () => {
                                 </div>
                             ))}
                         </div>
-                    ) : buddies.length > 0 ? (
-                        <div className="space-y-2">
-                            {buddies.map((buddy) => (
-                                <article
-                                    key={buddy.id}
-                                    className="rounded-2xl bg-white dark:bg-[#161b22] p-3
-                                               flex items-center gap-3"
-                                >
-                                    <div className="relative shrink-0">
-                                        <img
-                                            src={
-                                                buddy.student?.avatar_url ||
-                                                `https://ui-avatars.com/api/?name=${buddy.student?.name}&background=random`
-                                            }
-                                            className="h-12 w-12 rounded-xl object-cover"
-                                            alt=""
-                                        />
-                                        <div className="absolute -bottom-0.5 -right-0.5
-                                                        h-3 w-3 rounded-full
-                                                        bg-emerald-500
-                                                        ring-2 ring-white dark:ring-[#161b22]" />
-                                    </div>
-
-                                    <div className="flex-1 min-w-0">
-                                        <h4 className="text-[13px] font-bold
-                                                       text-slate-900 dark:text-white truncate leading-tight">
-                                            {buddy.student?.name}
-                                        </h4>
-                                        <div className="flex items-center gap-1 mt-0.5
-                                                        text-[10px] font-bold uppercase tracking-wider
-                                                        text-slate-500 dark:text-slate-400">
-                                            <GraduationCap className="h-3 w-3 shrink-0" />
-                                            <p className="truncate">
-                                                {buddy.student?.institution ||
-                                                    "Medical student"}
-                                            </p>
-                                        </div>
-
-                                        <div className="flex gap-1 mt-1.5 flex-wrap">
-                                            {buddy.is_looking_for_roommate && (
-                                                <span className="inline-flex items-center gap-1
-                                                                 bg-slate-100 dark:bg-white/[0.06]
-                                                                 text-slate-600 dark:text-slate-300
-                                                                 text-[9px] font-bold uppercase tracking-wider
-                                                                 px-1.5 py-0.5 rounded-md">
-                                                    <BedDouble className="h-2.5 w-2.5" />
-                                                    Room
-                                                </span>
-                                            )}
-                                            {buddy.is_looking_for_study_partner && (
-                                                <span className="inline-flex items-center gap-1
-                                                                 bg-blue-50 dark:bg-blue-400/10
-                                                                 text-blue-700 dark:text-blue-400
-                                                                 text-[9px] font-bold uppercase tracking-wider
-                                                                 px-1.5 py-0.5 rounded-md">
-                                                    <BookOpen className="h-2.5 w-2.5" />
-                                                    Study
-                                                </span>
-                                            )}
-                                        </div>
-                                    </div>
-
-                                    <a
-                                        href={`https://wa.me/${buddy.whatsapp_number ||
-                                            cleanPhone(buddy.student?.phone || "")
-                                            }?text=${encodeURIComponent(
-                                                `Hi ${buddy.student?.name}, I'm also sitting exams at ${centerName}. Found you on Medrae Hub!`
-                                            )}`}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        onClick={() => tap()}
-                                        className="h-10 w-10 rounded-xl shrink-0
-                                                   bg-emerald-50 dark:bg-emerald-400/10
-                                                   text-emerald-700 dark:text-emerald-400
-                                                   flex items-center justify-center
-                                                   active:scale-[0.92] transition-transform"
-                                        style={{ touchAction: "manipulation" }}
-                                        aria-label={`Message ${buddy.student?.name}`}
-                                    >
-                                        <MessageSquare className="h-4 w-4" />
-                                    </a>
-                                </article>
+                    ) : buddyCount > 0 ? (
+                        <motion.div
+                            initial="hidden"
+                            animate="show"
+                            variants={{
+                                hidden: {},
+                                show: { transition: { staggerChildren: 0.03 } },
+                            }}
+                            className="space-y-2"
+                        >
+                            {(buddies as Buddy[]).map((buddy) => (
+                                <motion.div key={buddy.id} variants={cardVariant}>
+                                    <BuddyRow
+                                        buddy={buddy}
+                                        centerName={centerName}
+                                    />
+                                </motion.div>
                             ))}
-                        </div>
+                        </motion.div>
                     ) : (
                         <div className="rounded-2xl bg-white dark:bg-[#161b22] p-8 text-center space-y-3">
                             <div className="h-14 w-14 rounded-full
@@ -456,7 +537,10 @@ const ExamBuddiesPage = () => {
             {/* ── Join modal ──────────────────────────────────── */}
             <CenteredModal
                 open={showJoinModal}
-                onClose={() => setShowJoinModal(false)}
+                onClose={() => {
+                    if (!isJoining) setShowJoinModal(false);
+                }}
+                locked={isJoining}
                 title={isRegisteredElsewhere ? "Switch stations?" : "Almost there"}
                 subtitle={
                     isRegisteredElsewhere
@@ -507,6 +591,7 @@ const ExamBuddiesPage = () => {
                                               h-4 w-4 text-slate-400 dark:text-slate-500 pointer-events-none" />
                             <input
                                 type="tel"
+                                inputMode="tel"
                                 placeholder="0712 345 678"
                                 value={phone}
                                 onChange={(e) => setPhone(e.target.value)}
@@ -565,5 +650,10 @@ const ExamBuddiesPage = () => {
         </div>
     );
 };
+
+const cardVariant = {
+    hidden: { opacity: 0, y: 6 },
+    show: { opacity: 1, y: 0, transition: { duration: 0.18, ease: [0.32, 0.72, 0, 1] } },
+} as const;
 
 export default ExamBuddiesPage;

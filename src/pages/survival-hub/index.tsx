@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { useNavigate } from "react-router-dom";
+import { motion } from "framer-motion";
 import {
     MapPin,
     Home,
@@ -10,58 +11,81 @@ import {
     Sparkles,
 } from "lucide-react";
 import { HubCard } from "../../components/survival-hub/HubCard";
-import { survivalApi } from "../../lib/survivalApi";
+import { cachedSurvivalService } from "../../lib/services/survivalService";
 import { playSound } from "@/lib/soundManager";
+import { haptic } from "@/lib/haptics";
 import { useHomeRoute } from "@/hooks/useHomeRoute";
-const tap = () => {
-    playSound("ui-tap");
-    if (typeof navigator !== "undefined" && "vibrate" in navigator) {
-        navigator.vibrate(12);
+
+function tap() {
+    try {
+        playSound("ui-tap");
+    } catch {
+        /* ignore */
     }
+    haptic(12);
+}
+
+type Stats = {
+    centersCount: number;
+    housingCount: number;
+    hospitalsCount: number;
 };
+
+const cardVariant = {
+    hidden: { opacity: 0, y: 8 },
+    show: { opacity: 1, y: 0, transition: { duration: 0.2, ease: [0.32, 0.72, 0, 1] } },
+} as const;
 
 const SurvivalHubDashboard = () => {
     const navigate = useNavigate();
     const home = useHomeRoute();
-    const [stats, setStats] = useState({
-        centersCount: 0,
-        housingCount: 0,
-        hospitalsCount: 0,
-    });
-    const [loading, setLoading] = useState(true);
+    const [stats, setStats] = useState<Stats | null>(null);
+    const [refreshing, setRefreshing] = useState(false);
+    const mountedRef = useRef(true);
 
     useEffect(() => {
+        mountedRef.current = true;
+
         async function loadStats() {
             try {
-                setLoading(true);
-                const data = await survivalApi.getDashboardStats();
-                setStats(data);
+                const data = await cachedSurvivalService.getDashboardStats();
+                if (!mountedRef.current) return;
+                setStats(data as Stats);
             } catch (error) {
+                // Never wipe valid cache on failure — leave stats as-is.
                 console.error("Failed to load stats:", error);
             } finally {
-                setLoading(false);
+                if (mountedRef.current) setRefreshing(false);
             }
         }
         loadStats();
+
+        return () => {
+            mountedRef.current = false;
+        };
     }, []);
 
     const handleBack = () => {
         tap();
         navigate(home, { replace: false });
     };
+
+    const showSkeleton = stats === null;
+
     return (
         <div className="h-full w-full flex flex-col bg-slate-50 dark:bg-[#0d1117]">
             {/* ── Header ──────────────────────────────────────── */}
             <header className="shrink-0 flex items-center gap-2 px-2 h-14
                                bg-white dark:bg-[#0d1117]
-                            border-0
+                               border-0
                                z-30 safe-top">
                 <button
                     onClick={handleBack}
                     aria-label="Back to dashboard"
                     className="h-10 w-10 rounded-full flex items-center justify-center
                                text-slate-700 dark:text-slate-200
-                               active:bg-slate-100 dark:active:bg-white/5"
+                               active:bg-slate-100 dark:active:bg-white/5
+                               transition-colors"
                     style={{ touchAction: "manipulation" }}
                 >
                     <ChevronLeft className="h-5 w-5" strokeWidth={2.5} />
@@ -75,13 +99,24 @@ const SurvivalHubDashboard = () => {
                         Exams, housing, placements
                     </p>
                 </div>
+                {refreshing && !showSkeleton && (
+                    <div
+                        aria-hidden="true"
+                        className="h-1.5 w-1.5 rounded-full bg-blue-500 animate-pulse mr-2"
+                    />
+                )}
             </header>
 
             {/* ── Body ────────────────────────────────────────── */}
             <main className="flex-1 min-h-0 overflow-y-auto no-scrollbar">
                 <div className="w-full max-w-3xl mx-auto px-4 py-4 pb-6 space-y-3 safe-bottom">
                     {/* Hero intro */}
-                    <section className="rounded-2xl bg-white dark:bg-[#161b22] p-4 space-y-1">
+                    <motion.section
+                        initial={{ opacity: 0, y: 8 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{ duration: 0.22, ease: [0.32, 0.72, 0, 1] }}
+                        className="rounded-2xl bg-white dark:bg-[#161b22] p-4 space-y-1"
+                    >
                         <div className="flex items-center gap-2 mb-1">
                             <div className="h-8 w-8 rounded-lg
                                             bg-blue-50 dark:bg-blue-400/10
@@ -100,49 +135,73 @@ const SurvivalHubDashboard = () => {
                             Helping nursing students navigate exams and clinical
                             placements with ease.
                         </p>
-                    </section>
+                    </motion.section>
 
                     {/* Navigation cards */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        <HubCard
-                            title="Exam Centers"
-                            description="Official venues, maps, and important center notes."
-                            icon={MapPin}
-                            href="/survival-hub/exam-centers"
-                            color="bg-blue-600"
-                            count={loading ? undefined : stats.centersCount}
-                            loading={loading}
-                        />
-                        <HubCard
-                            title="Student Housing"
-                            description="Verified and affordable rooms near exam venues."
-                            icon={Home}
-                            href="/survival-hub/housing"
-                            color="bg-emerald-600"
-                            count={loading ? undefined : stats.housingCount}
-                            loading={loading}
-                        />
-                        <HubCard
-                            title="Nearby Hospitals"
-                            description="Emergency contacts and student-friendly facilities."
-                            icon={Hospital}
-                            href="/survival-hub/hospitals"
-                            color="bg-rose-600"
-                            count={loading ? undefined : stats.hospitalsCount}
-                            loading={loading}
-                        />
-                        <HubCard
-                            title="Placements"
-                            description="Insights on clinical placement sites across Kenya."
-                            icon={Briefcase}
-                            href="/survival-hub/placements"
-                            color="bg-amber-600"
-                            loading={loading}
-                        />
-                    </div>
+                    <motion.div
+                        initial="hidden"
+                        animate="show"
+                        variants={{
+                            hidden: {},
+                            show: { transition: { staggerChildren: 0.04 } },
+                        }}
+                        className="grid grid-cols-1 sm:grid-cols-2 gap-2"
+                    >
+                        <motion.div variants={cardVariant}>
+                            <HubCard
+                                title="Exam Centers"
+                                description="Official venues, maps, and important center notes."
+                                icon={MapPin}
+                                href="/survival-hub/exam-centers"
+                                color="bg-blue-600"
+                                colorSoft="bg-blue-50"
+                                textColor="text-blue-600"
+                                count={showSkeleton ? undefined : stats?.centersCount}
+                                loading={showSkeleton}
+                            />
+                        </motion.div>
+                        <motion.div variants={cardVariant}>
+                            <HubCard
+                                title="Student Housing"
+                                description="Verified and affordable rooms near exam venues."
+                                icon={Home}
+                                href="/survival-hub/housing"
+                                color="bg-emerald-600"
+                                colorSoft="bg-emerald-50"
+                                textColor="text-emerald-600"
+                                count={showSkeleton ? undefined : stats?.housingCount}
+                                loading={showSkeleton}
+                            />
+                        </motion.div>
+                        <motion.div variants={cardVariant}>
+                            <HubCard
+                                title="Nearby Hospitals"
+                                description="Emergency contacts and student-friendly facilities."
+                                icon={Hospital}
+                                href="/survival-hub/hospitals"
+                                color="bg-rose-600"
+                                colorSoft="bg-rose-50"
+                                textColor="text-rose-600"
+                                count={showSkeleton ? undefined : stats?.hospitalsCount}
+                                loading={showSkeleton}
+                            />
+                        </motion.div>
+                        <motion.div variants={cardVariant}>
+                            <HubCard
+                                title="Placements"
+                                description="Insights on clinical placement sites across Kenya."
+                                icon={Briefcase}
+                                href="/survival-hub/placements"
+                                color="bg-amber-600"
+                                colorSoft="bg-amber-50"
+                                textColor="text-amber-600"
+                                loading={showSkeleton}
+                            />
+                        </motion.div>
+                    </motion.div>
 
                     {/* Pro tip */}
-                    {loading ? (
+                    {showSkeleton ? (
                         <div className="rounded-2xl bg-white dark:bg-[#161b22] p-4 animate-pulse">
                             <div className="flex items-start gap-3">
                                 <div className="h-10 w-10 rounded-xl bg-slate-100 dark:bg-white/[0.06]" />
@@ -154,7 +213,12 @@ const SurvivalHubDashboard = () => {
                             </div>
                         </div>
                     ) : (
-                        <section className="rounded-2xl bg-white dark:bg-[#161b22] p-4">
+                        <motion.section
+                            initial={{ opacity: 0, y: 8 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            transition={{ duration: 0.22, delay: 0.18, ease: [0.32, 0.72, 0, 1] }}
+                            className="rounded-2xl bg-white dark:bg-[#161b22] p-4"
+                        >
                             <div className="flex items-start gap-3">
                                 <div className="h-10 w-10 rounded-xl
                                                 bg-amber-50 dark:bg-amber-400/10
@@ -177,7 +241,7 @@ const SurvivalHubDashboard = () => {
                                     </p>
                                 </div>
                             </div>
-                        </section>
+                        </motion.section>
                     )}
 
                     {/* Footer */}

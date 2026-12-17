@@ -1,6 +1,5 @@
 import { supabase } from "@/lib/supabaseClient";
 
-
 export type ExamCenter = {
     id: string;
     name: string;
@@ -10,7 +9,6 @@ export type ExamCenter = {
     notes: string;
     map_link: string;
 };
-
 
 export const survivalApi = {
     async getAllHospitals() {
@@ -25,9 +23,9 @@ export const survivalApi = {
 
     async getDashboardStats() {
         const [centers, housing, hospitals] = await Promise.all([
-            supabase.from("oriented_exam_centers").select("id", { count: "exact" }),
-            supabase.from("oriented_student_housing").select("id", { count: "exact" }),
-            supabase.from("oriented_nearby_hospitals").select("id", { count: "exact" }),
+            supabase.from("oriented_exam_centers").select("id", { count: "exact", head: true }),
+            supabase.from("oriented_student_housing").select("id", { count: "exact", head: true }),
+            supabase.from("oriented_nearby_hospitals").select("id", { count: "exact", head: true }),
         ]);
 
         return {
@@ -72,7 +70,6 @@ export const survivalApi = {
         return data[0];
     },
 
-
     async deleteExamCenter(id: string) {
         const { error } = await supabase
             .from('oriented_exam_centers')
@@ -92,7 +89,8 @@ export const survivalApi = {
                     avatar_url,
                     institution,
                     course,
-                    specialization
+                    specialization,
+                    phone
                 )
             `)
             .eq('exam_center_id', centerId);
@@ -100,7 +98,8 @@ export const survivalApi = {
         if (error) throw error;
         return data;
     },
-    async getUserRegistrationStatus(userId, cycle) {
+
+    async getUserRegistrationStatus(userId: string, cycle: string) {
         const { data } = await supabase
             .from('oriented_exam_buddies')
             .select('*, exam_center:oriented_exam_centers(name)')
@@ -109,24 +108,33 @@ export const survivalApi = {
             .single();
         return data;
     },
+
     async joinExamCenter(details: {
-        centerId: string,
-        examCycle: string,
-        roommate: boolean,
-        study: boolean
+        centerId: string;
+        examCycle: string;
+        roommate: boolean;
+        study: boolean;
+        whatsapp_number?: string;
     }) {
         const { data: { user } } = await supabase.auth.getUser();
         if (!user) throw new Error("Please login first");
 
+        const payload: Record<string, any> = {
+            user_id: user.id,
+            exam_center_id: details.centerId,
+            exam_cycle: details.examCycle,
+            is_looking_for_roommate: details.roommate,
+            is_looking_for_study_partner: details.study,
+        };
+        // Only include whatsapp_number if caller provided it — avoids overwriting
+        // an existing saved number with undefined on re-join.
+        if (details.whatsapp_number) {
+            payload.whatsapp_number = details.whatsapp_number;
+        }
+
         const { data, error } = await supabase
             .from('oriented_exam_buddies')
-            .upsert({
-                user_id: user.id,
-                exam_center_id: details.centerId,
-                exam_cycle: details.examCycle,
-                is_looking_for_roommate: details.roommate,
-                is_looking_for_study_partner: details.study
-            })
+            .upsert(payload)
             .select();
 
         if (error) throw error;
@@ -145,8 +153,7 @@ export const survivalApi = {
         return true;
     },
 
-    async getHousing(params: { centerId?: string, hospitalId?: string, placementId?: string }) {
-        // 1. First, check who is currently logged in
+    async getHousing(params: { centerId?: string; hospitalId?: string; placementId?: string }) {
         const { data: { user } } = await supabase.auth.getUser();
 
         let query = supabase
@@ -169,19 +176,15 @@ export const survivalApi = {
         if (params.centerId) {
             query = query.eq('exam_center_id', params.centerId);
         }
-
         if (params.hospitalId) {
             query = query.eq('nearby_hospital_id', params.hospitalId);
         }
-
         if (params.placementId) {
             query = query.eq('placement_site_id', params.placementId);
         }
 
         const { data, error } = await query.order('price_per_night', { ascending: true });
-
         if (error) throw error;
-
 
         return data.map(house => ({
             ...house,
@@ -189,13 +192,11 @@ export const survivalApi = {
         }));
     },
 
-    // 3. ADD THIS NEW FUNCTION BELOW getHousing
     async deleteHousing(houseId: string) {
         const { error } = await supabase
             .from('oriented_student_housing')
             .delete()
             .eq('id', houseId);
-
         if (error) throw error;
         return true;
     },
@@ -205,7 +206,6 @@ export const survivalApi = {
         hospitalId?: string;
         placementId?: string;
     }) {
-
         let query = supabase.from("oriented_nearby_hospitals").select(`
             *,
             uploader:profiles!created_by (
@@ -217,68 +217,52 @@ export const survivalApi = {
         if (params?.centerId) {
             query = query.eq("exam_center_id", params.centerId);
         }
-
         if (params?.hospitalId) {
             query = query.eq("id", params.hospitalId);
         }
-
         if (params?.placementId) {
-            // Note: matching your schema, this is usually exam_center_id or hospital_id
             query = query.eq("exam_center_id", params.placementId);
         }
 
-        const { data, error } = await query.order("created_at", {
-            ascending: false,
-        });
-
+        const { data, error } = await query.order("created_at", { ascending: false });
         if (error) throw error;
         return data;
     },
 
-    // Add a new hospital (Ensure hospitalData includes created_by)
     async addHospital(hospitalData: any) {
         const { data, error } = await supabase
             .from('oriented_nearby_hospitals')
             .insert([hospitalData])
             .select();
-
         if (error) throw error;
         return data[0];
     },
 
-    // Update an existing hospital
     async updateHospital(id: string, hospitalData: any) {
         const { data, error } = await supabase
             .from('oriented_nearby_hospitals')
             .update(hospitalData)
             .eq('id', id)
             .select();
-
         if (error) throw error;
         return data[0];
     },
 
-    // Delete a hospital
     async deleteHospital(id: string) {
         const { error } = await supabase
             .from('oriented_nearby_hospitals')
             .delete()
             .eq('id', id);
-
         if (error) throw error;
         return true;
     },
 
-    /* 📍 5. PLACEMENT SITES
-       Fetches clinical placement locations (Admin data)
-    */
     async getPlacements() {
         const { data: { user } } = await supabase.auth.getUser();
         const { data, error } = await supabase
             .from('oriented_placement_sites')
             .select('*')
             .order('hospital_name', { ascending: true });
-
         if (error) throw error;
 
         return data.map(site => ({
@@ -309,45 +293,35 @@ export const survivalApi = {
         `)
             .eq('target_id', targetId)
             .order('created_at', { ascending: false });
-
         if (error) throw error;
         return data;
     },
+
     async getPlacementById(id: string) {
         const { data, error } = await supabase
             .from('oriented_placement_sites')
             .select('*')
             .eq('id', id)
             .single();
-
         if (error) throw error;
         return data;
     },
 
     async createPlacementSite(formData: any) {
-        // 1. Get the current user's ID
         const { data: { user } } = await supabase.auth.getUser();
-
         if (!user) throw new Error("You must be logged in to add a site");
 
-        // 2. Insert into database with the user's ID
         const { data, error } = await supabase
             .from('oriented_placement_sites')
-            .insert([{
-                ...formData,
-                created_by: user.id // This links the post to the user
-            }])
+            .insert([{ ...formData, created_by: user.id }])
             .select();
-
         if (error) throw error;
         return data;
     },
 
-
-    // ✍️ ADD REVIEW: Saves a new star rating and comment
     async addReview(reviewData: {
         user_id: string;
-        target_type: string; // e.g., 'housing' or 'hospital'
+        target_type: string;
         target_id: string;
         rating: number;
         comment: string;
@@ -356,10 +330,10 @@ export const survivalApi = {
             .from('oriented_reviews')
             .insert([reviewData])
             .select();
-
         if (error) throw error;
         return data;
     },
+
     async updateReview(
         reviewId: string,
         updates: {
@@ -373,9 +347,7 @@ export const survivalApi = {
             .eq("id", reviewId)
             .select()
             .single();
-
         if (error) throw error;
-
         return data;
     },
 
@@ -384,16 +356,14 @@ export const survivalApi = {
             .from("oriented_reviews")
             .delete()
             .eq("id", reviewId);
-
         if (error) throw error;
-
         return true;
     },
 
     async createHousing(formData: {
-        exam_center_id?: string | null;     // Tag for Center
-        nearby_hospital_id?: string | null; // Tag for Hospital
-        placement_site_id?: string | null;  // Tag for Placement
+        exam_center_id?: string | null;
+        nearby_hospital_id?: string | null;
+        placement_site_id?: string | null;
         name: string;
         location: string;
         price_per_night: number;
@@ -417,7 +387,6 @@ export const survivalApi = {
                 }
             ])
             .select();
-
         if (error) throw error;
         return data;
     },

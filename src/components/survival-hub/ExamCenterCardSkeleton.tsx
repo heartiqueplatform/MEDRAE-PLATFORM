@@ -1,6 +1,6 @@
 import React from "react";
 
-export const ExamCenterCardSkeleton = () => {
+export const ExamCenterCardSkeleton = React.memo(function ExamCenterCardSkeleton() {
     return (
         <div className="rounded-2xl bg-white dark:bg-[#161b22] p-3 space-y-2.5 animate-pulse">
             {/* Header */}
@@ -38,4 +38,4 @@ export const ExamCenterCardSkeleton = () => {
             </div>
         </div>
     );
-};
+});

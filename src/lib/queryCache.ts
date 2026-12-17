@@ -1,4 +1,3 @@
-
 interface CacheEntry<T> {
   data: T;
   timestamp: number;
@@ -10,17 +9,24 @@ class QueryCache {
   private inflightRequests: Map<string, Promise<any>> = new Map();
 
   /**
-   * Get or execute a query with automatic caching and deduplication
+   * Get or execute a query with automatic caching and deduplication.
    * @param key - Unique cache key
    * @param fetchFn - Function that returns a Promise
    * @param ttl - Time to live in milliseconds (default: 5 minutes)
+   * @param opts - { keepStaleOnError?: boolean }
+   *   When keepStaleOnError=true and a stale entry exists for `key`,
+   *   a fetch failure returns the stale data instead of throwing.
+   *   Default false — existing behavior preserved.
    * @returns Cached or fetched data
    */
   async getOrFetch<T>(
     key: string,
     fetchFn: () => Promise<T>,
-    ttl: number = 5 * 60 * 1000 // 5 minutes default
+    ttl: number = 5 * 60 * 1000, // 5 minutes default
+    opts: { keepStaleOnError?: boolean } = {}
   ): Promise<T> {
+    const { keepStaleOnError = false } = opts;
+
     // 1. Check if valid cache exists
     const cached = this.cache.get(key);
     if (cached && Date.now() - cached.timestamp < cached.ttl) {
@@ -36,7 +42,6 @@ class QueryCache {
     // 3. Execute fetch and cache the Promise (in-flight)
     const promise = fetchFn()
       .then((data) => {
-        // Cache the successful result
         this.cache.set(key, {
           data,
           timestamp: Date.now(),
@@ -44,8 +49,17 @@ class QueryCache {
         });
         return data;
       })
+      .catch((err) => {
+        // On failure, optionally return stale data instead of throwing.
+        if (keepStaleOnError) {
+          const stale = this.cache.get(key);
+          if (stale) {
+            return stale.data as T;
+          }
+        }
+        throw err;
+      })
       .finally(() => {
-        // Remove from in-flight map when complete
         this.inflightRequests.delete(inflightKey);
       });
 
@@ -54,7 +68,7 @@ class QueryCache {
   }
 
   /**
-   * Set a value directly in cache
+   * Set a value directly in cache.
    */
   set<T>(key: string, data: T, ttl: number = 5 * 60 * 1000): void {
     this.cache.set(key, {
@@ -65,7 +79,8 @@ class QueryCache {
   }
 
   /**
-   * Get a value from cache (without fetching if expired)
+   * Get a fresh value from cache (returns null if missing OR expired).
+   * Does NOT trigger a fetch.
    */
   get<T>(key: string): T | null {
     const entry = this.cache.get(key);
@@ -75,20 +90,31 @@ class QueryCache {
       return entry.data;
     }
 
-    // Remove expired entry
-    this.cache.delete(key);
+    // Expired — leave it for getStale, but do not return it here.
     return null;
   }
 
   /**
-   * Invalidate a specific cache entry
+   * Get a value from cache regardless of TTL (stale OK).
+   * Returns { data, age } where age is ms since it was cached.
+   * Use this for offline fallback / instant paint from stale data.
+   * Does NOT trigger a fetch and does NOT delete the entry.
+   */
+  getStale<T>(key: string): { data: T; age: number } | null {
+    const entry = this.cache.get(key);
+    if (!entry) return null;
+    return { data: entry.data as T, age: Date.now() - entry.timestamp };
+  }
+
+  /**
+   * Invalidate a specific cache entry.
    */
   invalidate(key: string): void {
     this.cache.delete(key);
   }
 
   /**
-   * Invalidate multiple entries by prefix (e.g., "survivalApi:getExamCenters")
+   * Invalidate multiple entries by prefix (e.g., "survivalApi:getExamCenters").
    */
   invalidateByPrefix(prefix: string): void {
     const keysToDelete: string[] = [];
@@ -101,14 +127,14 @@ class QueryCache {
   }
 
   /**
-   * Clear all cache entries
+   * Clear all cache entries.
    */
   clear(): void {
     this.cache.clear();
   }
 
   /**
-   * Get cache statistics (useful for debugging)
+   * Get cache statistics (useful for debugging).
    */
   getStats() {
     return {
@@ -123,13 +149,27 @@ class QueryCache {
 export const queryCache = new QueryCache();
 
 /**
- * Helper to create a cache key from service, method, and params
+ * Helper to create a cache key from service, method, and params.
+ * Keys are sorted so {a:1,b:2} and {b:2,a:1} produce the same cache key.
  */
 export function makeCacheKey(
   service: string,
   method: string,
   params?: Record<string, any>
 ): string {
-  const paramStr = params ? JSON.stringify(params) : "";
+  let paramStr = "";
+  if (params) {
+    // Sort keys for deterministic serialization. Handles primitive values
+    // and simple nested objects/arrays consistently.
+    const sorted: Record<string, any> = {};
+    Object.keys(params)
+      .sort()
+      .forEach((k) => {
+        const v = params[k];
+        if (v === undefined) return; // skip undefined — same as JSON.stringify
+        sorted[k] = v;
+      });
+    paramStr = JSON.stringify(sorted);
+  }
   return `${service}:${method}:${paramStr}`;
 }

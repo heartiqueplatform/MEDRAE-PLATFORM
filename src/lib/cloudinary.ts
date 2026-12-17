@@ -11,9 +11,16 @@ export interface CloudinaryUploadResult {
     bytes: number;
 }
 
+export interface CloudinaryUploadOptions {
+    folder?: string;
+    resourceType?: "image" | "video" | "raw" | "auto";
+    /** Optional AbortSignal — aborts the underlying fetch on timeout / unmount. */
+    signal?: AbortSignal;
+}
+
 export async function uploadToCloudinary(
     file: File,
-    opts?: { folder?: string; resourceType?: "image" | "video" | "raw" | "auto"; }
+    opts?: CloudinaryUploadOptions
 ): Promise<CloudinaryUploadResult> {
     const resourceType = opts?.resourceType ?? "image";
     const formData = new FormData();
@@ -23,7 +30,11 @@ export async function uploadToCloudinary(
 
     const res = await fetch(
         `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/${resourceType}/upload`,
-        { method: "POST", body: formData }
+        {
+            method: "POST",
+            body: formData,
+            signal: opts?.signal,
+        }
     );
 
     if (!res.ok) {
@@ -31,14 +42,24 @@ export async function uploadToCloudinary(
         try {
             const err = await res.json();
             msg = err?.error?.message || msg;
-        } catch { /* ignore */ }
+        } catch {
+            /* ignore */
+        }
         throw new Error(msg);
     }
 
     return (await res.json()) as CloudinaryUploadResult;
 }
 
-export async function uploadImageGetUrl(file: File, folder = "cpd/content"): Promise<string> {
-    const result = await uploadToCloudinary(file, { folder, resourceType: "image" });
+export async function uploadImageGetUrl(
+    file: File,
+    folder = "cpd/content",
+    signal?: AbortSignal
+): Promise<string> {
+    const result = await uploadToCloudinary(file, {
+        folder,
+        resourceType: "image",
+        signal,
+    });
     return result.secure_url;
 }

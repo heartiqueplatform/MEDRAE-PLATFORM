@@ -1,7 +1,15 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useRef, useCallback, memo } from "react";
 import { useNavigate } from "react-router-dom";
-import { survivalApi } from "../../lib/survivalApi";
-import { supabase } from "@/lib/supabaseClient";
+import { motion } from "framer-motion";
+import { cachedSurvivalService } from "../../lib/services/survivalService";
+import {
+    getCachedPremium,
+    resolveSubscription,
+    subscribeToSubscription,
+    type SubscriptionSnapshot,
+} from "@/lib/subscription";
+import { useAuth } from "@/context/AuthProvider";
+import { uploadImageGetUrl } from "@/lib/cloudinary";
 import {
     ChevronLeft,
     Save,
@@ -21,34 +29,68 @@ import {
 import SmartSelect from "@/components/ui/SmartSelect";
 import { toast } from "sonner";
 import { playSound } from "@/lib/soundManager";
+import { haptic } from "@/lib/haptics";
 
-const CLOUDINARY_CLOUD_NAME = "dpj5vprwf";
-const CLOUDINARY_UPLOAD_PRESET = "medrae-housing";
+const UPLOAD_TIMEOUT_MS = 30_000;
+const UPLOAD_FOLDER = "medrae/housing";
+const MAX_PHOTOS = 3;
+const MAX_FILE_BYTES = 5 * 1024 * 1024;
+const FORM_ID = "add-housing-form";
 
-const tap = (type: "light" | "success" | "warning" = "light") => {
-    playSound("ui-tap");
-    if (typeof navigator !== "undefined" && "vibrate" in navigator) {
-        if (type === "success") navigator.vibrate([15, 30, 15]);
-        else if (type === "warning") navigator.vibrate(40);
-        else navigator.vibrate(12);
+function tap(type: "light" | "success" | "warning" = "light") {
+    try {
+        playSound("ui-tap");
+    } catch {
+        /* ignore */
     }
-};
+    if (type === "success") haptic([15, 30, 15]);
+    else if (type === "warning") haptic(40);
+    else haptic(12);
+}
+
+/* ── Cloudinary upload with real abort on timeout ───── */
+async function uploadWithTimeout(file: File, folder: string): Promise<string> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), UPLOAD_TIMEOUT_MS);
+    try {
+        return await uploadImageGetUrl(file, folder, controller.signal);
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+type AnchorOption = { id: string; name: string };
+
+const sectionVariant = {
+    hidden: { opacity: 0, y: 6 },
+    show: {
+        opacity: 1,
+        y: 0,
+        transition: { duration: 0.18, ease: [0.32, 0.72, 0, 1] },
+    },
+} as const;
 
 const AddHousingPage = () => {
     const navigate = useNavigate();
-    const [loading, setLoading] = useState(false);
-    const [uploadingImage, setUploadingImage] = useState(false);
-    const [options, setOptions] = useState<{ id: string; name: string }[]>([]);
+    const { user, loading: authLoading, initialized } = useAuth();
 
-    const [isPremium, setIsPremium] = useState(false);
+    const [submitting, setSubmitting] = useState(false);
+    const [uploadingImage, setUploadingImage] = useState(false);
+    const [options, setOptions] = useState<AnchorOption[]>([]);
+    const [optionsLoading, setOptionsLoading] = useState(false);
+
+    const [isPremium, setIsPremium] = useState<boolean>(() =>
+        getCachedPremium(user?.id ?? null) === true,
+    );
     const [checkingSub, setCheckingSub] = useState(true);
     const [showLockOverlay, setShowLockOverlay] = useState(false);
 
     const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
     const [previews, setPreviews] = useState<string[]>([]);
-    const [uploadedUrls, setUploadedUrls] = useState<string[]>([]);
 
-    const [category, setCategory] = useState<"exam" | "hospital" | "placement">("exam");
+    const [category, setCategory] = useState<"exam" | "hospital" | "placement">(
+        "exam",
+    );
 
     const [formData, setFormData] = useState({
         name: "",
@@ -65,26 +107,111 @@ const AddHousingPage = () => {
         placement_site_id: null as string | null,
     });
 
-    /* ── Cloudinary upload ─────────────────────────────── */
-    const uploadToCloudinary = async (file: File): Promise<string> => {
-        const fd = new FormData();
-        fd.append("file", file);
-        fd.append("upload_preset", CLOUDINARY_UPLOAD_PRESET);
-        fd.append("folder", "medrae/housing");
+    const mountedRef = useRef(true);
+    const optionsReqIdRef = useRef(0);
+    const previewsRef = useRef<string[]>([]);
+    previewsRef.current = previews;
 
-        const response = await fetch(
-            `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/image/upload`,
-            { method: "POST", body: fd }
-        );
-        if (!response.ok) {
-            const error = await response.json();
-            throw new Error(error.error?.message || "Upload failed");
+    /* ── Blob URL cleanup on unmount ─────────────────── */
+    useEffect(() => {
+        mountedRef.current = true;
+        return () => {
+            mountedRef.current = false;
+            for (const url of previewsRef.current) {
+                try {
+                    URL.revokeObjectURL(url);
+                } catch {
+                    /* ignore */
+                }
+            }
+        };
+    }, []);
+
+    /* ── Subscription check (via subscription.ts) ────── */
+    useEffect(() => {
+        if (authLoading || !initialized) return;
+
+        if (!user) {
+            setIsPremium(false);
+            setCheckingSub(false);
+            return;
         }
-        const data = await response.json();
-        return data.secure_url;
-    };
 
-    /* ── File picker ───────────────────────────────────── */
+        const cached = getCachedPremium(user.id);
+        if (cached === true) setIsPremium(true);
+        else if (cached === false) setIsPremium(false);
+
+        let cancelled = false;
+
+        resolveSubscription(user.id)
+            .then((snap: SubscriptionSnapshot) => {
+                if (cancelled || !mountedRef.current) return;
+                setIsPremium(!!snap.isPremium);
+            })
+            .catch(() => {
+                /* keep cached value */
+            })
+            .finally(() => {
+                if (!cancelled && mountedRef.current) setCheckingSub(false);
+            });
+
+        const unsub = subscribeToSubscription((snap) => {
+            if (!mountedRef.current) return;
+            if (snap.userId && user?.id && snap.userId !== user.id) return;
+            setIsPremium(!!snap.isPremium);
+        });
+
+        return () => {
+            cancelled = true;
+            unsub();
+        };
+    }, [user?.id, authLoading, initialized]);
+
+    /* ── Anchor options per category (cache-first) ───── */
+    useEffect(() => {
+        const reqId = ++optionsReqIdRef.current;
+        setOptions([]);
+        setOptionsLoading(true);
+
+        async function load() {
+            try {
+                let result: AnchorOption[] = [];
+
+                if (category === "exam") {
+                    const data = await cachedSurvivalService.getExamCenters();
+                    result = (data || []).map((i: any) => ({
+                        id: i.id,
+                        name: i.name,
+                    }));
+                } else if (category === "hospital") {
+                    const data = await cachedSurvivalService.getAllHospitals();
+                    result = (data || []).map((i: any) => ({
+                        id: i.id,
+                        name: i.hospital_name,
+                    }));
+                } else {
+                    const data =
+                        await cachedSurvivalService.getAllPlacementSites();
+                    result = (data || []).map((i: any) => ({
+                        id: i.id,
+                        name: i.hospital_name,
+                    }));
+                }
+
+                if (!mountedRef.current || reqId !== optionsReqIdRef.current) return;
+                setOptions(result);
+            } catch (err) {
+                console.error("Link error:", err);
+            } finally {
+                if (mountedRef.current && reqId === optionsReqIdRef.current) {
+                    setOptionsLoading(false);
+                }
+            }
+        }
+        load();
+    }, [category]);
+
+    /* ── File picker ─────────────────────────────────── */
     const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         if (!e.target.files) return;
         const files = Array.from(e.target.files);
@@ -96,104 +223,61 @@ const AddHousingPage = () => {
             return;
         }
 
-        const oversized = files.filter((f) => f.size > 5 * 1024 * 1024);
+        const oversized = files.filter((f) => f.size > MAX_FILE_BYTES);
         if (oversized.length > 0) {
             toast.error("Images must be less than 5MB each");
             e.target.value = "";
             return;
         }
 
-        if (files.length + selectedFiles.length > 3) {
-            toast.error("Maximum 3 photos allowed");
+        if (files.length + selectedFiles.length > MAX_PHOTOS) {
+            toast.error(`Maximum ${MAX_PHOTOS} photos allowed`);
             e.target.value = "";
             return;
         }
 
         tap();
-        setSelectedFiles([...selectedFiles, ...files]);
-        setPreviews([
-            ...previews,
+        setSelectedFiles((prev) => [...prev, ...files]);
+        setPreviews((prev) => [
+            ...prev,
             ...files.map((f) => URL.createObjectURL(f)),
         ]);
         toast.success(`${files.length} image(s) selected`);
         e.target.value = "";
     };
 
-    const removePhoto = (index: number) => {
+    const removePhoto = useCallback((index: number) => {
         tap();
-        const previewToRemove = previews[index];
-        if (previewToRemove) URL.revokeObjectURL(previewToRemove);
-        setSelectedFiles(selectedFiles.filter((_, i) => i !== index));
-        setPreviews(previews.filter((_, i) => i !== index));
-        setUploadedUrls(uploadedUrls.filter((_, i) => i !== index));
-    };
-
-    /* ── Subscription check ────────────────────────────── */
-    useEffect(() => {
-        const checkSubscription = async () => {
-            try {
-                const {
-                    data: { user },
-                } = await supabase.auth.getUser();
-                if (!user) {
-                    setCheckingSub(false);
-                    return;
+        setPreviews((prev) => {
+            const url = prev[index];
+            if (url) {
+                try {
+                    URL.revokeObjectURL(url);
+                } catch {
+                    /* ignore */
                 }
-
-                const { data: sub, error } = await supabase
-                    .from("subscriptions")
-                    .select("plan_type, is_active, expires_at")
-                    .eq("user_id", user.id)
-                    .maybeSingle();
-
-                if (sub && !error) {
-                    const now = new Date();
-                    const expiry = sub.expires_at ? new Date(sub.expires_at) : null;
-                    const isPaid = sub.plan_type === "pro" || sub.plan_type === "premium";
-                    const isActive = sub.is_active === true;
-                    const notExpired = expiry ? expiry > now : true;
-                    if (isPaid && isActive && notExpired) setIsPremium(true);
-                }
-            } catch (err) {
-                console.error("Sub check error:", err);
-            } finally {
-                setCheckingSub(false);
             }
-        };
-        checkSubscription();
+            return prev.filter((_, i) => i !== index);
+        });
+        setSelectedFiles((prev) => prev.filter((_, i) => i !== index));
     }, []);
 
-    /* ── Load anchor options ──────────────────────────── */
-    useEffect(() => {
-        const loadData = async () => {
-            setOptions([]);
-            try {
-                if (category === "exam") {
-                    const data = await survivalApi.getExamCenters();
-                    setOptions(data.map((i: any) => ({ id: i.id, name: i.name })));
-                } else if (category === "hospital") {
-                    const { data } = await supabase
-                        .from("oriented_nearby_hospitals")
-                        .select("id, hospital_name");
-                    setOptions(
-                        data?.map((i: any) => ({ id: i.id, name: i.hospital_name })) || []
-                    );
-                } else {
-                    const data = await survivalApi.getPlacements();
-                    setOptions(
-                        data.map((i: any) => ({ id: i.id, name: i.hospital_name }))
-                    );
-                }
-            } catch (err) {
-                console.error("Link error:", err);
-            }
-        };
-        loadData();
-    }, [category]);
-
-    /* ── Submit ────────────────────────────────────────── */
+    /* ── Submit ──────────────────────────────────────── */
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
+
+        if (submitting || uploadingImage) return;
+
+        if (!user) {
+            toast.error("Please log in first");
+            return;
+        }
+
+        if (!isPremium) {
+            tap("warning");
+            setShowLockOverlay(true);
+            return;
+        }
 
         const hasSelectedAnchor =
             formData.exam_center_id ||
@@ -205,15 +289,16 @@ const AddHousingPage = () => {
             return;
         }
 
+        const price = parseInt(formData.price_per_night, 10);
+        if (!Number.isFinite(price) || price <= 0) {
+            toast.error("Enter a valid price per night");
+            return;
+        }
+
         tap("success");
-        setLoading(true);
+        setSubmitting(true);
 
         try {
-            const {
-                data: { user },
-            } = await supabase.auth.getUser();
-            if (!user) throw new Error("Please log in first");
-
             let imageUrls: string[] = [];
 
             if (selectedFiles.length > 0) {
@@ -221,14 +306,13 @@ const AddHousingPage = () => {
                 toast.info(`Uploading ${selectedFiles.length} image(s)…`);
                 try {
                     for (const file of selectedFiles) {
-                        const url = await uploadToCloudinary(file);
+                        const url = await uploadWithTimeout(file, UPLOAD_FOLDER);
                         imageUrls.push(url);
                     }
-                    setUploadedUrls(imageUrls);
                 } catch (error) {
                     console.error("Upload error:", error);
                     toast.error(
-                        "Failed to upload images. Housing will be created without images."
+                        "Failed to upload images. Housing will be created without images.",
                     );
                     imageUrls = [];
                 } finally {
@@ -236,9 +320,9 @@ const AddHousingPage = () => {
                 }
             }
 
-            await survivalApi.createHousing({
+            await cachedSurvivalService.createHousing({
                 ...formData,
-                price_per_night: parseInt(formData.price_per_night),
+                price_per_night: price,
                 created_by: user.id,
                 images: imageUrls,
             });
@@ -247,16 +331,16 @@ const AddHousingPage = () => {
             navigate("/survival-hub/housing");
         } catch (error: any) {
             console.error("Error creating housing:", error);
-            toast.error(error.message || "Failed to create housing listing");
+            toast.error(error?.message || "Failed to create housing listing");
         } finally {
-            setLoading(false);
+            setSubmitting(false);
         }
     };
 
-    const handleBack = () => {
+    const handleBack = useCallback(() => {
         tap();
         navigate("/survival-hub/housing", { replace: true });
-    };
+    }, [navigate]);
 
     const selectedAnchorId =
         formData.exam_center_id ||
@@ -268,14 +352,15 @@ const AddHousingPage = () => {
             {/* ── Header ──────────────────────────────────────── */}
             <header className="shrink-0 flex items-center gap-2 px-2 h-14
                                bg-white dark:bg-[#0d1117]
-                            border-0
+                               border-0
                                z-30 safe-top">
                 <button
                     onClick={handleBack}
                     aria-label="Go back"
                     className="h-10 w-10 rounded-full flex items-center justify-center
                                text-slate-700 dark:text-slate-200
-                               active:bg-slate-100 dark:active:bg-white/5"
+                               active:bg-slate-100 dark:active:bg-white/5
+                               transition-colors"
                     style={{ touchAction: "manipulation" }}
                 >
                     <ChevronLeft className="h-5 w-5" strokeWidth={2.5} />
@@ -303,15 +388,25 @@ const AddHousingPage = () => {
 
             {/* ── Body ────────────────────────────────────────── */}
             <main className="flex-1 min-h-0 overflow-y-auto no-scrollbar">
-                <form
+                <motion.form
+                    id={FORM_ID}
                     onSubmit={handleSubmit}
+                    initial="hidden"
+                    animate="show"
+                    variants={{
+                        hidden: {},
+                        show: { transition: { staggerChildren: 0.04 } },
+                    }}
                     className="w-full max-w-2xl mx-auto px-4 py-4 pb-32 space-y-3 safe-bottom"
                 >
                     {/* Anchor section */}
-                    <section className="rounded-2xl bg-white dark:bg-[#161b22] p-3 space-y-3">
+                    <motion.section
+                        variants={sectionVariant}
+                        className="rounded-2xl bg-white dark:bg-[#161b22] p-3 space-y-3
+                                   shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:shadow-none"
+                    >
                         <SectionHeader icon={Link2} label="Step 1 · Location" tone="blue" />
 
-                        {/* Category tabs */}
                         <div className="grid grid-cols-3 gap-1 p-1 rounded-xl
                                         bg-slate-100 dark:bg-white/[0.06]">
                             {(["exam", "hospital", "placement"] as const).map((type) => {
@@ -323,12 +418,12 @@ const AddHousingPage = () => {
                                         onClick={() => {
                                             tap();
                                             setCategory(type);
-                                            setFormData({
-                                                ...formData,
+                                            setFormData((prev) => ({
+                                                ...prev,
                                                 exam_center_id: null,
                                                 nearby_hospital_id: null,
                                                 placement_site_id: null,
-                                            });
+                                            }));
                                         }}
                                         className={`h-8 rounded-lg
                                                     text-[10px] font-bold uppercase tracking-wider
@@ -348,26 +443,33 @@ const AddHousingPage = () => {
                         <SmartSelect
                             label=""
                             categoryName={category}
-                            placeholder={`Choose ${category}…`}
+                            placeholder={
+                                optionsLoading ? "Loading…" : `Choose ${category}…`
+                            }
                             options={options}
                             value={selectedAnchorId || ""}
                             onChange={(id) => {
                                 tap();
-                                if (category === "exam")
-                                    setFormData({ ...formData, exam_center_id: id });
-                                if (category === "hospital")
-                                    setFormData({ ...formData, nearby_hospital_id: id });
-                                if (category === "placement")
-                                    setFormData({ ...formData, placement_site_id: id });
+                                setFormData((prev) => {
+                                    if (category === "exam")
+                                        return { ...prev, exam_center_id: id };
+                                    if (category === "hospital")
+                                        return { ...prev, nearby_hospital_id: id };
+                                    return { ...prev, placement_site_id: id };
+                                });
                             }}
                         />
-                    </section>
+                    </motion.section>
 
                     {/* Photos section */}
-                    <section className="rounded-2xl bg-white dark:bg-[#161b22] p-3 space-y-3">
+                    <motion.section
+                        variants={sectionVariant}
+                        className="rounded-2xl bg-white dark:bg-[#161b22] p-3 space-y-3
+                                   shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:shadow-none"
+                    >
                         <SectionHeader
                             icon={Camera}
-                            label={`Step 2 · Photos (${selectedFiles.length}/3)`}
+                            label={`Step 2 · Photos (${selectedFiles.length}/${MAX_PHOTOS})`}
                             tone="blue"
                         />
 
@@ -382,15 +484,8 @@ const AddHousingPage = () => {
                                         src={src}
                                         className="h-full w-full object-cover"
                                         alt={`Preview ${index + 1}`}
+                                        decoding="async"
                                     />
-                                    {uploadedUrls[index] && (
-                                        <div className="absolute bottom-1 left-1
-                                                        bg-emerald-600 text-white
-                                                        text-[8px] font-bold uppercase tracking-wider
-                                                        px-1.5 py-0.5 rounded">
-                                            Uploaded
-                                        </div>
-                                    )}
                                     <button
                                         type="button"
                                         onClick={() => removePhoto(index)}
@@ -407,7 +502,7 @@ const AddHousingPage = () => {
                                 </div>
                             ))}
 
-                            {selectedFiles.length < 3 && (
+                            {selectedFiles.length < MAX_PHOTOS && (
                                 <label
                                     className="flex flex-col items-center justify-center aspect-square
                                                rounded-xl
@@ -435,7 +530,7 @@ const AddHousingPage = () => {
                         </div>
 
                         <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-snug text-center">
-                            Up to 3 photos · PNG, JPG, WEBP · Max 5MB each
+                            Up to {MAX_PHOTOS} photos · PNG, JPG, WEBP · Max 5MB each
                             {uploadingImage && (
                                 <span className="flex items-center justify-center gap-1 mt-1
                                                  text-amber-600 dark:text-amber-400 font-bold">
@@ -444,11 +539,19 @@ const AddHousingPage = () => {
                                 </span>
                             )}
                         </p>
-                    </section>
+                    </motion.section>
 
-                    {/* House details section */}
-                    <section className="rounded-2xl bg-white dark:bg-[#161b22] p-3 space-y-3">
-                        <SectionHeader icon={Wallet} label="Step 3 · House details" tone="emerald" />
+                    {/* House details */}
+                    <motion.section
+                        variants={sectionVariant}
+                        className="rounded-2xl bg-white dark:bg-[#161b22] p-3 space-y-3
+                                   shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:shadow-none"
+                    >
+                        <SectionHeader
+                            icon={Wallet}
+                            label="Step 3 · House details"
+                            tone="emerald"
+                        />
 
                         <Field label="Hostel or building name" required>
                             <input
@@ -456,14 +559,18 @@ const AddHousingPage = () => {
                                 placeholder="e.g. Riverside Hostels"
                                 value={formData.name}
                                 onChange={(e) =>
-                                    setFormData({ ...formData, name: e.target.value })
+                                    setFormData((prev) => ({
+                                        ...prev,
+                                        name: e.target.value,
+                                    }))
                                 }
                                 className="w-full h-11 rounded-xl border-0 outline-none
                                            bg-slate-50 dark:bg-[#0d1117]
                                            px-3.5 text-sm
                                            text-slate-900 dark:text-white
                                            placeholder:text-slate-400 dark:placeholder:text-slate-500
-                                           focus:ring-2 focus:ring-blue-500/40"
+                                           focus:ring-2 focus:ring-blue-500/40
+                                           transition-shadow"
                                 style={{ touchAction: "manipulation" }}
                             />
                         </Field>
@@ -473,21 +580,23 @@ const AddHousingPage = () => {
                                 <input
                                     required
                                     type="number"
+                                    inputMode="numeric"
                                     min="1"
                                     placeholder="e.g. 500"
                                     value={formData.price_per_night}
                                     onChange={(e) =>
-                                        setFormData({
-                                            ...formData,
+                                        setFormData((prev) => ({
+                                            ...prev,
                                             price_per_night: e.target.value,
-                                        })
+                                        }))
                                     }
                                     className="w-full h-11 rounded-xl border-0 outline-none
                                                bg-slate-50 dark:bg-[#0d1117]
                                                px-3.5 text-sm tabular-nums
                                                text-slate-900 dark:text-white
                                                placeholder:text-slate-400 dark:placeholder:text-slate-500
-                                               focus:ring-2 focus:ring-blue-500/40"
+                                               focus:ring-2 focus:ring-blue-500/40
+                                               transition-shadow"
                                     style={{ touchAction: "manipulation" }}
                                 />
                             </Field>
@@ -498,23 +607,23 @@ const AddHousingPage = () => {
                                     placeholder="e.g. 5 mins"
                                     value={formData.distance_to_center}
                                     onChange={(e) =>
-                                        setFormData({
-                                            ...formData,
+                                        setFormData((prev) => ({
+                                            ...prev,
                                             distance_to_center: e.target.value,
-                                        })
+                                        }))
                                     }
                                     className="w-full h-11 rounded-xl border-0 outline-none
                                                bg-slate-50 dark:bg-[#0d1117]
                                                px-3.5 text-sm
                                                text-slate-900 dark:text-white
                                                placeholder:text-slate-400 dark:placeholder:text-slate-500
-                                               focus:ring-2 focus:ring-blue-500/40"
+                                               focus:ring-2 focus:ring-blue-500/40
+                                               transition-shadow"
                                     style={{ touchAction: "manipulation" }}
                                 />
                             </Field>
                         </div>
 
-                        {/* Amenities */}
                         <div>
                             <p className="text-[10px] font-bold uppercase tracking-wider
                                           text-slate-500 dark:text-slate-400 mb-2">
@@ -526,7 +635,10 @@ const AddHousingPage = () => {
                                     icon={<Wifi className="h-3.5 w-3.5" />}
                                     checked={formData.has_wifi}
                                     onChange={(v) =>
-                                        setFormData({ ...formData, has_wifi: v })
+                                        setFormData((prev) => ({
+                                            ...prev,
+                                            has_wifi: v,
+                                        }))
                                     }
                                 />
                                 <AmenityCheck
@@ -534,7 +646,10 @@ const AddHousingPage = () => {
                                     icon={<Droplets className="h-3.5 w-3.5" />}
                                     checked={formData.has_water}
                                     onChange={(v) =>
-                                        setFormData({ ...formData, has_water: v })
+                                        setFormData((prev) => ({
+                                            ...prev,
+                                            has_water: v,
+                                        }))
                                     }
                                 />
                                 <AmenityCheck
@@ -542,15 +657,22 @@ const AddHousingPage = () => {
                                     icon={<ShieldCheck className="h-3.5 w-3.5" />}
                                     checked={formData.has_security}
                                     onChange={(v) =>
-                                        setFormData({ ...formData, has_security: v })
+                                        setFormData((prev) => ({
+                                            ...prev,
+                                            has_security: v,
+                                        }))
                                     }
                                 />
                             </div>
                         </div>
-                    </section>
+                    </motion.section>
 
-                    {/* Contact section */}
-                    <section className="rounded-2xl bg-white dark:bg-[#161b22] p-3 space-y-3">
+                    {/* Contact */}
+                    <motion.section
+                        variants={sectionVariant}
+                        className="rounded-2xl bg-white dark:bg-[#161b22] p-3 space-y-3
+                                   shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:shadow-none"
+                    >
                         <SectionHeader icon={Phone} label="Step 4 · Contact info" tone="rose" />
 
                         <Field label="Host / owner name" required>
@@ -559,17 +681,18 @@ const AddHousingPage = () => {
                                 placeholder="e.g. Jane Mwangi"
                                 value={formData.contact_name}
                                 onChange={(e) =>
-                                    setFormData({
-                                        ...formData,
+                                    setFormData((prev) => ({
+                                        ...prev,
                                         contact_name: e.target.value,
-                                    })
+                                    }))
                                 }
                                 className="w-full h-11 rounded-xl border-0 outline-none
                                            bg-slate-50 dark:bg-[#0d1117]
                                            px-3.5 text-sm
                                            text-slate-900 dark:text-white
                                            placeholder:text-slate-400 dark:placeholder:text-slate-500
-                                           focus:ring-2 focus:ring-blue-500/40"
+                                           focus:ring-2 focus:ring-blue-500/40
+                                           transition-shadow"
                                 style={{ touchAction: "manipulation" }}
                             />
                         </Field>
@@ -578,25 +701,27 @@ const AddHousingPage = () => {
                             <input
                                 required
                                 type="tel"
+                                inputMode="tel"
                                 placeholder="0712345678"
                                 value={formData.contact_phone}
                                 onChange={(e) =>
-                                    setFormData({
-                                        ...formData,
+                                    setFormData((prev) => ({
+                                        ...prev,
                                         contact_phone: e.target.value,
-                                    })
+                                    }))
                                 }
                                 className="w-full h-11 rounded-xl border-0 outline-none
                                            bg-slate-50 dark:bg-[#0d1117]
                                            px-3.5 text-sm tabular-nums
                                            text-slate-900 dark:text-white
                                            placeholder:text-slate-400 dark:placeholder:text-slate-500
-                                           focus:ring-2 focus:ring-blue-500/40"
+                                           focus:ring-2 focus:ring-blue-500/40
+                                           transition-shadow"
                                 style={{ touchAction: "manipulation" }}
                             />
                         </Field>
-                    </section>
-                </form>
+                    </motion.section>
+                </motion.form>
             </main>
 
             {/* ── Pinned footer ────────────────────────────────── */}
@@ -653,8 +778,9 @@ const AddHousingPage = () => {
                     )}
 
                     <button
-                        disabled={loading || uploadingImage || checkingSub}
+                        disabled={submitting || uploadingImage || checkingSub}
                         type={isPremium ? "submit" : "button"}
+                        form={isPremium ? FORM_ID : undefined}
                         onClick={() => {
                             if (!isPremium) {
                                 tap("warning");
@@ -667,12 +793,12 @@ const AddHousingPage = () => {
                                     transition-transform
                                     ${isPremium
                                 ? "bg-blue-600 text-white active:scale-[0.97]"
-                                : "bg-slate-200 dark:bg-white/[0.08] text-slate-400 dark:text-slate-500"
+                                : "bg-slate-200 dark:bg-white/[0.08] text-slate-500 dark:text-slate-400"
                             }
                                     disabled:opacity-60 disabled:cursor-not-allowed`}
                         style={{ touchAction: "manipulation" }}
                     >
-                        {loading || uploadingImage ? (
+                        {submitting || uploadingImage ? (
                             <>
                                 <Loader2 className="h-4 w-4 animate-spin" />
                                 {uploadingImage ? "Uploading images…" : "Publishing…"}
@@ -698,7 +824,7 @@ const AddHousingPage = () => {
 /*  Subcomponents                                                     */
 /* ------------------------------------------------------------------ */
 
-function SectionHeader({
+const SectionHeader = memo(function SectionHeader({
     icon: Icon,
     label,
     tone,
@@ -714,6 +840,12 @@ function SectionHeader({
         rose: "bg-rose-50 dark:bg-rose-400/10 text-rose-600 dark:text-rose-400",
     }[tone];
 
+    const textTone = {
+        blue: "text-blue-700 dark:text-blue-400",
+        emerald: "text-emerald-700 dark:text-emerald-400",
+        rose: "text-rose-700 dark:text-rose-400",
+    }[tone];
+
     return (
         <div className="flex items-center gap-2">
             <div
@@ -721,16 +853,14 @@ function SectionHeader({
             >
                 <Icon className="h-4 w-4" />
             </div>
-            <p
-                className={`text-[10px] font-bold uppercase tracking-wider ${toneMap.split(" ").slice(2).join(" ")}`}
-            >
+            <p className={`text-[10px] font-bold uppercase tracking-wider ${textTone}`}>
                 {label}
             </p>
         </div>
     );
-}
+});
 
-function Field({
+const Field = memo(function Field({
     label,
     required,
     children,
@@ -754,9 +884,9 @@ function Field({
             {children}
         </div>
     );
-}
+});
 
-function AmenityCheck({
+const AmenityCheck = memo(function AmenityCheck({
     label,
     icon,
     checked,
@@ -790,6 +920,6 @@ function AmenityCheck({
             <span>{label}</span>
         </button>
     );
-}
+});
 
 export default AddHousingPage;

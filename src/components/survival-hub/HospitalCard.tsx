@@ -6,35 +6,70 @@ import {
     Phone,
     Edit2,
     Trash2,
-    User,
+    Loader2,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useAuth } from "@/context/AuthProvider";
+import { UserAvatar } from "@/components/ui/avatar";
 import { playSound } from "@/lib/soundManager";
+import { haptic } from "@/lib/haptics";
 
 interface HospitalCardProps {
     hospital: any;
     onEdit?: (hospital: any) => void;
     onDelete?: (id: string) => void;
+    isDeleting?: boolean;
 }
 
-const tap = () => {
-    playSound("ui-tap");
-    if (typeof navigator !== "undefined" && "vibrate" in navigator) {
-        navigator.vibrate(12);
+function tap() {
+    try {
+        playSound("ui-tap");
+    } catch {
+        /* ignore */
     }
-};
+    haptic(12);
+}
 
-export const HospitalCard = ({
+export const HospitalCard = React.memo(function HospitalCard({
     hospital,
     onEdit,
     onDelete,
-}: HospitalCardProps) => {
+    isDeleting = false,
+}: HospitalCardProps) {
     const { user } = useAuth();
     const isOwner = user?.id === hospital.created_by;
 
+    const departments = React.useMemo(
+        () =>
+            typeof hospital.department_availability === "string"
+                ? hospital.department_availability
+                    .split(",")
+                    .map((d: string) => d.trim())
+                    .filter(Boolean)
+                : [],
+        [hospital.department_availability],
+    );
+
+    const handleDeleteClick = () => {
+        if (!isOwner || isDeleting) return;
+        if (!window.confirm("Delete this facility?")) return;
+        haptic(40);
+        onDelete?.(hospital.id);
+    };
+
     return (
-        <article className="rounded-2xl bg-white dark:bg-[#161b22] p-3 space-y-2.5">
+        <article
+            className={`relative rounded-2xl bg-white dark:bg-[#161b22] p-3 space-y-2.5
+                        shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:shadow-none
+                        ${isDeleting ? "opacity-50 pointer-events-none" : ""}`}
+        >
+            {isDeleting && (
+                <div className="absolute inset-0 z-20 flex items-center justify-center
+                                bg-black/40 rounded-2xl">
+                    <Loader2 className="h-6 w-6 text-white animate-spin" />
+                </div>
+            )}
+
             {/* Header row */}
             <div className="flex items-start gap-2.5">
                 <div className="h-10 w-10 rounded-xl
@@ -72,21 +107,19 @@ export const HospitalCard = ({
             </div>
 
             {/* Departments */}
-            {hospital.department_availability && (
+            {departments.length > 0 && (
                 <div className="flex flex-wrap gap-1.5">
-                    {hospital.department_availability
-                        .split(",")
-                        .map((dept: string) => (
-                            <span
-                                key={dept}
-                                className="rounded-lg bg-slate-100 dark:bg-white/[0.06]
-                                           text-slate-600 dark:text-slate-300
-                                           text-[10px] font-bold uppercase tracking-wider
-                                           px-2 py-0.5"
-                            >
-                                {dept.trim()}
-                            </span>
-                        ))}
+                    {departments.map((dept: string) => (
+                        <span
+                            key={dept}
+                            className="rounded-lg bg-slate-100 dark:bg-white/[0.06]
+                                       text-slate-600 dark:text-slate-300
+                                       text-[10px] font-bold uppercase tracking-wider
+                                       px-2 py-0.5"
+                        >
+                            {dept}
+                        </span>
+                    ))}
                 </div>
             )}
 
@@ -126,19 +159,11 @@ export const HospitalCard = ({
             <div className="flex items-center justify-between gap-2 pt-1
                             border-t border-slate-100 dark:border-white/[0.04]">
                 <div className="flex items-center gap-1.5 min-w-0">
-                    <div className="h-6 w-6 rounded-full
-                                    bg-slate-100 dark:bg-white/[0.06]
-                                    flex items-center justify-center overflow-hidden shrink-0">
-                        {hospital.uploader?.avatar_url ? (
-                            <img
-                                src={hospital.uploader.avatar_url}
-                                alt=""
-                                className="h-full w-full object-cover"
-                            />
-                        ) : (
-                            <User className="h-3 w-3 text-slate-400 dark:text-slate-500" />
-                        )}
-                    </div>
+                    <UserAvatar
+                        src={hospital.uploader?.avatar_url}
+                        name={hospital.uploader?.name || "Student"}
+                        size="xs"
+                    />
                     <p className="text-[10px] font-bold text-slate-500 dark:text-slate-400 truncate">
                         By{" "}
                         <span className="text-rose-600 dark:text-rose-400">
@@ -147,7 +172,7 @@ export const HospitalCard = ({
                     </p>
                 </div>
 
-                {isOwner && (
+                {isOwner && !isDeleting && (
                     <div className="flex items-center gap-1 shrink-0">
                         <button
                             onClick={() => {
@@ -165,10 +190,7 @@ export const HospitalCard = ({
                             <Edit2 className="h-3 w-3" strokeWidth={2.25} />
                         </button>
                         <button
-                            onClick={() => {
-                                tap();
-                                onDelete?.(hospital.id);
-                            }}
+                            onClick={handleDeleteClick}
                             aria-label="Delete hospital"
                             className="h-7 w-7 rounded-lg
                                        bg-rose-50 dark:bg-rose-400/10
@@ -184,4 +206,4 @@ export const HospitalCard = ({
             </div>
         </article>
     );
-};
+});

@@ -1,6 +1,6 @@
 import React from "react";
 
-export const HousingCardSkeleton = () => {
+export const HousingCardSkeleton = React.memo(function HousingCardSkeleton() {
     return (
         <div className="rounded-2xl bg-white dark:bg-[#161b22] overflow-hidden animate-pulse">
             {/* Photo */}
@@ -47,4 +47,4 @@ export const HousingCardSkeleton = () => {
             </div>
         </div>
     );
-};
+});

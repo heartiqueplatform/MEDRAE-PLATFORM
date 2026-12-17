@@ -1,101 +1,116 @@
-import React, { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useRef, useMemo, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
+import { motion } from "framer-motion";
 import { cachedSurvivalService } from "../../lib/services/survivalService";
-import { useCachedQuery } from "../../hooks/useCachedQuery";
 import { ExamCenterCard } from "../../components/survival-hub/ExamCenterCard";
 import { ExamCenterCardSkeleton } from "../../components/survival-hub/ExamCenterCardSkeleton";
-import { AddCenterModal } from "../../components/survival-hub/AddCenterModal";
-import { Search, ChevronLeft, MapPin, Plus } from "lucide-react";
-import { useAuth } from "@/context/AuthProvider";
+import { Search, ChevronLeft, MapPin } from "lucide-react";
 import { playSound } from "@/lib/soundManager";
+import { haptic } from "@/lib/haptics";
 
-const tap = (type: "light" | "success" | "warning" = "light") => {
-    playSound("ui-tap");
-    if (typeof navigator !== "undefined" && "vibrate" in navigator) {
-        if (type === "success") navigator.vibrate([15, 30, 15]);
-        else if (type === "warning") navigator.vibrate(40);
-        else navigator.vibrate(12);
+function tap() {
+    try {
+        playSound("ui-tap");
+    } catch {
+        /* ignore */
     }
+    haptic(12);
+}
+
+type Center = {
+    id: string;
+    name: string;
+    county: string;
+    town: string;
+    venue_type: string;
+    notes: string;
+    map_link: string;
+    created_by?: string | null;
+    uploader?: { name?: string | null; avatar_url?: string | null } | null;
+    [key: string]: unknown;
 };
+
+const cardVariant = {
+    hidden: { opacity: 0, y: 6 },
+    show: { opacity: 1, y: 0, transition: { duration: 0.18, ease: [0.32, 0.72, 0, 1] } },
+} as const;
 
 const ExamCenters = () => {
     const navigate = useNavigate();
-    const { user } = useAuth();
-
+    const [centers, setCenters] = useState<Center[] | null>(null);
     const [search, setSearch] = useState("");
-    const [triggerRefresh, setTriggerRefresh] = useState(0);
-    const [isModalOpen, setIsModalOpen] = useState(false);
-    const [editingCenter, setEditingCenter] = useState<any>(null);
+    const [debouncedSearch, setDebouncedSearch] = useState("");
+    const [refreshing, setRefreshing] = useState(false);
+    const mountedRef = useRef(true);
+    const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-    const { data: centers = [], loading, refetch } = useCachedQuery(
-        "exam-centers",
-        () => cachedSurvivalService.getExamCenters(),
-        [triggerRefresh],
-        { ttl: 5 * 60 * 1000 }
-    );
+    // Debounce search input 150ms — instant feel, saves re-renders on long lists.
+    useEffect(() => {
+        if (debounceTimer.current) clearTimeout(debounceTimer.current);
+        debounceTimer.current = setTimeout(() => {
+            setDebouncedSearch(search);
+        }, 150);
+        return () => {
+            if (debounceTimer.current) clearTimeout(debounceTimer.current);
+        };
+    }, [search]);
 
-    const handleSaveCenter = async (formData: any) => {
-        try {
-            if (editingCenter) {
-                await cachedSurvivalService.updateExamCenter(editingCenter.id, formData);
-            } else {
-                await cachedSurvivalService.addExamCenter({
-                    ...formData,
-                    created_by: user?.id,
-                });
+    useEffect(() => {
+        mountedRef.current = true;
+
+        async function load() {
+            try {
+                const data = await cachedSurvivalService.getExamCenters();
+                if (!mountedRef.current) return;
+                setCenters((data || []) as Center[]);
+            } catch (err) {
+                console.error("Failed to load exam centers:", err);
+                if (mountedRef.current) {
+                    setCenters((prev) => prev ?? []);
+                }
+            } finally {
+                if (mountedRef.current) setRefreshing(false);
             }
-            setIsModalOpen(false);
-            setEditingCenter(null);
-            setTriggerRefresh((prev) => prev + 1);
-        } catch (error: any) {
-            alert("Error saving center: " + error.message);
         }
-    };
+        load();
 
-    const handleDelete = async (id: string) => {
-        if (!window.confirm("Remove this exam center?")) return;
-        tap("warning");
-        try {
-            await cachedSurvivalService.deleteExamCenter(id);
-            setTriggerRefresh((prev) => prev + 1);
-        } catch {
-            alert("Could not delete. It might be linked to existing data.");
-        }
-    };
+        return () => {
+            mountedRef.current = false;
+        };
+    }, []);
 
-    const handleEdit = (center: any) => {
-        tap();
-        setEditingCenter(center);
-        setIsModalOpen(true);
-    };
-
-    const handleBack = () => {
+    const handleBack = useCallback(() => {
         tap();
         navigate("/survival-hub", { replace: true });
-    };
+    }, [navigate]);
 
-    const safeCenters = Array.isArray(centers) ? centers : [];
+    const filteredCenters = useMemo(() => {
+        if (!centers) return [];
+        const q = debouncedSearch.trim().toLowerCase();
+        if (!q) return centers;
+        return centers.filter(
+            (c) =>
+                c.name?.toLowerCase().includes(q) ||
+                c.county?.toLowerCase().includes(q),
+        );
+    }, [centers, debouncedSearch]);
 
-    const filteredCenters = safeCenters.filter(
-        (c: any) =>
-            c.name?.toLowerCase().includes(search.toLowerCase()) ||
-            c.county?.toLowerCase().includes(search.toLowerCase()) ||
-            c.town?.toLowerCase().includes(search.toLowerCase())
-    );
+    const showSkeleton = centers === null;
 
     return (
-        <div className="h-full w-full flex flex-col bg-slate-50 dark:bg-[#0d1117]">
+        <div className="fixed inset-0 flex flex-col bg-slate-50 dark:bg-[#0d1117]">
             {/* ── Header ──────────────────────────────────────── */}
             <header className="shrink-0 flex items-center gap-2 px-2 h-14
                                bg-white dark:bg-[#0d1117]
-                            border-0
+                               border-0
                                z-30 safe-top">
                 <button
                     onClick={handleBack}
                     aria-label="Back to survival hub"
                     className="h-10 w-10 rounded-full flex items-center justify-center
                                text-slate-700 dark:text-slate-200
-                               active:bg-slate-100 dark:active:bg-white/5"
+                               active:bg-slate-100 dark:active:bg-white/5
+                               transition-colors"
                     style={{ touchAction: "manipulation" }}
                 >
                     <ChevronLeft className="h-5 w-5" strokeWidth={2.5} />
@@ -103,15 +118,20 @@ const ExamCenters = () => {
                 <div className="flex-1 min-w-0">
                     <h1 className="text-base font-bold leading-tight truncate
                                    text-slate-900 dark:text-white">
-                        Exam centers
+                        NCK exam centers
                     </h1>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-tight truncate tabular-nums">
-                        {loading
+                        {showSkeleton
                             ? "Loading…"
                             : `${filteredCenters.length} venue${filteredCenters.length === 1 ? "" : "s"}`}
                     </p>
                 </div>
-
+                {refreshing && !showSkeleton && (
+                    <div
+                        aria-hidden="true"
+                        className="h-1.5 w-1.5 rounded-full bg-blue-500 animate-pulse mr-2"
+                    />
+                )}
             </header>
 
             {/* ── Body ────────────────────────────────────────── */}
@@ -123,38 +143,43 @@ const ExamCenters = () => {
                                           h-4 w-4 text-slate-400 dark:text-slate-500 pointer-events-none" />
                         <input
                             type="text"
-                            placeholder="Search by name, county or town…"
+                            placeholder="Search center or county…"
+                            value={search}
+                            onChange={(e) => setSearch(e.target.value)}
                             className="w-full h-11 rounded-xl border-0 outline-none
                                        bg-white dark:bg-[#161b22]
                                        pl-10 pr-3.5 text-sm
                                        text-slate-900 dark:text-white
                                        placeholder:text-slate-400 dark:placeholder:text-slate-500
-                                       focus:ring-2 focus:ring-blue-500/40"
-                            value={search}
-                            onChange={(e) => setSearch(e.target.value)}
-                            autoComplete="off"
+                                       focus:ring-2 focus:ring-blue-500/40
+                                       transition-shadow"
                             style={{ touchAction: "manipulation" }}
                         />
                     </div>
 
                     {/* Results */}
-                    {loading ? (
+                    {showSkeleton ? (
                         <div className="space-y-2">
-                            {Array.from({ length: 4 }).map((_, i) => (
+                            {Array.from({ length: 3 }).map((_, i) => (
                                 <ExamCenterCardSkeleton key={i} />
                             ))}
                         </div>
                     ) : filteredCenters.length > 0 ? (
-                        <div className="space-y-2">
-                            {filteredCenters.map((center: any) => (
-                                <ExamCenterCard
-                                    key={center.id}
-                                    center={center}
-                                    onEdit={handleEdit}
-                                    onDelete={handleDelete}
-                                />
+                        <motion.div
+                            initial="hidden"
+                            animate="show"
+                            variants={{
+                                hidden: {},
+                                show: { transition: { staggerChildren: 0.03 } },
+                            }}
+                            className="space-y-2"
+                        >
+                            {filteredCenters.map((center) => (
+                                <motion.div key={center.id} variants={cardVariant}>
+                                    <ExamCenterCard center={center} />
+                                </motion.div>
                             ))}
-                        </div>
+                        </motion.div>
                     ) : (
                         <div className="rounded-2xl bg-white dark:bg-[#161b22] p-8 text-center space-y-3">
                             <div className="h-14 w-14 rounded-full
@@ -164,63 +189,18 @@ const ExamCenters = () => {
                             </div>
                             <div>
                                 <p className="text-sm font-bold text-slate-900 dark:text-white">
-                                    No centers found
+                                    {debouncedSearch ? "No matches" : "No centers yet"}
                                 </p>
                                 <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 max-w-[260px] mx-auto leading-snug">
-                                    {search
-                                        ? "Try a different search term"
-                                        : "Be the first to add an exam center"}
+                                    {debouncedSearch
+                                        ? `Nothing matches "${debouncedSearch}"`
+                                        : "Check back soon — centers are added regularly."}
                                 </p>
                             </div>
-                            {!search && (
-                                <button
-                                    onClick={() => {
-                                        tap("success");
-                                        setIsModalOpen(true);
-                                    }}
-                                    className="h-10 px-4 rounded-xl
-                                               bg-blue-600 text-white
-                                               text-[12px] font-bold
-                                               inline-flex items-center gap-1.5
-                                               active:scale-[0.97] transition-transform"
-                                    style={{ touchAction: "manipulation" }}
-                                >
-                                    <Plus className="h-3.5 w-3.5" strokeWidth={2.5} />
-                                    Add center
-                                </button>
-                            )}
                         </div>
                     )}
                 </div>
             </main>
-            <button
-                onClick={() => {
-                    tap("success");
-                    setIsModalOpen(true);
-                }}
-                aria-label="Add exam center"
-                className="fixed bottom-24 right-5 z-40
-                           h-14 w-14 rounded-full
-                           bg-blue-600 text-white
-                           flex items-center justify-center
-                           active:scale-[0.92] transition-transform"
-                style={{
-                    touchAction: "manipulation",
-                    boxShadow: "0 8px 24px rgba(37,99,235,0.35)",
-                }}
-            >
-                <Plus className="h-6 w-6" strokeWidth={2.5} />
-            </button>
-            {/* ── Modal ───────────────────────────────────────── */}
-            <AddCenterModal
-                isOpen={isModalOpen}
-                onClose={() => {
-                    setIsModalOpen(false);
-                    setEditingCenter(null);
-                }}
-                onSubmit={handleSaveCenter}
-                initialData={editingCenter}
-            />
         </div>
     );
 };

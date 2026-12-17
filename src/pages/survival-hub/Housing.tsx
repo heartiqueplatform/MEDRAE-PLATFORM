@@ -1,25 +1,47 @@
-import React, { useEffect, useState } from "react";
+import { useEffect, useState, useRef, useMemo, useCallback } from "react";
 import { useSearchParams, Link, useNavigate } from "react-router-dom";
+import { motion } from "framer-motion";
 import { cachedSurvivalService } from "../../lib/services/survivalService";
-import { useCachedQuery } from "../../hooks/useCachedQuery";
 import { HousingCard } from "../../components/survival-hub/HousingCard";
 import { HousingCardSkeleton } from "../../components/survival-hub/HousingCardSkeleton";
 import { ChevronLeft, Filter, Plus, Search } from "lucide-react";
 import SmartSelect from "@/components/ui/SmartSelect";
 import { toast } from "sonner";
 import { playSound } from "@/lib/soundManager";
+import { haptic } from "@/lib/haptics";
 
-const tap = (type: "light" | "success" | "warning" = "light") => {
-    playSound("ui-tap");
-    if (typeof navigator !== "undefined" && "vibrate" in navigator) {
-        if (type === "success") navigator.vibrate([15, 30, 15]);
-        else if (type === "warning") navigator.vibrate(40);
-        else navigator.vibrate(12);
+function tap(type: "light" | "success" | "warning" = "light") {
+    try {
+        playSound("ui-tap");
+    } catch {
+        /* ignore */
     }
-};
+    if (type === "success") haptic([15, 30, 15]);
+    else if (type === "warning") haptic(40);
+    else haptic(12);
+}
 
 const GRID_CLASSES =
     "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3";
+
+const cardVariant = {
+    hidden: { opacity: 0, y: 6 },
+    show: { opacity: 1, y: 0, transition: { duration: 0.18, ease: [0.32, 0.72, 0, 1] } },
+} as const;
+
+type HousingRow = {
+    id: string;
+    name?: string | null;
+    notes?: string | null;
+    contact_name?: string | null;
+    [key: string]: unknown;
+};
+
+type CenterOption = {
+    id: string;
+    name: string;
+    county?: string | null;
+};
 
 const HousingPage = () => {
     const navigate = useNavigate();
@@ -29,90 +51,157 @@ const HousingPage = () => {
     const placementId = searchParams.get("placementId") || "";
 
     const [searchTerm, setSearchTerm] = useState("");
-    const [triggerRefresh, setTriggerRefresh] = useState(0);
+    const [debouncedSearch, setDebouncedSearch] = useState("");
+    const [housing, setHousing] = useState<HousingRow[] | null>(null);
+    const [centers, setCenters] = useState<CenterOption[]>([]);
     const [deletingId, setDeletingId] = useState<string | null>(null);
 
-    const {
-        data: housing = [],
-        loading: housingLoading,
-        refetch: refetchHousing,
-    } = useCachedQuery(
-        `housing-${centerId}-${hospitalId}-${placementId}`,
-        () =>
-            cachedSurvivalService.getHousing({
-                centerId: centerId || undefined,
-                hospitalId: hospitalId || undefined,
-                placementId: placementId || undefined,
-            }),
-        [centerId, hospitalId, placementId, triggerRefresh],
-        { ttl: 2 * 60 * 1000 }
-    );
+    const mountedRef = useRef(true);
+    const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+    // Track the current housing request to ignore stale responses when filters change fast.
+    const housingReqIdRef = useRef(0);
 
-    const { data: centers = [], loading: centersLoading } = useCachedQuery(
-        "exam-centers-housing",
-        () => cachedSurvivalService.getExamCenters(),
-        [triggerRefresh],
-        { ttl: 5 * 60 * 1000 }
-    );
+    // Debounce search input 150ms.
+    useEffect(() => {
+        if (debounceTimer.current) clearTimeout(debounceTimer.current);
+        debounceTimer.current = setTimeout(() => {
+            setDebouncedSearch(searchTerm);
+        }, 150);
+        return () => {
+            if (debounceTimer.current) clearTimeout(debounceTimer.current);
+        };
+    }, [searchTerm]);
 
-    const loading = housingLoading || centersLoading;
-    const selectedCenter = (centers || []).find((c) => c.id === centerId);
+    // Load housing whenever filters change. Cache-first via cachedSurvivalService.
+    useEffect(() => {
+        mountedRef.current = true;
+        const reqId = ++housingReqIdRef.current;
 
-    const displayHousing = (housing || []).filter(
-        (item) =>
-            item.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-            item.notes?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-            item.contact_name?.toLowerCase().includes(searchTerm.toLowerCase())
-    );
-
-    const centerOptions = [
-        {
-            id: "",
-            name: "All Kenya Centers",
-            subtext: "View all available housing",
-        },
-        ...(centers || []).map((c) => ({
-            id: c.id,
-            name: c.name,
-            subtext: c.county,
-        })),
-    ];
-
-    const handleDeleteHousing = async (id: string) => {
-        if (!confirm("Delete this housing listing?")) return;
-        tap("warning");
-        setDeletingId(id);
-        try {
-            await cachedSurvivalService.deleteHousing(id);
-            toast.success("Housing listing deleted");
-            setTriggerRefresh((prev) => prev + 1);
-            await refetchHousing();
-        } catch (error) {
-            console.error("Error deleting housing:", error);
-            toast.error("Failed to delete housing listing");
-        } finally {
-            setDeletingId(null);
+        async function loadHousing() {
+            try {
+                const data = await cachedSurvivalService.getHousing({
+                    centerId: centerId || undefined,
+                    hospitalId: hospitalId || undefined,
+                    placementId: placementId || undefined,
+                });
+                if (!mountedRef.current || reqId !== housingReqIdRef.current) return;
+                setHousing((data || []) as HousingRow[]);
+            } catch (err) {
+                console.error("Failed to load housing:", err);
+                if (!mountedRef.current || reqId !== housingReqIdRef.current) return;
+                // Never wipe valid cache — keep previous data if we have it.
+                setHousing((prev) => prev ?? []);
+            }
         }
-    };
+        loadHousing();
 
-    const handleBack = () => {
+        return () => {
+            mountedRef.current = false;
+        };
+    }, [centerId, hospitalId, placementId]);
+
+    // Load exam centers for the filter dropdown. Cache-first via cachedSurvivalService.
+    useEffect(() => {
+        let cancelled = false;
+
+        async function loadCenters() {
+            try {
+                const data = await cachedSurvivalService.getExamCenters();
+                if (cancelled) return;
+                setCenters((data || []) as CenterOption[]);
+            } catch (err) {
+                console.error("Failed to load centers:", err);
+                // Leave centers as-is — dropdown will just show "All Kenya Centers".
+            }
+        }
+        loadCenters();
+
+        return () => {
+            cancelled = true;
+        };
+    }, []);
+
+    const selectedCenter = useMemo(
+        () => centers.find((c) => c.id === centerId),
+        [centers, centerId],
+    );
+
+    const displayHousing = useMemo(() => {
+        if (!housing) return [];
+        const q = debouncedSearch.trim().toLowerCase();
+        if (!q) return housing;
+        return housing.filter(
+            (item) =>
+                item.name?.toLowerCase().includes(q) ||
+                item.notes?.toLowerCase().includes(q) ||
+                item.contact_name?.toLowerCase().includes(q),
+        );
+    }, [housing, debouncedSearch]);
+
+    const centerOptions = useMemo(
+        () => [
+            {
+                id: "",
+                name: "All Kenya Centers",
+                subtext: "View all available housing",
+            },
+            ...centers.map((c) => ({
+                id: c.id,
+                name: c.name,
+                subtext: c.county || "",
+            })),
+        ],
+        [centers],
+    );
+
+    const handleDeleteHousing = useCallback(
+        async (id: string) => {
+            if (deletingId) return; // prevent double-tap
+            tap("warning");
+            setDeletingId(id);
+            try {
+                await cachedSurvivalService.deleteHousing(id);
+                toast.success("Housing listing deleted");
+                // Refetch from service — cache was invalidated by deleteHousing().
+                const fresh = await cachedSurvivalService.getHousing({
+                    centerId: centerId || undefined,
+                    hospitalId: hospitalId || undefined,
+                    placementId: placementId || undefined,
+                });
+                if (mountedRef.current) {
+                    setHousing((fresh || []) as HousingRow[]);
+                }
+            } catch (error) {
+                console.error("Error deleting housing:", error);
+                toast.error("Failed to delete housing listing");
+            } finally {
+                if (mountedRef.current) setDeletingId(null);
+            }
+        },
+        [deletingId, centerId, hospitalId, placementId],
+    );
+
+    const handleBack = useCallback(() => {
         tap();
         navigate("/survival-hub", { replace: true });
-    };
+    }, [navigate]);
+
+    const showSkeleton = housing === null;
 
     return (
         <div className="h-full w-full flex flex-col bg-slate-50 dark:bg-[#0d1117]">
             {/* ── Header ──────────────────────────────────────── */}
             <header className="shrink-0 flex items-center gap-2 px-2 h-14
                                bg-white dark:bg-[#0d1117]
-                            border-0
+                               border-0
                                z-30 safe-top">
                 <button
                     onClick={handleBack}
                     aria-label="Back to survival hub"
                     className="h-10 w-10 rounded-full flex items-center justify-center
                                text-slate-700 dark:text-slate-200
-                               active:bg-slate-100 dark:active:bg-white/5"
+                               active:bg-slate-100 dark:active:bg-white/5
+                               transition-colors"
                     style={{ touchAction: "manipulation" }}
                 >
                     <ChevronLeft className="h-5 w-5" strokeWidth={2.5} />
@@ -123,7 +212,7 @@ const HousingPage = () => {
                         Student housing
                     </h1>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-tight truncate tabular-nums">
-                        {loading
+                        {showSkeleton
                             ? "Loading…"
                             : `${displayHousing.length} listing${displayHousing.length === 1 ? "" : "s"}`}
                     </p>
@@ -153,7 +242,7 @@ const HousingPage = () => {
                                     value={centerId}
                                     onChange={(id) => {
                                         tap();
-                                        setSearchParams({ centerId: id });
+                                        setSearchParams(id ? { centerId: id } : {});
                                     }}
                                 />
                             </div>
@@ -172,7 +261,8 @@ const HousingPage = () => {
                                            pl-10 pr-3.5 text-sm
                                            text-slate-900 dark:text-white
                                            placeholder:text-slate-400 dark:placeholder:text-slate-500
-                                           focus:ring-2 focus:ring-blue-500/40"
+                                           focus:ring-2 focus:ring-blue-500/40
+                                           transition-shadow"
                                 autoComplete="off"
                                 style={{ touchAction: "manipulation" }}
                             />
@@ -207,23 +297,32 @@ const HousingPage = () => {
                     )}
 
                     {/* Results */}
-                    {loading ? (
+                    {showSkeleton ? (
                         <div className={GRID_CLASSES}>
                             {Array.from({ length: 8 }).map((_, i) => (
                                 <HousingCardSkeleton key={i} />
                             ))}
                         </div>
                     ) : displayHousing.length > 0 ? (
-                        <div className={GRID_CLASSES}>
+                        <motion.div
+                            initial="hidden"
+                            animate="show"
+                            variants={{
+                                hidden: {},
+                                show: { transition: { staggerChildren: 0.03 } },
+                            }}
+                            className={GRID_CLASSES}
+                        >
                             {displayHousing.map((item) => (
-                                <HousingCard
-                                    key={item.id}
-                                    house={item}
-                                    onDelete={handleDeleteHousing}
-                                    isDeleting={deletingId === item.id}
-                                />
+                                <motion.div key={item.id} variants={cardVariant}>
+                                    <HousingCard
+                                        house={item}
+                                        onDelete={handleDeleteHousing}
+                                        isDeleting={deletingId === item.id}
+                                    />
+                                </motion.div>
                             ))}
-                        </div>
+                        </motion.div>
                     ) : (
                         <div className="rounded-2xl bg-white dark:bg-[#161b22] p-8 text-center space-y-3">
                             <div className="h-14 w-14 rounded-full
@@ -233,11 +332,11 @@ const HousingPage = () => {
                             </div>
                             <div>
                                 <p className="text-sm font-bold text-slate-900 dark:text-white">
-                                    {searchTerm ? "No matches" : "No housing yet"}
+                                    {debouncedSearch ? "No matches" : "No housing yet"}
                                 </p>
                                 <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 max-w-[260px] mx-auto leading-snug">
-                                    {searchTerm
-                                        ? `Nothing matches "${searchTerm}"`
+                                    {debouncedSearch
+                                        ? `Nothing matches "${debouncedSearch}"`
                                         : "Be the first to add housing for this center."}
                                 </p>
                             </div>

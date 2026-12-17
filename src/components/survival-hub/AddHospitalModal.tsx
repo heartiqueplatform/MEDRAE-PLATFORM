@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from "react";
 import {
     Save,
-    Hospital as HospitalIcon,
     MapPin,
     Phone,
     Building2,
@@ -9,6 +8,7 @@ import {
     Stethoscope,
     MessageSquare,
     CheckCircle2,
+    Loader2,
 } from "lucide-react";
 import { CenteredModal } from "@/components/ui/CenteredModal";
 import {
@@ -19,19 +19,24 @@ import {
     SelectValue,
 } from "@/components/ui/select";
 import { playSound } from "@/lib/soundManager";
+import { haptic } from "@/lib/haptics";
 
-const tap = () => {
-    playSound("ui-tap");
-    if (typeof navigator !== "undefined" && "vibrate" in navigator) {
-        navigator.vibrate(12);
+function tap() {
+    try {
+        playSound("ui-tap");
+    } catch {
+        /* ignore */
     }
-};
+    haptic(12);
+}
 
 interface AddHospitalModalProps {
     isOpen: boolean;
     onClose: () => void;
     onSubmit: (data: any) => void;
     centerId: string | null;
+    initialData?: any;
+    loading?: boolean;
 }
 
 const EMPTY_FORM = {
@@ -50,47 +55,71 @@ export const AddHospitalModal = ({
     onClose,
     onSubmit,
     centerId,
+    initialData,
+    loading = false,
 }: AddHospitalModalProps) => {
     const [formData, setFormData] = useState(EMPTY_FORM);
 
     useEffect(() => {
-        if (isOpen) setFormData(EMPTY_FORM);
-    }, [isOpen]);
+        if (!isOpen) return;
+        if (initialData) {
+            setFormData({ ...EMPTY_FORM, ...initialData });
+        } else {
+            setFormData(EMPTY_FORM);
+        }
+    }, [isOpen, initialData]);
+
+    const isValid = formData.hospital_name.trim().length > 0;
 
     const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault();
+        if (!isValid || loading) return;
         tap();
         onSubmit({ ...formData, exam_center_id: centerId });
     };
 
-    const isValid = formData.hospital_name.trim().length > 0;
+    const isEditing = !!initialData;
 
     return (
         <CenteredModal
             open={isOpen}
-            onClose={onClose}
-            title="Add hospital"
-            subtitle="Help students find care facilities"
+            onClose={loading ? () => { } : onClose}
+            title={isEditing ? "Edit hospital" : "Add hospital"}
+            subtitle={
+                isEditing
+                    ? "Update facility details"
+                    : "Help students find care facilities"
+            }
             maxWidthClass="max-w-md"
             maxHeight="92dvh"
+            locked={loading}
             footer={
                 <div className="px-4 py-3">
                     <button
                         type="submit"
                         form="add-hospital-form"
-                        disabled={!isValid}
+                        disabled={!isValid || loading}
                         className={`w-full h-11 rounded-xl
                                     text-sm font-bold
                                     flex items-center justify-center gap-2
                                     transition-transform
-                                    ${isValid
+                                    ${isValid && !loading
                                 ? "bg-rose-600 text-white active:scale-[0.97]"
                                 : "bg-slate-200 dark:bg-white/[0.08] text-slate-400 dark:text-slate-500 cursor-not-allowed"
                             }`}
                         style={{ touchAction: "manipulation" }}
                     >
-                        <Save className="h-4 w-4" />
-                        Save facility
+                        {loading ? (
+                            <>
+                                <Loader2 className="h-4 w-4 animate-spin" />
+                                Saving…
+                            </>
+                        ) : (
+                            <>
+                                <Save className="h-4 w-4" />
+                                {isEditing ? "Save changes" : "Save facility"}
+                            </>
+                        )}
                     </button>
                 </div>
             }
@@ -333,7 +362,6 @@ export const AddHospitalModal = ({
                         </div>
                     </div>
 
-                    {/* Toggle — same pattern as composer */}
                     <span
                         className={`relative inline-flex shrink-0 items-center
                                     h-6 w-11 rounded-full transition-colors

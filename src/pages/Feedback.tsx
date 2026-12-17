@@ -575,19 +575,21 @@ export function Feedback() {
                 />
               </Field>
 
-              <button
-                type="submit"
-                disabled={isSubmitting || feedback.rating === 0}
-                className="w-full h-10 rounded-xl bg-blue-600 text-white text-sm font-bold flex items-center justify-center gap-1.5 active:scale-[0.97] transition-transform disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100"
-                style={{ touchAction: "manipulation" }}
-              >
-                <Send className="h-4 w-4" />
-                {isSubmitting
-                  ? "Sending…"
-                  : isConfirming
-                    ? "Tap again to confirm"
-                    : "Submit feedback"}
-              </button>
+              <div className="flex justify-end pt-1">
+                <button
+                  type="submit"
+                  disabled={isSubmitting || feedback.rating === 0}
+                  className="h-10 px-5 rounded-full bg-blue-600 text-white text-[13px] font-bold flex items-center justify-center gap-1.5 active:scale-[0.97] transition-transform disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100 shadow-[0_2px_8px_-2px_rgba(37,99,235,0.4)]"
+                  style={{ touchAction: "manipulation" }}
+                >
+                  <Send className="h-3.5 w-3.5" strokeWidth={2.5} />
+                  {isSubmitting
+                    ? "Sending…"
+                    : isConfirming
+                      ? "Tap again to confirm"
+                      : "Submit feedback"}
+                </button>
+              </div>
             </form>
           </section>
 

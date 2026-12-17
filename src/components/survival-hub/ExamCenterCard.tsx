@@ -5,7 +5,6 @@ import {
     Hospital,
     ExternalLink,
     Home,
-    User,
     Edit2,
     Trash2,
     Users,
@@ -14,6 +13,8 @@ import {
 import { Link } from "react-router-dom";
 import { useAuth } from "@/context/AuthProvider";
 import { playSound } from "@/lib/soundManager";
+import { haptic } from "@/lib/haptics";
+import { UserAvatar } from "@/components/ui/avatar";
 
 interface ExamCenterCardProps {
     center: any;
@@ -21,23 +22,26 @@ interface ExamCenterCardProps {
     onDelete?: (id: string) => void;
 }
 
-const tap = () => {
-    playSound("ui-tap");
-    if (typeof navigator !== "undefined" && "vibrate" in navigator) {
-        navigator.vibrate(12);
+function tap() {
+    try {
+        playSound("ui-tap");
+    } catch {
+        /* ignore */
     }
-};
+    haptic(12);
+}
 
-export const ExamCenterCard = ({
+export const ExamCenterCard = React.memo(function ExamCenterCard({
     center,
     onEdit,
     onDelete,
-}: ExamCenterCardProps) => {
+}: ExamCenterCardProps) {
     const { user } = useAuth();
     const isOwner = user?.id === center.created_by;
 
     return (
-        <article className="rounded-2xl bg-white dark:bg-[#161b22] p-3 space-y-2.5">
+        <article className="rounded-2xl bg-white dark:bg-[#161b22] p-3 space-y-2.5
+                            shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:shadow-none">
             {/* Header — badges + title + venue icon */}
             <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0 flex-1">
@@ -81,24 +85,24 @@ export const ExamCenterCard = ({
                 </span>
             </div>
 
-            {/* Find buddies CTA */}
+            {/* Find buddies CTA — soft blue in light mode (no dark block) */}
             <Link
                 to={`/survival-hub/buddies?centerId=${center.id}&name=${encodeURIComponent(
                     center.name
                 )}`}
                 onClick={tap}
                 className="flex items-center justify-between gap-2
-                           bg-slate-900 dark:bg-white
-                           text-white dark:text-slate-900
+                           bg-blue-50 dark:bg-white
+                           text-blue-700 dark:text-slate-900
                            p-2.5 rounded-xl
                            active:scale-[0.97] transition-transform"
                 style={{ touchAction: "manipulation" }}
             >
                 <div className="flex items-center gap-2 min-w-0">
                     <div className="h-7 w-7 rounded-lg
-                                    bg-white/[0.12] dark:bg-slate-900/[0.08]
+                                    bg-blue-600 dark:bg-slate-900/[0.08]
                                     flex items-center justify-center shrink-0">
-                        <Users className="h-3.5 w-3.5" strokeWidth={2.25} />
+                        <Users className="h-3.5 w-3.5 text-white dark:text-slate-900" strokeWidth={2.25} />
                     </div>
                     <div className="min-w-0">
                         <p className="text-[9px] font-bold uppercase tracking-wider opacity-80 leading-none mb-0.5">
@@ -168,19 +172,11 @@ export const ExamCenterCard = ({
             <div className="flex items-center justify-between gap-2 pt-1
                             border-t border-slate-100 dark:border-white/[0.04]">
                 <div className="flex items-center gap-1.5 min-w-0">
-                    <div className="h-6 w-6 rounded-full overflow-hidden shrink-0
-                                    bg-slate-100 dark:bg-white/[0.06]
-                                    flex items-center justify-center">
-                        {center.uploader?.avatar_url ? (
-                            <img
-                                src={center.uploader.avatar_url}
-                                alt=""
-                                className="h-full w-full object-cover"
-                            />
-                        ) : (
-                            <User className="h-3 w-3 text-slate-400 dark:text-slate-500" />
-                        )}
-                    </div>
+                    <UserAvatar
+                        src={center.uploader?.avatar_url}
+                        name={center.uploader?.name || "Nursing Student"}
+                        size="xs"
+                    />
                     <div className="min-w-0">
                         <p className="text-[9px] font-bold uppercase tracking-wider
                                       text-slate-500 dark:text-slate-400 leading-none">
@@ -230,4 +226,4 @@ export const ExamCenterCard = ({
             </div>
         </article>
     );
-};
+});

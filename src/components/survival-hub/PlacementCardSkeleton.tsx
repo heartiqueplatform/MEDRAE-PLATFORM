@@ -1,6 +1,6 @@
 import React from "react";
 
-export const PlacementCardSkeleton = () => {
+export const PlacementCardSkeleton = React.memo(function PlacementCardSkeleton() {
     return (
         <div className="rounded-2xl bg-white dark:bg-[#161b22] overflow-hidden
                         w-full max-w-sm mx-auto animate-pulse">
@@ -34,4 +34,4 @@ export const PlacementCardSkeleton = () => {
             </div>
         </div>
     );
-};
+});

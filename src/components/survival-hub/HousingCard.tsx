@@ -1,6 +1,5 @@
 import React, { useState } from "react";
 import {
-    User,
     ShieldCheck,
     Wifi,
     Phone,
@@ -17,37 +16,40 @@ import {
     Loader2,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
-import { supabase } from "@/lib/supabaseClient";
-import { toast } from "sonner";
 import { CenteredModal } from "@/components/ui/CenteredModal";
+import { UserAvatar } from "@/components/ui/avatar";
 import { playSound } from "@/lib/soundManager";
+import { haptic } from "@/lib/haptics";
 
-const tap = (type: "light" | "success" | "warning" = "light") => {
-    playSound("ui-tap");
-    if (typeof navigator !== "undefined" && "vibrate" in navigator) {
-        if (type === "success") navigator.vibrate([15, 30, 15]);
-        else if (type === "warning") navigator.vibrate(40);
-        else navigator.vibrate(12);
+function tap(type: "light" | "success" | "warning" = "light") {
+    try {
+        playSound("ui-tap");
+    } catch {
+        /* ignore */
     }
-};
+    if (type === "success") haptic([15, 30, 15]);
+    else if (type === "warning") haptic(40);
+    else haptic(12);
+}
 
-export const HousingCard = ({
-    house,
-    onDelete,
-    isDeleting = false,
-}: {
+interface HousingCardProps {
     house: any;
     onDelete?: (id: string) => void;
     isDeleting?: boolean;
-}) => {
+}
+
+export const HousingCard = React.memo(function HousingCard({
+    house,
+    onDelete,
+    isDeleting = false,
+}: HousingCardProps) {
     const navigate = useNavigate();
 
     const [isFullscreen, setIsFullscreen] = useState(false);
     const [currentPhotoIndex, setCurrentPhotoIndex] = useState(0);
-    const [localDeleting, setLocalDeleting] = useState(false);
 
     const contributor = house.contributor;
-    const images = house.images || [];
+    const images: string[] = Array.isArray(house.images) ? house.images : [];
 
     const linkedLocation =
         house.oriented_exam_centers?.name ||
@@ -55,7 +57,7 @@ export const HousingCard = ({
         house.oriented_placement_sites?.hospital_name ||
         "Unknown Location";
 
-    const displayImage = images.length > 0 ? images[0] : "/housing.png";
+    const displayImage = images.length > 0 ? images[0] : "/housing-v2.png";
 
     const LocationIcon = house.exam_center_id
         ? Building2
@@ -75,45 +77,26 @@ export const HousingCard = ({
         e.stopPropagation();
         if (images.length === 0) return;
         tap();
-        setCurrentPhotoIndex(
-            (prev) => (prev - 1 + images.length) % images.length
-        );
+        setCurrentPhotoIndex((prev) => (prev - 1 + images.length) % images.length);
     };
 
-    const handleDelete = async () => {
-        if (!house.is_owner) {
-            toast.error("You can only delete your own listings");
-            return;
-        }
+    const handleDelete = () => {
+        if (!house.is_owner) return;
+        if (isDeleting) return;
         if (!window.confirm("Delete this listing? This cannot be undone.")) return;
         tap("warning");
-        setLocalDeleting(true);
-
-        try {
-            const { error } = await supabase
-                .from("oriented_student_housing")
-                .delete()
-                .eq("id", house.id);
-            if (error) throw error;
-            toast.success("Housing listing deleted");
-            if (onDelete) onDelete(house.id);
-        } catch (error: any) {
-            console.error("Error deleting housing:", error);
-            toast.error(error.message || "Failed to delete housing listing");
-            setLocalDeleting(false);
-        }
+        onDelete?.(house.id);
     };
-
-    const showDeleting = isDeleting || localDeleting;
 
     return (
         <>
             <article
-                className={`rounded-2xl bg-white dark:bg-[#161b22] overflow-hidden
-                            ${showDeleting ? "opacity-50 pointer-events-none" : ""}`}
+                className={`relative rounded-2xl bg-white dark:bg-[#161b22] overflow-hidden
+                            shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:shadow-none
+                            ${isDeleting ? "opacity-50 pointer-events-none" : ""}`}
             >
                 {/* Deleting overlay */}
-                {showDeleting && (
+                {isDeleting && (
                     <div className="absolute inset-0 z-20 flex items-center justify-center
                                     bg-black/50 rounded-2xl">
                         <div className="flex flex-col items-center gap-2 text-white">
@@ -142,8 +125,11 @@ export const HousingCard = ({
                         src={displayImage}
                         alt={house.name}
                         className="h-full w-full object-cover"
+                        loading="lazy"
+                        decoding="async"
+                        referrerPolicy="no-referrer"
                         onError={(e) => {
-                            e.currentTarget.src = "/housing.png";
+                            e.currentTarget.src = "/housing-v2.png";
                         }}
                     />
                     {images.length > 1 && (
@@ -167,7 +153,7 @@ export const HousingCard = ({
                                 Near {linkedLocation}
                             </span>
                         </div>
-                        {house.is_owner && !showDeleting && (
+                        {house.is_owner && !isDeleting && (
                             <button
                                 onClick={handleDelete}
                                 aria-label="Delete listing"
@@ -297,19 +283,11 @@ export const HousingCard = ({
                         className="flex items-center gap-2 text-left flex-1 min-w-0"
                         style={{ touchAction: "manipulation" }}
                     >
-                        <div className="h-7 w-7 rounded-full overflow-hidden shrink-0
-                                        bg-slate-100 dark:bg-white/[0.06]
-                                        flex items-center justify-center">
-                            {contributor?.avatar_url ? (
-                                <img
-                                    src={contributor.avatar_url}
-                                    alt=""
-                                    className="h-full w-full object-cover"
-                                />
-                            ) : (
-                                <User className="h-3 w-3 text-slate-400 dark:text-slate-500" />
-                            )}
-                        </div>
+                        <UserAvatar
+                            src={contributor?.avatar_url}
+                            name={contributor?.name || "Verified Student"}
+                            size="sm"
+                        />
                         <div className="min-w-0 flex-1">
                             <p className="text-[11px] font-bold
                                           text-slate-900 dark:text-white truncate leading-tight">
@@ -351,7 +329,14 @@ export const HousingCard = ({
                         <X className="h-5 w-5" strokeWidth={2.5} />
                     </button>
 
-                    <div className="relative w-full flex items-center justify-center">
+                    {/* Stop drag-dismiss when swiping photos: capture pointerdown here and
+                        set touch-action pan-y so vertical drag still scrolls but horizontal
+                        swipes stay inside the image instead of dragging the sheet. */}
+                    <div
+                        className="relative w-full flex items-center justify-center"
+                        onPointerDown={(e) => e.stopPropagation()}
+                        style={{ touchAction: "pan-y" }}
+                    >
                         {images.length > 1 && (
                             <button
                                 onClick={prevPhoto}
@@ -371,8 +356,10 @@ export const HousingCard = ({
                             src={images[currentPhotoIndex] || displayImage}
                             className="max-h-[70dvh] w-full object-contain rounded-xl"
                             alt="Housing view"
+                            decoding="async"
+                            referrerPolicy="no-referrer"
                             onError={(e) => {
-                                e.currentTarget.src = "/housing.png";
+                                e.currentTarget.src = "/housing-v2.png";
                             }}
                         />
 
@@ -392,7 +379,7 @@ export const HousingCard = ({
                         )}
                     </div>
 
-                    <div className="absolute bottom-3 left-0 right-0 text-center px-4">
+                    <div className="absolute bottom-3 left-0 right-0 text-center px-4 pointer-events-none">
                         <p className="text-[10px] font-bold uppercase tracking-wider text-white/80 tabular-nums">
                             Photo {currentPhotoIndex + 1} of {images.length}
                         </p>
@@ -404,4 +391,4 @@ export const HousingCard = ({
             </CenteredModal>
         </>
     );
-};
+});

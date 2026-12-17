@@ -1,5 +1,4 @@
-
-import { useEffect, useState, useCallback, useRef } from "react";
+import { useEffect, useState, useCallback, useRef, useMemo } from "react";
 import { queryCache } from "@/lib/queryCache";
 
 interface UseCachedQueryOptions {
@@ -16,17 +15,32 @@ interface UseCachedQueryOptions {
 interface UseCachedQueryResult<T> {
   data: T | null;
   loading: boolean;
+  /** True while a background refresh is running while data is already visible */
+  isRefreshing: boolean;
   error: Error | null;
   refetch: () => Promise<void>;
 }
 
 /**
- * Hook for fetching data with caching and deduplication
- * @param key - Unique cache key
- * @param fetchFn - Async function to fetch data
- * @param deps - Dependency array (re-fetches if changed)
- * @param options - Additional options
- * @returns data, loading, error, refetch
+ * Hook for fetching data with caching and deduplication.
+ *
+ * Cache-first behavior:
+ *  - If a fresh entry exists for `key`, it is returned synchronously on mount
+ *    (no loading state, no fetch).
+ *  - If a stale entry exists, it is painted immediately (no skeleton) and a
+ *    background refresh runs. On failure, stale data stays visible.
+ *  - Only when no entry exists at all does `loading` become true.
+ *
+ * Caller contract:
+ *   useCachedQuery(key, fetchFn, deps, options)
+ * - `key`     — cache key. Changing it refetches.
+ * - `fetchFn` — the async fetcher. Its identity is stabilized via ref; changing
+ *               it alone does NOT trigger a refetch. Put anything that should
+ *               trigger a refetch into `deps`.
+ * - `deps`    — values that, when changed, trigger a refetch (like useEffect deps).
+ *               Compared via JSON.stringify; pass primitives only.
+ * - `options` — { ttl, skip, onSuccess, onError }. Callback identities are
+ *               stabilized via ref; changing them does NOT trigger a refetch.
  */
 export function useCachedQuery<T>(
   key: string,
@@ -36,14 +50,47 @@ export function useCachedQuery<T>(
 ): UseCachedQueryResult<T> {
   const { ttl = 5 * 60 * 1000, skip = false, onSuccess, onError } = options;
 
-  const [data, setData] = useState<T | null>(null);
-  const [loading, setLoading] = useState(!skip);
+  // Seed synchronously from cache so the first render already has data
+  // when an entry exists (fresh or stale).
+  const [data, setData] = useState<T | null>(() => {
+    if (skip) return null;
+    const fresh = queryCache.get<T>(key);
+    if (fresh !== null) return fresh;
+    const stale = queryCache.getStale<T>(key);
+    return stale ? stale.data : null;
+  });
+
+  const [loading, setLoading] = useState<boolean>(() => {
+    if (skip) return false;
+    // If any entry exists (fresh or stale) we already have something to show.
+    const fresh = queryCache.get<T>(key);
+    if (fresh !== null) return false;
+    const stale = queryCache.getStale<T>(key);
+    if (stale) return false;
+    return true;
+  });
+
+  const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState<Error | null>(null);
 
-  // Track if component is mounted (prevent state updates on unmount)
   const isMountedRef = useRef(true);
+  const hasDataRef = useRef(data !== null);
 
-  // Fetch function
+  const fetchFnRef = useRef(fetchFn);
+  const onSuccessRef = useRef(onSuccess);
+  const onErrorRef = useRef(onError);
+  fetchFnRef.current = fetchFn;
+  onSuccessRef.current = onSuccess;
+  onErrorRef.current = onError;
+
+  const depsKey = useMemo(() => {
+    try {
+      return JSON.stringify(deps ?? []);
+    } catch {
+      return String(Date.now());
+    }
+  }, [deps]);
+
   const fetchData = useCallback(async () => {
     if (skip) {
       setLoading(false);
@@ -51,49 +98,84 @@ export function useCachedQuery<T>(
     }
 
     try {
-      setLoading(true);
+      // If we already have visible data, this is a background refresh.
+      const showingExisting = hasDataRef.current;
+      if (showingExisting) {
+        setIsRefreshing(true);
+      } else {
+        setLoading(true);
+      }
       setError(null);
 
-      const result = await queryCache.getOrFetch(key, fetchFn, ttl);
+      const result = await queryCache.getOrFetch(
+        key,
+        () => fetchFnRef.current(),
+        ttl,
+        { keepStaleOnError: true }
+      );
 
       if (isMountedRef.current) {
         setData((result ?? null) as T | null);
-        onSuccess?.(result);
+        hasDataRef.current = result !== null && result !== undefined;
+        onSuccessRef.current?.(result);
       }
     } catch (err) {
       if (isMountedRef.current) {
-        const error = err instanceof Error ? err : new Error(String(err));
-        setError(error);
-        onError?.(error);
+        const e = err instanceof Error ? err : new Error(String(err));
+        setError(e);
+        onErrorRef.current?.(e);
       }
     } finally {
       if (isMountedRef.current) {
         setLoading(false);
+        setIsRefreshing(false);
       }
     }
-  }, [key, fetchFn, ttl, skip, onSuccess, onError]);
+  }, [key, ttl, skip, depsKey]);
 
-  // Fetch on mount and when deps change
   useEffect(() => {
     isMountedRef.current = true;
+
+    // Re-seed from cache when the key changes so navigating between ids
+    // paints instantly if that id is cached.
+    if (!skip) {
+      const fresh = queryCache.get<T>(key);
+      if (fresh !== null) {
+        setData(fresh);
+        hasDataRef.current = true;
+        setLoading(false);
+      } else {
+        const stale = queryCache.getStale<T>(key);
+        if (stale) {
+          setData(stale.data);
+          hasDataRef.current = true;
+          setLoading(false);
+        } else {
+          hasDataRef.current = false;
+          setLoading(true);
+        }
+      }
+    }
+
     fetchData();
 
     return () => {
       isMountedRef.current = false;
     };
-  }, deps);
+  }, [fetchData, key, skip]);
 
-  // Manual refetch (invalidates cache and fetches fresh data)
   const refetch = useCallback(async () => {
     queryCache.invalidate(key);
+    hasDataRef.current = false;
     await fetchData();
   }, [key, fetchData]);
 
-  return { data, loading, error, refetch };
+  return { data, loading, isRefreshing, error, refetch };
 }
 
 /**
- * Advanced hook with more control over caching behavior
+ * Advanced hook with more control over caching behavior.
+ * Same cache-first + stale-paint strategy as useCachedQuery.
  */
 export function useCachedQueryAdvanced<T>(
   key: string,
@@ -118,88 +200,138 @@ export function useCachedQueryAdvanced<T>(
     retryDelay = 1000,
     ...baseOptions
   } = options;
+  const { ttl = 5 * 60 * 1000, skip = false, onSuccess, onError } = baseOptions;
 
-  const [data, setData] = useState<T | null>(null);
-  const [loading, setLoading] = useState(!baseOptions.skip);
+  const [data, setData] = useState<T | null>(() => {
+    if (skip) return null;
+    const fresh = queryCache.get<T>(key);
+    if (fresh !== null) return fresh;
+    const stale = queryCache.getStale<T>(key);
+    return stale ? stale.data : null;
+  });
+
+  const [loading, setLoading] = useState<boolean>(() => {
+    if (skip) return false;
+    const fresh = queryCache.get<T>(key);
+    if (fresh !== null) return false;
+    const stale = queryCache.getStale<T>(key);
+    if (stale) return false;
+    return true;
+  });
+
+  const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState<Error | null>(null);
+
   const isMountedRef = useRef(true);
+  const hasDataRef = useRef(data !== null);
   const retryCountRef = useRef(0);
 
+  const fetchFnRef = useRef(fetchFn);
+  const onSuccessRef = useRef(onSuccess);
+  const onErrorRef = useRef(onError);
+  fetchFnRef.current = fetchFn;
+  onSuccessRef.current = onSuccess;
+  onErrorRef.current = onError;
+
   const fetchWithRetry = useCallback(async (): Promise<T> => {
-    try {
-      retryCountRef.current = 0;
+    retryCountRef.current = 0;
 
-      const wrappedFetch = async () => {
-        try {
-          return await fetchFn();
-        } catch (err) {
-          if (retryCountRef.current < retry) {
-            retryCountRef.current++;
-            await new Promise((res) => setTimeout(res, retryDelay));
-            return wrappedFetch();
-          }
-          throw err;
+    const wrappedFetch = async (): Promise<T> => {
+      try {
+        return await fetchFnRef.current();
+      } catch (err) {
+        if (retryCountRef.current < retry) {
+          retryCountRef.current++;
+          await new Promise((res) => setTimeout(res, retryDelay));
+          return wrappedFetch();
         }
-      };
-
-      if (forceRefresh) {
-        queryCache.invalidate(key);
+        throw err;
       }
+    };
 
-      return await queryCache.getOrFetch(
-        key,
-        wrappedFetch,
-        baseOptions.ttl
-      );
-    } catch (err) {
-      throw err instanceof Error ? err : new Error(String(err));
+    if (forceRefresh) {
+      queryCache.invalidate(key);
     }
-  }, [key, fetchFn, forceRefresh, retry, retryDelay, baseOptions.ttl]);
+
+    return await queryCache.getOrFetch(key, wrappedFetch, ttl, {
+      keepStaleOnError: true,
+    });
+  }, [key, forceRefresh, retry, retryDelay, ttl]);
 
   const fetchData = useCallback(async () => {
-    if (baseOptions.skip) {
+    if (skip) {
       setLoading(false);
       return;
     }
 
     try {
-      setLoading(true);
+      const showingExisting = hasDataRef.current;
+      if (showingExisting) {
+        setIsRefreshing(true);
+      } else {
+        setLoading(true);
+      }
       setError(null);
+
       const result = await fetchWithRetry();
 
       if (isMountedRef.current) {
         setData((result ?? null) as T | null);
-        baseOptions.onSuccess?.(result);
+        hasDataRef.current = result !== null && result !== undefined;
+        onSuccessRef.current?.(result);
       }
     } catch (err) {
       if (isMountedRef.current) {
-        const error = err instanceof Error ? err : new Error(String(err));
-        setError(error);
-        baseOptions.onError?.(error);
+        const e = err instanceof Error ? err : new Error(String(err));
+        setError(e);
+        onErrorRef.current?.(e);
       }
     } finally {
       if (isMountedRef.current) {
         setLoading(false);
+        setIsRefreshing(false);
       }
     }
-  }, [fetchWithRetry, baseOptions]);
+  }, [fetchWithRetry, skip]);
 
   useEffect(() => {
     isMountedRef.current = true;
+
+    if (!skip) {
+      const fresh = queryCache.get<T>(key);
+      if (fresh !== null) {
+        setData(fresh);
+        hasDataRef.current = true;
+        setLoading(false);
+      } else {
+        const stale = queryCache.getStale<T>(key);
+        if (stale) {
+          setData(stale.data);
+          hasDataRef.current = true;
+          setLoading(false);
+        } else {
+          hasDataRef.current = false;
+          setLoading(true);
+        }
+      }
+    }
+
     fetchData();
 
     return () => {
       isMountedRef.current = false;
     };
-  }, [fetchData]);
+  }, [fetchData, key, skip]);
 
   const refetch = useCallback(async () => {
     queryCache.invalidate(key);
+    hasDataRef.current = false;
     await fetchData();
   }, [key, fetchData]);
 
   const invalidate = useCallback(async () => {
     queryCache.invalidate(key);
+    hasDataRef.current = false;
     await fetchData();
   }, [key, fetchData]);
 
@@ -207,5 +339,5 @@ export function useCachedQueryAdvanced<T>(
     return queryCache.get<T>(key);
   }, [key]);
 
-  return { data, loading, error, refetch, invalidate, getCached };
+  return { data, loading, isRefreshing, error, refetch, invalidate, getCached };
 }

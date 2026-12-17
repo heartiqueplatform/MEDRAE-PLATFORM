@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { Save, MapPin, Calendar } from "lucide-react";
+import { Save, Loader2 } from "lucide-react";
 import { CenteredModal } from "@/components/ui/CenteredModal";
 import {
     Select,
@@ -9,19 +9,23 @@ import {
     SelectValue,
 } from "@/components/ui/select";
 import { playSound } from "@/lib/soundManager";
+import { haptic } from "@/lib/haptics";
 
-const tap = () => {
-    playSound("ui-tap");
-    if (typeof navigator !== "undefined" && "vibrate" in navigator) {
-        navigator.vibrate(12);
+function tap() {
+    try {
+        playSound("ui-tap");
+    } catch {
+        /* ignore */
     }
-};
+    haptic(12);
+}
 
 interface AddCenterModalProps {
     isOpen: boolean;
     onClose: () => void;
     onSubmit: (data: any) => void;
     initialData?: any;
+    loading?: boolean;
 }
 
 const EMPTY_FORM = {
@@ -38,10 +42,12 @@ export const AddCenterModal = ({
     onClose,
     onSubmit,
     initialData,
+    loading = false,
 }: AddCenterModalProps) => {
     const [formData, setFormData] = useState(EMPTY_FORM);
 
     useEffect(() => {
+        if (!isOpen) return;
         if (initialData) {
             setFormData({ ...EMPTY_FORM, ...initialData });
         } else {
@@ -49,45 +55,58 @@ export const AddCenterModal = ({
         }
     }, [initialData, isOpen]);
 
+    const isValid =
+        formData.name.trim().length > 0 && formData.county.trim().length > 0;
+
     const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault();
+        if (!isValid || loading) return;
         tap();
         onSubmit(formData);
     };
 
-    const isValid =
-        formData.name.trim().length > 0 && formData.county.trim().length > 0;
+    const isEditing = !!initialData;
 
     return (
         <CenteredModal
             open={isOpen}
-            onClose={onClose}
-            title={initialData ? "Edit center" : "Add exam center"}
+            onClose={loading ? () => { } : onClose}
+            title={isEditing ? "Edit center" : "Add exam center"}
             subtitle={
-                initialData
+                isEditing
                     ? "Update venue details"
                     : "Help students find this venue"
             }
             maxWidthClass="max-w-md"
             maxHeight="90dvh"
+            locked={loading}
             footer={
                 <div className="px-4 py-3">
                     <button
                         type="submit"
                         form="add-center-form"
-                        disabled={!isValid}
+                        disabled={!isValid || loading}
                         className={`w-full h-11 rounded-xl
                                     text-sm font-bold
                                     flex items-center justify-center gap-2
                                     transition-transform
-                                    ${isValid
+                                    ${isValid && !loading
                                 ? "bg-blue-600 text-white active:scale-[0.97]"
                                 : "bg-slate-200 dark:bg-white/[0.08] text-slate-400 dark:text-slate-500 cursor-not-allowed"
                             }`}
                         style={{ touchAction: "manipulation" }}
                     >
-                        <Save className="h-4 w-4" />
-                        {initialData ? "Save changes" : "Add center"}
+                        {loading ? (
+                            <>
+                                <Loader2 className="h-4 w-4 animate-spin" />
+                                Saving…
+                            </>
+                        ) : (
+                            <>
+                                <Save className="h-4 w-4" />
+                                {isEditing ? "Save changes" : "Add center"}
+                            </>
+                        )}
                     </button>
                 </div>
             }
@@ -160,7 +179,7 @@ export const AddCenterModal = ({
                     </Field>
                 </div>
 
-                {/* Venue type — custom Select */}
+                {/* Venue type */}
                 <Field label="Venue type">
                     <Select
                         value={formData.venue_type}
