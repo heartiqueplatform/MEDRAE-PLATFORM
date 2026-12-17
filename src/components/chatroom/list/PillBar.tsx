@@ -24,26 +24,33 @@ export default function PillBar({ active, onChange, buddyCount, unitCount }: Pil
             style={{ WebkitOverflowScrolling: "touch" }}
         >
             <div className="inline-flex items-center gap-1.5 min-w-max">
-                {tabs.map((t) => (
-                    <button
-                        key={t.id}
-                        onClick={() => { try { haptic(10); } catch { } onChange(t.id); }}
-                        className={cn(
-                            "h-8 px-3.5 rounded-full text-[12px] font-semibold flex items-center gap-1.5 whitespace-nowrap transition-all active:scale-95",
-                            active === t.id
-                                ? "bg-gray-900 dark:bg-white text-white dark:text-[#161b22]"
-                                : "bg-gray-100 dark:bg-[#21262d] text-gray-600 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-[#30363d]"
-                        )}
-                    >
-                        {t.label}
-                        <span className={cn(
-                            "text-[10px] font-medium tabular-nums",
-                            active === t.id ? "opacity-80" : "opacity-60"
-                        )}>
-                            {t.count}
-                        </span>
-                    </button>
-                ))}
+                {tabs.map((t) => {
+                    const isActive = active === t.id;
+                    return (
+                        <button
+                            key={t.id}
+                            onClick={() => { try { haptic(10); } catch { } onChange(t.id); }}
+                            className={cn(
+                                "h-8 px-3.5 rounded-full text-[12px] font-semibold",
+                                "flex items-center gap-1.5 whitespace-nowrap",
+                                "transition-all active:scale-95",
+                                isActive
+                                    ? "bg-emerald-100 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-300"
+                                    : "bg-gray-100 dark:bg-[#21262d] text-gray-600 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-[#30363d]"
+                            )}
+                        >
+                            {t.label}
+                            <span
+                                className={cn(
+                                    "text-[10px] font-medium tabular-nums",
+                                    isActive ? "opacity-90" : "opacity-60"
+                                )}
+                            >
+                                {t.count}
+                            </span>
+                        </button>
+                    );
+                })}
             </div>
         </div>
     );
