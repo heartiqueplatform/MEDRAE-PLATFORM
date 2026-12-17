@@ -3,7 +3,7 @@
 import { memo } from 'react';
 import { Users, Crown } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
-import { UserAvatar } from '@/components/ui/Avatar';
+import { UserAvatar } from '@/components/ui/avatar';
 import type { StudyGroup } from '@/types/grouppay';
 
 interface MembersCardProps {
