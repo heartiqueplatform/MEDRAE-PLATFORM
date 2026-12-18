@@ -1,29 +1,29 @@
 // src/components/chatroom/DMPanel.tsx
 // ─────────────────────────────────────────────────────────────
-// 1:1 DM thread panel.
-//   • INSTANT scroll on thread open (useLayoutEffect, before paint)
-//   • SMOOTH scroll only on new messages when user is at bottom
-//   • No scroll when user is scrolled up reading old messages
-//   • Own messages: edit + "see original"
-//   • Loading skeleton when thread === null but `loading === true`
+// 1:1 DM thread panel — shell + timeline + composer.
+// Message rendering is in ./MessageItem.tsx.
 // ─────────────────────────────────────────────────────────────
 import { useState, useRef, useEffect, useLayoutEffect, useCallback } from "react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import {
-    Send, X, MessageCircle, Plus, ChevronLeft, CornerUpLeft, Edit2,
+    Send, X, MessageCircle, Plus, ChevronLeft, Trash2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { haptic } from "@/lib/haptics";
 import type {
     DMTimelineItem, DMThreadSummary, DMMessage,
-    PersonalInteraction, InteractionTemplate, InteractionType,
+    InteractionTemplate, InteractionType,
 } from "./types";
 import InteractionCard from "./InteractionCard";
 import InteractionLauncher from "./InteractionLauncher";
+import MessageItem from "./MessageItem";
 import type { InteractionMode } from "./interactionConfig";
 import type { QuestionSnapshot, ChallengeSnapshot } from "./dmHooks";
 import { FollowButton } from "@/components/FollowButton";
+
+const EDIT_WINDOW_MS = 5 * 60 * 1000;
+const LONG_PRESS_MS = 500;
 
 interface Props {
     thread: DMThreadSummary | null;
@@ -46,9 +46,10 @@ interface Props {
     onRespond: (id: number, response: Record<string, unknown>) => void;
     onDismiss: (id: number) => void;
     onEdit?: (threadId: string, messageId: number, newContent: string) => void;
-    /** NEW: show skeleton while the DM thread is being ensured (e.g. after
-     *  tapping "Message" in the profile modal — ensureThread is in flight). */
+    onDelete?: (threadId: string, messageId: number) => void;
     loading?: boolean;
+    /** Get the tick state for a message ("sent" or "read"). */
+    getMessageTickState?: (threadId: string, messageId: number) => "sent" | "read";
     fetchRandomQuestion: () => Promise<QuestionSnapshot | null>;
     fetchRandomChallenge: () => Promise<ChallengeSnapshot | null>;
     onSendQuestion: (snapshot: QuestionSnapshot, note?: string) => Promise<void> | void;
@@ -63,11 +64,16 @@ function initials(name: string | null | undefined): string {
     return (parts[0][0] + parts[1][0]).toUpperCase();
 }
 
+const safeHaptic = (pattern: number | number[]) => {
+    try { haptic(pattern as any); } catch { /* ignore */ }
+};
+
 export default function DMPanel({
     thread, timeline, currentUserId, templates,
     onBack, onClose,
-    onSend, onSendInteraction, onRespond, onDismiss, onEdit,
+    onSend, onSendInteraction, onRespond, onDismiss, onEdit, onDelete,
     loading = false,
+    getMessageTickState,
     fetchRandomQuestion, fetchRandomChallenge,
     onSendQuestion, onSendChallenge,
 }: Props) {
@@ -77,6 +83,9 @@ export default function DMPanel({
     const [editingId, setEditingId] = useState<number | null>(null);
     const [editText, setEditText] = useState("");
     const [imgFailed, setImgFailed] = useState(false);
+    const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
+    const selectMode = selectedIds.size > 0;
+
     const endRef = useRef<HTMLDivElement | null>(null);
     const scrollRef = useRef<HTMLDivElement | null>(null);
     const editInputRef = useRef<HTMLInputElement | null>(null);
@@ -85,6 +94,10 @@ export default function DMPanel({
     const didInitialScrollRef = useRef(false);
     const scrolledThreadIdRef = useRef<string | null>(null);
     const prevLengthRef = useRef<number>(timeline.length);
+
+    useEffect(() => {
+        setSelectedIds(new Set());
+    }, [thread?.thread.id]);
 
     useEffect(() => { setImgFailed(false); }, [thread?.thread.id]);
 
@@ -103,7 +116,6 @@ export default function DMPanel({
         atBottomRef.current = nearBottom;
     }, []);
 
-    // ── LAYOUT EFFECT: instant scroll on thread open ──────────
     useLayoutEffect(() => {
         const threadId = thread?.thread.id ?? null;
         if (!threadId) {
@@ -111,38 +123,28 @@ export default function DMPanel({
             scrolledThreadIdRef.current = null;
             return;
         }
-        if (scrolledThreadIdRef.current === threadId && didInitialScrollRef.current) {
-            return;
-        }
+        if (scrolledThreadIdRef.current === threadId && didInitialScrollRef.current) return;
         if (timeline.length === 0) return;
         const el = scrollRef.current;
         if (!el) return;
-
         el.scrollTop = el.scrollHeight;
         atBottomRef.current = true;
         didInitialScrollRef.current = true;
         scrolledThreadIdRef.current = threadId;
     }, [thread?.thread.id, timeline.length]);
 
-    // ── REGULAR EFFECT: smooth scroll on new messages ─────────
     useEffect(() => {
         const lengthGrew = timeline.length > prevLengthRef.current;
         prevLengthRef.current = timeline.length;
-
         if (!lengthGrew) return;
         if (!didInitialScrollRef.current) return;
-
         if (atBottomRef.current) {
             const el = scrollRef.current;
             if (!el) return;
-            el.scrollTo({
-                top: el.scrollHeight,
-                behavior: "smooth",
-            });
+            el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
         }
     }, [timeline.length]);
 
-    // Lock height to visual viewport
     useEffect(() => {
         if (typeof window === "undefined") return;
         const vv = window.visualViewport;
@@ -174,12 +176,10 @@ export default function DMPanel({
         }
     }, [thread?.thread.id]);
 
-    // ── NULL THREAD — show skeleton when loading, else "Select a conversation" ──
     if (!thread) {
         if (loading) {
             return (
                 <div className="flex-1 flex flex-col bg-white dark:bg-[#0d1117]">
-                    {/* Skeleton header */}
                     <div className="shrink-0 bg-white dark:bg-[#161b22] px-3 py-2.5 flex items-center gap-2.5">
                         <button
                             onClick={onBack}
@@ -194,7 +194,6 @@ export default function DMPanel({
                             <div className="h-2.5 w-20 rounded bg-gray-100 dark:bg-[#21262d] animate-pulse" />
                         </div>
                     </div>
-                    {/* Skeleton messages */}
                     <div className="flex-1 px-4 py-6 space-y-3 overflow-hidden">
                         {Array.from({ length: 12 }).map((_, i) => (
                             <div
@@ -280,6 +279,57 @@ export default function DMPanel({
         cancelEdit();
     };
 
+    const handleDeleteMessage = (msg: DMMessage) => {
+        if (!onDelete) return;
+        if (!window.confirm("Delete this message?")) return;
+        onDelete(thread.thread.id, msg.id);
+    };
+
+    const toggleSelect = (msgId: number) => {
+        setSelectedIds((prev) => {
+            const next = new Set(prev);
+            if (next.has(msgId)) next.delete(msgId);
+            else next.add(msgId);
+            return next;
+        });
+        safeHaptic(10);
+    };
+
+    const exitSelectMode = () => {
+        setSelectedIds(new Set());
+    };
+
+    const deleteSelected = () => {
+        if (!onDelete || selectedIds.size === 0) return;
+        const count = selectedIds.size;
+        if (!window.confirm(`Delete ${count} message${count === 1 ? "" : "s"}?`)) return;
+        safeHaptic([20, 30, 20]);
+        const ids = Array.from(selectedIds);
+        ids.forEach((id) => onDelete(thread.thread.id, id));
+        exitSelectMode();
+    };
+
+    const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+    const startLongPress = (msg: DMMessage) => {
+        if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
+        longPressTimerRef.current = setTimeout(() => {
+            setSelectedIds(new Set([msg.id]));
+            safeHaptic(20);
+        }, LONG_PRESS_MS);
+    };
+
+    const cancelLongPress = () => {
+        if (longPressTimerRef.current) {
+            clearTimeout(longPressTimerRef.current);
+            longPressTimerRef.current = null;
+        }
+    };
+
+    useEffect(() => () => {
+        if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
+    }, []);
+
     return (
         <div
             className="flex flex-col min-h-0 w-full overflow-hidden relative bg-white dark:bg-[#0d1117]"
@@ -289,11 +339,14 @@ export default function DMPanel({
             <div className="flex-none bg-white dark:bg-[#161b22] px-3 py-2.5 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5 min-w-0 flex-1">
                     <button
-                        onClick={onBack}
-                        aria-label="Back"
+                        onClick={() => {
+                            if (selectMode) exitSelectMode();
+                            else onBack();
+                        }}
+                        aria-label={selectMode ? "Exit select mode" : "Back"}
                         className="md:hidden h-8 w-8 rounded-lg flex items-center justify-center text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-[#21262d] active:scale-90 transition-all shrink-0"
                     >
-                        <ChevronLeft size={18} />
+                        {selectMode ? <X size={16} /> : <ChevronLeft size={18} />}
                     </button>
                     <div className="relative shrink-0">
                         <div className="h-10 w-10 rounded-full overflow-hidden bg-gray-100 dark:bg-[#21262d]">
@@ -317,25 +370,28 @@ export default function DMPanel({
                     </div>
                     <div className="flex flex-col min-w-0 flex-1">
                         <h2 className="text-sm font-semibold text-gray-800 dark:text-gray-200 truncate">
-                            {other.name}
+                            {selectMode ? `${selectedIds.size} selected` : other.name}
                         </h2>
                         <span className="text-[10px] text-gray-500 dark:text-gray-400 font-medium">
-                            Direct message
+                            {selectMode ? "Tap messages to select" : "Direct message"}
                         </span>
                     </div>
                 </div>
-                {/* Follow button — always visible, compact on phones */}
-                <div className="shrink-0">
-                    <FollowButton targetUserId={other.user_id} size="sm" />
-                </div>
-                {onClose && (
-                    <button
-                        onClick={onClose}
-                        aria-label="Close"
-                        className="hidden md:flex p-2 rounded-xl bg-gray-100 dark:bg-[#21262d] text-gray-600 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-[#30363d] transition-all shrink-0 active:scale-90"
-                    >
-                        <X className="h-4 w-4" />
-                    </button>
+                {!selectMode && (
+                    <>
+                        <div className="shrink-0">
+                            <FollowButton targetUserId={other.user_id} size="sm" />
+                        </div>
+                        {onClose && (
+                            <button
+                                onClick={onClose}
+                                aria-label="Close"
+                                className="hidden md:flex p-2 rounded-xl bg-gray-100 dark:bg-[#21262d] text-gray-600 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-[#30363d] transition-all shrink-0 active:scale-90"
+                            >
+                                <X className="h-4 w-4" />
+                            </button>
+                        )}
+                    </>
                 )}
             </div>
 
@@ -383,6 +439,7 @@ export default function DMPanel({
                             const msg = item.data;
                             const isMe = msg.sender_id === currentUserId;
                             const isEditing = editingId === msg.id;
+                            const isSelected = selectedIds.has(msg.id);
                             const original = msg.reply_to_id
                                 ? (timeline.find(
                                     (x) => x.kind === "text" && x.data.id === msg.reply_to_id
@@ -390,134 +447,51 @@ export default function DMPanel({
                                 : null;
                             const wasEdited = !!msg.edited_at && !!msg.original_content
                                 && msg.original_content !== msg.content;
+                            const age = Date.now() - new Date(msg.created_at).getTime();
+                            const canEdit = !!onEdit && age <= EDIT_WINDOW_MS;
+
+                            // ── Tick state ──
+                            // Prefer the hook's answer, but fall back to
+                            // msg.read_at on the message itself so the blue
+                            // double-check works even if getMessageTickState
+                            // is missing / not yet wired.
+                            const hookTick = getMessageTickState
+                                ? getMessageTickState(thread.thread.id, msg.id)
+                                : undefined;
+                            const msgReadAt = (msg as DMMessage & { read_at?: string | null }).read_at;
+                            const tickState: "sent" | "read" =
+                                isMe && (hookTick === "read" || !!msgReadAt)
+                                    ? "read"
+                                    : "sent";
 
                             return (
-                                <div
+                                <MessageItem
                                     key={`txt-${msg.id}`}
-                                    className={cn("flex items-end gap-2", isMe ? "flex-row-reverse" : "flex-row")}
-                                >
-                                    {!isMe && (
-                                        <Avatar className="h-10 w-10 shrink-0">
-                                            {showImg ? (
-                                                <img src={other.avatar_url!} alt={other.name}
-                                                    className="h-full w-full object-cover" />
-                                            ) : (
-                                                <AvatarFallback className="bg-gray-200 dark:bg-[#21262d] text-gray-600 dark:text-gray-400 text-xs font-semibold">
-                                                    {initials(other.name)}
-                                                </AvatarFallback>
-                                            )}
-                                        </Avatar>
-                                    )}
-                                    <div className={cn("flex flex-col max-w-[78%]", isMe ? "items-end" : "items-start")}>
-                                        <div className="relative group">
-                                            <div className={cn(
-                                                "px-4 py-2.5 rounded-2xl text-[13px] leading-relaxed",
-                                                isMe
-                                                    ? "bg-gray-800 dark:bg-[#21262d] text-white dark:text-gray-200 rounded-tr-none"
-                                                    : "bg-white dark:bg-[#161b22] text-gray-800 dark:text-gray-200 rounded-tl-none"
-                                            )}>
-                                                {msg.reply_to_id && !isEditing && (
-                                                    <div className={cn(
-                                                        "mb-2 p-2 rounded-lg text-[10px] font-medium truncate",
-                                                        isMe ? "bg-white/10 text-white/80" : "bg-gray-50 dark:bg-[#21262d] text-gray-500 dark:text-gray-400"
-                                                    )}>
-                                                        <span className="block opacity-70 mb-0.5">
-                                                            {isMe ? "You" : other.name} replied
-                                                        </span>
-                                                        "{original?.content || "Referenced message"}"
-                                                    </div>
-                                                )}
-
-                                                {isEditing ? (
-                                                    <div className="space-y-2">
-                                                        <input
-                                                            ref={editInputRef}
-                                                            type="text"
-                                                            value={editText}
-                                                            onChange={(e) => setEditText(e.target.value)}
-                                                            onKeyDown={(e) => {
-                                                                if (e.key === "Enter") saveEdit();
-                                                                if (e.key === "Escape") cancelEdit();
-                                                            }}
-                                                            className={cn(
-                                                                "w-full px-2 py-1 rounded-lg text-[13px] outline-none",
-                                                                isMe
-                                                                    ? "bg-white/10 text-white placeholder:text-white/40"
-                                                                    : "bg-gray-100 dark:bg-[#21262d] text-gray-800 dark:text-gray-200"
-                                                            )}
-                                                        />
-                                                        <div className="flex items-center gap-1.5 justify-end">
-                                                            <button
-                                                                onClick={cancelEdit}
-                                                                className={cn(
-                                                                    "h-7 px-2.5 rounded-md text-[10.5px] font-semibold",
-                                                                    isMe
-                                                                        ? "bg-white/10 text-white/80 hover:bg-white/20"
-                                                                        : "bg-gray-100 dark:bg-[#21262d] text-gray-600 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-[#30363d]"
-                                                                )}
-                                                            >
-                                                                Cancel
-                                                            </button>
-                                                            <button
-                                                                onClick={saveEdit}
-                                                                disabled={!editText.trim() || editText.trim() === msg.content}
-                                                                className={cn(
-                                                                    "h-7 px-2.5 rounded-md text-[10.5px] font-semibold disabled:opacity-40",
-                                                                    isMe
-                                                                        ? "bg-white text-gray-900 hover:bg-gray-100"
-                                                                        : "bg-gray-900 dark:bg-white text-white dark:text-gray-900 hover:opacity-90"
-                                                                )}
-                                                            >
-                                                                Save
-                                                            </button>
-                                                        </div>
-                                                    </div>
-                                                ) : (
-                                                    <>
-                                                        {wasEdited && (
-                                                            <EditedOriginal
-                                                                content={msg.content}
-                                                                originalContent={msg.original_content!}
-                                                                isMe={isMe}
-                                                            />
-                                                        )}
-                                                        <p className="whitespace-pre-wrap">{msg.content}</p>
-                                                    </>
-                                                )}
-
-                                                <div className="mt-1 flex items-center justify-end gap-1 opacity-50 text-[9px] font-medium">
-                                                    {wasEdited && (
-                                                        <span className="italic mr-1">edited</span>
-                                                    )}
-                                                    {new Date(msg.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-                                                </div>
-                                            </div>
-
-                                            {!isEditing && (
-                                                <button
-                                                    onClick={() => setReplyingTo(msg)}
-                                                    className={cn(
-                                                        "absolute top-2 opacity-0 group-hover:opacity-100 transition-opacity text-gray-400 hover:text-gray-600 dark:hover:text-gray-200",
-                                                        isMe ? "-left-8" : "-right-8"
-                                                    )}
-                                                    title="Reply"
-                                                >
-                                                    <CornerUpLeft size={14} />
-                                                </button>
-                                            )}
-
-                                            {!isEditing && isMe && !msg.deleted && onEdit && (
-                                                <button
-                                                    onClick={() => startEdit(msg)}
-                                                    className="absolute -top-2 right-1 opacity-0 group-hover:opacity-100 transition-opacity text-gray-300 hover:text-gray-100 dark:text-gray-500 dark:hover:text-gray-200"
-                                                    title="Edit"
-                                                >
-                                                    <Edit2 size={12} />
-                                                </button>
-                                            )}
-                                        </div>
-                                    </div>
-                                </div>
+                                    msg={msg}
+                                    isMe={isMe}
+                                    isEditing={isEditing}
+                                    isSelected={isSelected}
+                                    selectMode={selectMode}
+                                    canEdit={canEdit}
+                                    canDelete={!!onDelete}
+                                    wasEdited={wasEdited}
+                                    original={original}
+                                    other={other}
+                                    showImg={showImg}
+                                    editInputRef={editInputRef}
+                                    editText={editText}
+                                    onEditTextChange={setEditText}
+                                    onSaveEdit={saveEdit}
+                                    onCancelEdit={cancelEdit}
+                                    onStartEdit={startEdit}
+                                    onStartReply={setReplyingTo}
+                                    onDelete={handleDeleteMessage}
+                                    onToggleSelect={toggleSelect}
+                                    onLongPressStart={startLongPress}
+                                    onLongPressCancel={cancelLongPress}
+                                    onInitiateReplySwipe={() => setReplyingTo(msg)}
+                                    tickState={tickState}
+                                />
                             );
                         })}
                         <div ref={endRef} className="h-2" />
@@ -525,55 +499,79 @@ export default function DMPanel({
                 )}
             </div>
 
-            {/* COMPOSER */}
-            <div className="flex-none relative bg-white dark:bg-[#161b22]">
-                {replyingTo && (
-                    <div className="px-4 py-3 bg-gray-50 dark:bg-[#21262d] flex justify-between items-center">
-                        <div className="flex items-center gap-3 overflow-hidden">
-                            <div className="h-8 w-0.5 bg-gray-400 dark:bg-gray-600 rounded-full" />
-                            <div className="flex flex-col">
-                                <span className="text-[10px] font-medium text-gray-500 dark:text-gray-400">
-                                    Replying to {replyingTo.sender_id === currentUserId ? "yourself" : other.name}
-                                </span>
-                                <p className="text-xs text-gray-600 dark:text-gray-300 truncate italic">
-                                    "{replyingTo.content}"
-                                </p>
-                            </div>
+            {/* SELECTION ACTION BAR / COMPOSER */}
+            {selectMode ? (
+                <div className="flex-none relative bg-white dark:bg-[#161b22] border-t border-gray-100 dark:border-white/5">
+                    <div className="p-3 flex items-center gap-2">
+                        <button
+                            onClick={exitSelectMode}
+                            className="h-11 px-4 rounded-xl bg-gray-100 dark:bg-[#21262d] text-gray-700 dark:text-gray-200 text-[12px] font-semibold flex items-center gap-1.5 active:scale-95 transition-all"
+                        >
+                            Cancel
+                        </button>
+                        <div className="flex-1 text-center text-[11px] font-medium text-gray-500 dark:text-gray-400">
+                            {selectedIds.size} message{selectedIds.size === 1 ? "" : "s"} selected
                         </div>
                         <button
-                            onClick={() => setReplyingTo(null)}
-                            className="p-1.5 rounded-full hover:bg-gray-200 dark:hover:bg-[#30363d] transition-colors"
+                            onClick={deleteSelected}
+                            disabled={!onDelete}
+                            className="h-11 px-5 rounded-xl bg-rose-500 hover:bg-rose-600 text-white text-[12px] font-bold flex items-center gap-1.5 active:scale-95 transition-all disabled:opacity-50"
                         >
-                            <X className="h-4 w-4 text-gray-500 dark:text-gray-400" />
+                            <Trash2 size={14} />
+                            Delete
                         </button>
                     </div>
-                )}
-                <div className="p-3 flex items-center gap-2">
-                    <button
-                        onClick={() => setLauncherOpen(true)}
-                        aria-label="Send interaction"
-                        className="h-12 w-12 rounded-2xl bg-gray-100 dark:bg-[#21262d] text-gray-700 dark:text-gray-300 flex items-center justify-center hover:bg-gray-200 dark:hover:bg-[#30363d] active:scale-90 transition-all shrink-0"
-                    >
-                        <Plus className="h-5 w-5" />
-                    </button>
-                    <div className="relative flex-1">
-                        <Input
-                            value={input}
-                            placeholder="Type a message…"
-                            className="rounded-2xl h-12 bg-gray-50 dark:bg-[#21262d] border-0 px-5 text-sm focus-visible:ring-2 focus-visible:ring-gray-300 dark:focus-visible:ring-[#30363d] transition-all text-gray-800 dark:text-gray-200 placeholder:text-gray-400 dark:placeholder:text-gray-500"
-                            onChange={(e) => setInput(e.target.value)}
-                            onKeyDown={(e) => e.key === "Enter" && handleSendText()}
-                        />
-                    </div>
-                    <Button
-                        onClick={handleSendText}
-                        disabled={!input.trim()}
-                        className="h-12 w-12 rounded-2xl bg-gray-800 hover:bg-gray-900 dark:bg-[#21262d] dark:hover:bg-[#30363d] text-white transition-all active:scale-90 border-0"
-                    >
-                        <Send className="h-5 w-5" />
-                    </Button>
                 </div>
-            </div>
+            ) : (
+                <div className="flex-none relative bg-white dark:bg-[#161b22]">
+                    {replyingTo && (
+                        <div className="px-4 py-3 bg-gray-50 dark:bg-[#21262d] flex justify-between items-center">
+                            <div className="flex items-center gap-3 overflow-hidden">
+                                <div className="h-8 w-0.5 bg-gray-400 dark:bg-gray-600 rounded-full" />
+                                <div className="flex flex-col">
+                                    <span className="text-[10px] font-medium text-gray-500 dark:text-gray-400">
+                                        Replying to {replyingTo.sender_id === currentUserId ? "yourself" : other.name}
+                                    </span>
+                                    <p className="text-xs text-gray-600 dark:text-gray-300 truncate italic">
+                                        "{replyingTo.content}"
+                                    </p>
+                                </div>
+                            </div>
+                            <button
+                                onClick={() => setReplyingTo(null)}
+                                className="p-1.5 rounded-full hover:bg-gray-200 dark:hover:bg-[#30363d] transition-colors"
+                            >
+                                <X className="h-4 w-4 text-gray-500 dark:text-gray-400" />
+                            </button>
+                        </div>
+                    )}
+                    <div className="p-3 flex items-center gap-2">
+                        <button
+                            onClick={() => setLauncherOpen(true)}
+                            aria-label="Send interaction"
+                            className="h-12 w-12 rounded-2xl bg-gray-100 dark:bg-[#21262d] text-gray-700 dark:text-gray-300 flex items-center justify-center hover:bg-gray-200 dark:hover:bg-[#30363d] active:scale-90 transition-all shrink-0"
+                        >
+                            <Plus className="h-5 w-5" />
+                        </button>
+                        <div className="relative flex-1">
+                            <Input
+                                value={input}
+                                placeholder="Type a message…"
+                                className="rounded-2xl h-12 bg-gray-50 dark:bg-[#21262d] border-0 px-5 text-sm focus-visible:ring-2 focus-visible:ring-gray-300 dark:focus-visible:ring-[#30363d] transition-all text-gray-800 dark:text-gray-200 placeholder:text-gray-400 dark:placeholder:text-gray-500"
+                                onChange={(e) => setInput(e.target.value)}
+                                onKeyDown={(e) => e.key === "Enter" && handleSendText()}
+                            />
+                        </div>
+                        <Button
+                            onClick={handleSendText}
+                            disabled={!input.trim()}
+                            className="h-12 w-12 rounded-2xl bg-gray-800 hover:bg-gray-900 dark:bg-[#21262d] dark:hover:bg-[#30363d] text-white transition-all active:scale-90 border-0"
+                        >
+                            <Send className="h-5 w-5" />
+                        </Button>
+                    </div>
+                </div>
+            )}
 
             <InteractionLauncher
                 open={launcherOpen}
@@ -585,48 +583,6 @@ export default function DMPanel({
                 fetchRandomQuestion={fetchRandomQuestion}
                 fetchRandomChallenge={fetchRandomChallenge}
             />
-        </div>
-    );
-}
-
-// ── Edited original content panel ──────────────────────────────
-function EditedOriginal({
-    content, originalContent, isMe,
-}: {
-    content: string;
-    originalContent: string;
-    isMe: boolean;
-}) {
-    const [open, setOpen] = useState(false);
-    if (content === originalContent) return null;
-    return (
-        <div className="mb-1">
-            <button
-                onClick={(e) => { e.stopPropagation(); setOpen((v) => !v); }}
-                className={cn(
-                    "text-[9.5px] font-semibold italic underline-offset-2 hover:underline",
-                    isMe
-                        ? "text-white/70 hover:text-white"
-                        : "text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200"
-                )}
-            >
-                {open ? "Hide original" : "See original"}
-            </button>
-            {open && (
-                <div className={cn(
-                    "mt-1 p-2 rounded-lg text-[11px] opacity-80",
-                    isMe
-                        ? "bg-white/10 text-white/80"
-                        : "bg-gray-50 dark:bg-[#21262d] text-gray-600 dark:text-gray-400"
-                )}>
-                    <p className="text-[9px] font-semibold uppercase tracking-wider opacity-70 mb-0.5">
-                        Original
-                    </p>
-                    <p className="whitespace-pre-wrap line-through opacity-70">
-                        {originalContent}
-                    </p>
-                </div>
-            )}
         </div>
     );
 }

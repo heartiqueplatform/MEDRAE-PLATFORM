@@ -6,6 +6,29 @@ import { haptic } from "@/lib/haptics";
 import type { PersonalInteraction, InteractionType } from "./types";
 import { INTERACTION_CONFIG } from "./interactionConfig";
 
+// ── SMART THEME-AWARE BUTTON CLASSES ───────────────────────────
+// Primary: deep slate in light mode, elevated glass in dark mode.
+// Never pure black in light, never pure white in dark.
+const BTN_PRIMARY =
+    "h-9 rounded-lg text-[12px] font-semibold transition-all active:scale-95 disabled:opacity-50 " +
+    "bg-slate-900 text-white hover:bg-slate-800 " +
+    "dark:bg-white/10 dark:text-white dark:hover:bg-white/15 " +
+    "dark:ring-1 dark:ring-white/10";
+
+const BTN_SECONDARY =
+    "h-9 px-4 rounded-lg text-[12px] font-semibold transition-all active:scale-95 disabled:opacity-50 " +
+    "bg-gray-100 text-gray-700 hover:bg-gray-200 " +
+    "dark:bg-white/5 dark:text-gray-200 dark:hover:bg-white/10 " +
+    "dark:ring-1 dark:ring-white/10";
+
+// Selected option (question / challenge answer rows)
+const OPTION_SELECTED =
+    "bg-primary text-primary-foreground font-semibold shadow-sm";
+
+const OPTION_IDLE =
+    "bg-gray-50 text-gray-700 hover:bg-gray-100 " +
+    "dark:bg-white/5 dark:text-gray-300 dark:hover:bg-white/10";
+
 interface Props {
     interaction: PersonalInteraction;
     currentUserId: string;
@@ -39,11 +62,6 @@ export default function InteractionCard({
 
     const cfg = INTERACTION_CONFIG[interaction.type];
     const isMine = interaction.sender_id === currentUserId;
-    // SAFETY NET: if the current user did NOT send this interaction, they must
-    // be the recipient — regardless of whether `recipient_id` matches the
-    // currentUserId (which can fail if currentUserId is stale, or if the
-    // recipient_id was written wrong). This guarantees the recipient sees
-    // the answer UI on Question / Challenge cards instead of "Waiting…".
     const isRecipient = !isMine;
     const responded = !!interaction.response;
     const accent = CARD_ACCENT[interaction.type] || "from-gray-400 to-gray-600";
@@ -52,7 +70,6 @@ export default function InteractionCard({
         ? interaction.payload.note
         : null;
 
-    // Diagnostic — enable with: window.__DM_DEBUG__ = true
     if (typeof window !== "undefined" && (window as any).__DM_DEBUG__) {
         console.log("[InteractionCard]", {
             type: interaction.type,
@@ -154,7 +171,6 @@ interface BodyProps {
 function TypeBody({ interaction, isRecipient, responded, busy, note, onSubmit }: BodyProps) {
     const { type, payload, response } = interaction;
 
-    // ── QUESTION ──────────────────────────────────────────────
     if (type === "question") {
         return (
             <QuestionBody
@@ -169,7 +185,6 @@ function TypeBody({ interaction, isRecipient, responded, busy, note, onSubmit }:
         );
     }
 
-    // ── CHALLENGE ─────────────────────────────────────────────
     if (type === "challenge") {
         return (
             <ChallengeBody
@@ -184,7 +199,6 @@ function TypeBody({ interaction, isRecipient, responded, busy, note, onSubmit }:
         );
     }
 
-    // ── TEMPLATE-DRIVEN TYPES ─────────────────────────────────
     const payloadTitle = typeof payload?.title === "string" ? payload.title : null;
     const payloadBody = typeof payload?.body === "string" ? payload.body : null;
 
@@ -194,7 +208,6 @@ function TypeBody({ interaction, isRecipient, responded, busy, note, onSubmit }:
         </p>
     ) : null;
 
-    // ── ASK ME ────────────────────────────────────────────────
     if (type === "ask_me") {
         return (
             <div className="space-y-2">
@@ -222,7 +235,6 @@ function TypeBody({ interaction, isRecipient, responded, busy, note, onSubmit }:
         );
     }
 
-    // ── MAKE A PLAN ───────────────────────────────────────────
     if (type === "make_a_plan") {
         const date = payload?.date as string | undefined;
         const time = payload?.time as string | undefined;
@@ -266,7 +278,6 @@ function TypeBody({ interaction, isRecipient, responded, busy, note, onSubmit }:
         );
     }
 
-    // ── THIS OR THAT ──────────────────────────────────────────
     if (type === "this_or_that") {
         const optionA = String(payload?.optionA ?? "Option A");
         const optionB = String(payload?.optionB ?? "Option B");
@@ -304,7 +315,6 @@ function TypeBody({ interaction, isRecipient, responded, busy, note, onSubmit }:
         );
     }
 
-    // ── SIMPLE TYPES (Appreciate, Surprise, Sedate, Confess, Remember, Cheer Up) ──
     return (
         <div className="space-y-2">
             {payloadTitle && (
@@ -373,7 +383,7 @@ function QuestionBody({
                                         ? "bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-semibold"
                                         : isPicked
                                             ? "bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-300 line-through"
-                                            : "bg-gray-50 dark:bg-[#21262d] text-gray-500 dark:text-gray-400"
+                                            : "bg-gray-50 dark:bg-white/5 text-gray-500 dark:text-gray-400"
                                 )}
                             >
                                 <span className="font-bold w-3">{o.key}</span>
@@ -415,12 +425,11 @@ function QuestionBody({
                                 key={o.key}
                                 className={cn(
                                     "px-3 py-2 rounded-lg text-[11.5px] flex items-center gap-2",
-                                    // Right answer is highlighted green
                                     isRight
                                         ? "bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-semibold"
                                         : isPicked
                                             ? "bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-300 line-through"
-                                            : "bg-gray-50 dark:bg-[#21262d] text-gray-500 dark:text-gray-400"
+                                            : "bg-gray-50 dark:bg-white/5 text-gray-500 dark:text-gray-400"
                                 )}
                             >
                                 <span className="font-bold w-3">{o.key}</span>
@@ -440,7 +449,7 @@ function QuestionBody({
                     {isCorrect ? "They got it right ✓" : `They picked ${recipientAnswer} — correct answer is ${correct}`}
                 </div>
                 {explanation && (
-                    <div className="rounded-lg bg-gray-50 dark:bg-[#21262d] px-3 py-2">
+                    <div className="rounded-lg bg-gray-50 dark:bg-white/5 px-3 py-2">
                         <p className="text-[9.5px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1">
                             Explanation
                         </p>
@@ -468,9 +477,7 @@ function QuestionBody({
                             disabled={busy}
                             className={cn(
                                 "w-full text-left px-3 py-2 rounded-lg text-[11.5px] flex items-center gap-2 transition-all",
-                                selected === o.key
-                                    ? "bg-gray-900 dark:bg-white text-white dark:text-[#161b22] font-semibold"
-                                    : "bg-gray-50 dark:bg-[#21262d] text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-[#30363d]"
+                                selected === o.key ? OPTION_SELECTED : OPTION_IDLE
                             )}
                         >
                             <span className="font-bold w-3">{o.key}</span>
@@ -487,7 +494,7 @@ function QuestionBody({
                         });
                     }}
                     disabled={busy || !selected}
-                    className="w-full h-9 rounded-lg bg-gray-800 dark:bg-[#21262d] text-white text-[12px] font-semibold disabled:opacity-50 hover:bg-gray-900 dark:hover:bg-[#30363d] active:scale-95 transition-all"
+                    className={`w-full ${BTN_PRIMARY}`}
                 >
                     Submit answer
                 </button>
@@ -629,9 +636,7 @@ function ChallengeBody({
                         disabled={busy}
                         className={cn(
                             "w-full text-left px-3 py-2 rounded-lg text-[11.5px] flex items-center gap-2 transition-all",
-                            chosen === o.key
-                                ? "bg-gray-900 dark:bg-white text-white dark:text-[#161b22] font-semibold"
-                                : "bg-gray-50 dark:bg-[#21262d] text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-[#30363d]"
+                            chosen === o.key ? OPTION_SELECTED : OPTION_IDLE
                         )}
                     >
                         <span className="font-bold w-3">{o.key}</span>
@@ -642,7 +647,7 @@ function ChallengeBody({
             <button
                 onClick={next}
                 disabled={busy || !chosen}
-                className="w-full h-9 rounded-lg bg-gray-800 dark:bg-[#21262d] text-white text-[12px] font-semibold disabled:opacity-50 hover:bg-gray-900 dark:hover:bg-[#30363d] active:scale-95 transition-all"
+                className={`w-full ${BTN_PRIMARY}`}
             >
                 {current + 1 >= questions.length ? "Finish" : "Next"}
             </button>
@@ -667,7 +672,7 @@ function AnswerBox({
                 value={val}
                 onChange={(e) => setVal(e.target.value)}
                 placeholder={placeholder}
-                className="flex-1 h-9 px-3 rounded-lg bg-gray-100 dark:bg-[#21262d] text-[12.5px] text-gray-800 dark:text-gray-200 placeholder:text-gray-400 dark:placeholder:text-gray-500 border-0 outline-none focus:ring-2 focus:ring-gray-300 dark:focus:ring-[#30363d]"
+                className="flex-1 h-9 px-3 rounded-lg bg-gray-100 dark:bg-white/5 text-[12.5px] text-gray-800 dark:text-gray-200 placeholder:text-gray-400 dark:placeholder:text-gray-500 border-0 outline-none focus:ring-2 focus:ring-gray-300 dark:focus:ring-white/20"
                 onKeyDown={(e) => {
                     if (e.key === "Enter" && val.trim()) onSubmit(val.trim());
                 }}
@@ -675,7 +680,7 @@ function AnswerBox({
             <button
                 onClick={() => val.trim() && onSubmit(val.trim())}
                 disabled={busy || !val.trim()}
-                className="h-9 px-3 rounded-lg bg-gray-800 dark:bg-[#21262d] text-white text-[12px] font-semibold disabled:opacity-50 hover:bg-gray-900 dark:hover:bg-[#30363d] active:scale-95 transition-all"
+                className={`px-3 ${BTN_PRIMARY}`}
             >
                 Send
             </button>
@@ -691,10 +696,8 @@ function ActionBtn({
             onClick={onClick}
             disabled={disabled}
             className={cn(
-                "h-9 px-4 rounded-lg text-[12px] font-semibold flex items-center gap-1.5 disabled:opacity-50 active:scale-95 transition-all",
-                primary
-                    ? "bg-gray-800 dark:bg-[#21262d] text-white hover:bg-gray-900 dark:hover:bg-[#30363d]"
-                    : "bg-gray-100 dark:bg-[#21262d] text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-[#30363d]"
+                "flex items-center gap-1.5",
+                primary ? BTN_PRIMARY : BTN_SECONDARY
             )}
         >
             {children}
@@ -707,7 +710,7 @@ function ChoiceButton({ label, onClick, disabled }: { label: string; onClick: ()
         <button
             onClick={onClick}
             disabled={disabled}
-            className="h-11 px-3 rounded-xl bg-gray-100 dark:bg-[#21262d] text-[12px] font-semibold text-gray-800 dark:text-gray-200 hover:bg-gray-200 dark:hover:bg-[#30363d] active:scale-95 transition-all truncate disabled:opacity-50"
+            className="h-11 px-3 rounded-xl text-[12px] font-semibold truncate transition-all active:scale-95 disabled:opacity-50 bg-gray-100 text-gray-800 hover:bg-gray-200 dark:bg-white/5 dark:text-gray-200 dark:hover:bg-white/10 dark:ring-1 dark:ring-white/10"
         >
             {label}
         </button>
@@ -720,8 +723,8 @@ function Choice({ option, chosen }: { option: string; chosen: boolean }) {
             className={cn(
                 "h-11 px-3 rounded-xl flex items-center justify-center text-[12px] font-semibold truncate",
                 chosen
-                    ? "bg-emerald-500 text-white ring-2 ring-emerald-300"
-                    : "bg-gray-100 dark:bg-[#21262d] text-gray-500 dark:text-gray-400"
+                    ? "bg-primary text-primary-foreground ring-2 ring-primary/30"
+                    : "bg-gray-100 dark:bg-white/5 text-gray-500 dark:text-gray-400"
             )}
         >
             {chosen && <Check size={14} className="mr-1" />}

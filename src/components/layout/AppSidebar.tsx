@@ -542,14 +542,14 @@ export function AppSidebar({ userRole: propUserRole }: AppSidebarProps) {
         url: "/workbench",
         icon: Briefcase,
         iconTone: "finance" as IconTone,
-        badge: "New",
+
       },
     ];
     if (isLearner) {
       base.push(
         { title: "Nursing Curriculum", url: "/nursing", icon: BookOpenCheck, iconTone: "learning" as IconTone },
         { title: "Feed Page", url: "/feed", icon: Newspaper, iconTone: "content" as IconTone },
-        { title: " Medspite Scroll", url: "/neldes", icon: Play, iconTone: "media" as IconTone, badge: "New" },
+        { title: " Medspite Scroll", url: "/neldes", icon: Play, iconTone: "media" as IconTone, },
         { title: "Clinical Challenge", url: "/challenge", icon: Swords, iconTone: "practice" as IconTone },
         { title: "Mistakes", url: "/my-mistakes", icon: AlertCircle, iconTone: "alert" as IconTone, badge: mistakeCount > 0 ? mistakeCount : undefined },
       );
@@ -640,7 +640,7 @@ export function AppSidebar({ userRole: propUserRole }: AppSidebarProps) {
         url: "/last-minute",
         icon: Zap,
         iconTone: "alert" as IconTone,
-        badge: "New",
+
       },
       {
         title: "NCK Progress",
@@ -674,7 +674,7 @@ export function AppSidebar({ userRole: propUserRole }: AppSidebarProps) {
         url: "/assessments",
         icon: Brain,
         iconTone: "practice" as IconTone,
-        badge: "New",
+
       });
     }
 
@@ -746,7 +746,7 @@ export function AppSidebar({ userRole: propUserRole }: AppSidebarProps) {
         url: "/grouppay",
         icon: Users,
         iconTone: "practice" as IconTone,
-        badge: "New",
+
       });
     }
 
@@ -761,7 +761,7 @@ export function AppSidebar({ userRole: propUserRole }: AppSidebarProps) {
     : earnAsYouStudyItems;
 
   return (
-    <Sidebar className="fixed top-0 left-0 h-full z-[999] bg-background border-0 shadow-none transition-transform duration-300 w-[340px] overflow-y-auto no-scrollbar">
+    <Sidebar className="fixed top-0 left-0 h-full z-[999] bg-white dark:bg-background border-0 shadow-none transition-transform duration-300 w-[260px] overflow-y-auto no-scrollbar">
       {/* Header */}
       <div className="px-4 pt-4 pb-3">
         <div className="flex items-center gap-2.5">
@@ -967,22 +967,7 @@ export function AppSidebar({ userRole: propUserRole }: AppSidebarProps) {
         </p>
 
         <div className="mt-4 flex items-center justify-center gap-2.5 flex-wrap">
-          <a href="https://medrae-nursing.vercel.app/" target="_blank" rel="noopener noreferrer" aria-label="MEDRAE Nursing Website"
-            className="group flex h-8 w-8 items-center justify-center rounded-full overflow-hidden bg-white dark:bg-slate-900 ring-1 ring-slate-200 dark:ring-slate-700 transition-transform hover:scale-110 active:scale-95">
-            <svg viewBox="0 0 192 192" xmlns="http://www.w3.org/2000/svg" className="h-full w-full" aria-hidden="true">
-              <rect x="0" y="0" width="192" height="192" rx="35" fill="#FFFFFF" />
-              <path d="M96 169 C91 165 31 116 20 91 C8 64 23 38 48 32 C67 27 84 35 96 50 C108 35 125 27 144 32 C169 38 184 64 172 91 C161 116 101 165 96 169 Z" fill="#FF1F1F" />
-              <path d="M44 82 L96 63 L150 82 L96 101 Z" fill="#FFFFFF" />
-              <path d="M62 88 V105 C62 111 77 119 96 122 C115 119 130 111 130 105 V88 L96 101 Z" fill="#FFFFFF" />
-              <path d="M62 91 V105 C62 111 77 119 96 122 C115 119 130 111 130 105 V91" fill="none" stroke="#FF1F1F" strokeWidth="3" strokeLinecap="round" />
-              <path d="M96 82 V101" stroke="#FF1F1F" strokeWidth="2.5" />
-              <circle cx="94" cy="82" r="3.5" fill="#FF1F1F" />
-              <path d="M94 82 C86 86 75 88 63 89" fill="none" stroke="#FF1F1F" strokeWidth="2" />
-              <path d="M63 89 C61 94 61 98 61 103" fill="none" stroke="#FFFFFF" strokeWidth="2.5" strokeLinecap="round" />
-              <circle cx="61" cy="105" r="4" fill="#FFFFFF" />
-              <path d="M57 108 L65 108 L67 122 C63 124 59 124 55 122 Z" fill="#FFFFFF" />
-            </svg>
-          </a>
+
           <a href="https://wa.me/254704473503" target="_blank" rel="noopener noreferrer" aria-label="WhatsApp"
             className="group flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-green-500 to-green-600 transition-transform hover:scale-110 active:scale-95">
             <svg viewBox="0 0 24 24" fill="currentColor" className="h-4 w-4 text-white">
@@ -1001,12 +986,7 @@ export function AppSidebar({ userRole: propUserRole }: AppSidebarProps) {
               <path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zM12 0C8.741 0 8.333.014 7.053.072 2.695.272.273 2.69.073 7.052.014 8.333 0 8.741 0 12c0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98C8.333 23.986 8.741 24 12 24c3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98C15.668.014 15.259 0 12 0zm0 5.838a6.162 6.162 0 1 0 0 12.324 6.162 6.162 0 0 0 0-12.324zM12 16a4 4 0 1 1 0-8 4 4 0 0 1 0 8zm6.406-11.845a1.44 1.44 0 1 0 0 2.881 1.44 1.44 0 0 0 0-2.881z" />
             </svg>
           </a>
-          <a href="https://x.com/medraenursing" target="_blank" rel="noopener noreferrer" aria-label="X"
-            className="group flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-slate-700 to-black transition-transform hover:scale-110 active:scale-95">
-            <svg viewBox="0 0 24 24" fill="currentColor" className="h-3.5 w-3.5 text-white">
-              <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
-            </svg>
-          </a>
+
           <a href="https://youtube.com/@medraenursing" target="_blank" rel="noopener noreferrer" aria-label="YouTube"
             className="group flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-red-500 to-red-700 transition-transform hover:scale-110 active:scale-95">
             <svg viewBox="0 0 24 24" fill="currentColor" className="h-4 w-4 text-white">

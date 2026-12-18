@@ -50,6 +50,8 @@ import { useReferralOverlayTrigger } from "@/hooks/useReferralOverlayTrigger";
 import AIChatWidget from "@/components/AIChatWidget";
 import StreakCandleWelcome from "@/components/FloatingStreakCandle";
 
+// ✅ add at the top with the other eager imports:
+import ListenPage from "@/pages/ListenPage";
 // ─────────────────────────────────────────────────────────────
 // IMPORTS — auth guards + LandingGate (stay eager — shell)
 // ─────────────────────────────────────────────────────────────
@@ -144,7 +146,7 @@ const TermsPage = lazy(RI.TermsImport);
 const PrivacyPolicyPage = lazy(RI.PrivacyPolicyImport);
 const ChallengePage = lazy(RI.ChallengeImport);
 const AdminPodcastTest = lazy(RI.AdminPodcastTestImport);
-const ListenPage = lazy(RI.ListenPageImport);
+
 
 // Survival hub
 const SurvivalLayout = lazy(RI.SurvivalLayoutImport);
@@ -790,16 +792,7 @@ const AppContent = () => {
                               <Route path="/dashboard/staff" element={<StaffDashboard />} />
                               <Route path="/analytics" element={<StudentAnalyticsPage />} />
 
-                              <Route
-                                path="/listen"
-                                element={
-                                  <Suspense
-                                    fallback={<div className="fixed inset-0 bg-[#0d1117]" />}
-                                  >
-                                    <ListenPage />
-                                  </Suspense>
-                                }
-                              />
+
 
                               <Route path="/menu" element={<MenuPage />} />
                               <Route path="/ai-assistant" element={<AIAssistant />} />
@@ -860,6 +853,15 @@ const AppContent = () => {
                             <Route path="/medtube" element={<PrivateRoute><MedTube /></PrivateRoute>} />
                             <Route path="/quiz" element={<PrivateRoute><QuizPage /></PrivateRoute>} />
                             <Route path="/Medrae-quizzes" element={<PrivateRoute><MedraeQuizzes /></PrivateRoute>} />
+
+                            <Route
+                              path="/listen"
+                              element={
+                                <PrivateRoute>
+                                  <ListenPage />
+                                </PrivateRoute>
+                              }
+                            />
                             <Route path="/nsc/achievements" element={<PrivateRoute><NscAchievementsPage /></PrivateRoute>} />
                             <Route path="/nsc" element={<PrivateRoute><NscDashboardPage /></PrivateRoute>} />
                             <Route path="/nsc/onboarding" element={<PrivateRoute><NscOnboardingPage /></PrivateRoute>} />

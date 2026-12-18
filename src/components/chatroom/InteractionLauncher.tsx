@@ -1,8 +1,7 @@
 // src/components/chatroom/InteractionLauncher.tsx
 // ─────────────────────────────────────────────────────────────
 // Centered modal for picking an interaction type + template.
-// Uses the app's shared CenteredModal (mobile sheet + desktop card).
-//   • Surprise me: one-tap send, random quick type + random template
+//   • Surprise me: one-tap send, random quick type + template
 //   • Question / Challenge: fetch from bank → send immediately
 //   • Other 9 types: template picker → configure → send
 // ─────────────────────────────────────────────────────────────
@@ -19,6 +18,39 @@ import {
 } from "./interactionConfig";
 import type { QuestionSnapshot, ChallengeSnapshot } from "./dmHooks";
 
+// ── SHARED STYLES ─────────────────────────────────────────────
+const BTN_PRIMARY =
+    "h-11 rounded-xl text-[12.5px] font-semibold flex items-center justify-center gap-2 " +
+    "transition-all active:scale-[0.98] disabled:opacity-50 " +
+    "bg-primary text-primary-foreground hover:bg-primary/90 " +
+    "dark:bg-white/10 dark:text-white dark:hover:bg-white/15 " +
+    "dark:ring-1 dark:ring-white/10";
+
+const BTN_GHOST =
+    "inline-flex items-center gap-1 h-7 px-2.5 rounded-lg text-[11.5px] font-semibold " +
+    "transition-colors active:scale-95 " +
+    "bg-slate-100 text-slate-600 hover:bg-slate-200 " +
+    "dark:bg-white/[0.06] dark:text-slate-300 dark:hover:bg-white/[0.1]";
+
+const INPUT_CLASS =
+    "w-full px-3 rounded-lg text-[12.5px] border-0 outline-none " +
+    "bg-slate-100 text-slate-800 placeholder:text-slate-400 " +
+    "focus:ring-2 focus:ring-slate-300 " +
+    "dark:bg-white/[0.06] dark:text-slate-200 dark:placeholder:text-slate-500 " +
+    "dark:focus:ring-white/[0.1]";
+
+const CARD_TILE =
+    "w-full text-left p-3 rounded-xl border transition-all active:scale-[0.98] " +
+    "border-slate-100 dark:border-white/[0.06] " +
+    "hover:bg-slate-50 dark:hover:bg-white/[0.04]";
+
+const SEGMENT_ACTIVE =
+    "bg-white text-slate-900 shadow-sm " +
+    "dark:bg-white/10 dark:text-white dark:ring-1 dark:ring-white/10";
+
+const SEGMENT_IDLE = "text-slate-500 dark:text-slate-400";
+
+// ── TYPES ─────────────────────────────────────────────────────
 interface Props {
     open: boolean;
     onClose: () => void;
@@ -37,27 +69,16 @@ interface Props {
     fetchRandomChallenge: () => Promise<ChallengeSnapshot | null>;
 }
 
-/**
- * Pick the best default mode for a type.
- * If the type has meaningful createFields (e.g. Make a Plan's date/time/location,
- * or This or That's options), default to "create" so the user immediately sees
- * those fields — otherwise default to "quick" (one tap) if supported, else
- * "personalize", else "create".
- */
+/** Best default mode: create if fields exist, else quick, else personalize. */
 function defaultModeFor(type: InteractionType): InteractionMode {
     const cfg = INTERACTION_CONFIG[type];
-    // 1. If createFields exist and "create" mode is supported → default to create
-    if (cfg.createFields && cfg.createFields.length > 0 && cfg.modes.includes("create")) {
-        return "create";
-    }
-    // 2. Otherwise prefer quick for one-tap experience
+    if (cfg.createFields?.length && cfg.modes.includes("create")) return "create";
     if (cfg.modes.includes("quick")) return "quick";
-    // 3. Fall through to personalize
     if (cfg.modes.includes("personalize")) return "personalize";
-    // 4. Last resort — create
     return "create";
 }
 
+// ── COMPONENT ─────────────────────────────────────────────────
 export default function InteractionLauncher({
     open, onClose, templates,
     onSend, onSendQuestion, onSendChallenge,
@@ -73,10 +94,10 @@ export default function InteractionLauncher({
 
     const templatesByType = useMemo(() => {
         const map = new Map<InteractionType, InteractionTemplate[]>();
-        templates.forEach((t) => {
+        for (const t of templates) {
             if (!map.has(t.type)) map.set(t.type, []);
             map.get(t.type)!.push(t);
-        });
+        }
         return map;
     }, [templates]);
 
@@ -92,11 +113,13 @@ export default function InteractionLauncher({
 
     const handleClose = () => { reset(); onClose(); };
 
-    // ── Surprise me: one tap ──────────────────────────────────
+    // ── ACTIONS ───────────────────────────────────────────────
     const surpriseMe = () => {
-        const eligible = SURPRISE_ME_TYPES.flatMap((t) => templatesByType.get(t) || []);
-        const active = eligible.filter((t) => t.is_active);
-        if (active.length === 0) return;
+        const active = SURPRISE_ME_TYPES
+            .flatMap((t) => templatesByType.get(t) || [])
+            .filter((t) => t.is_active);
+        if (!active.length) return;
+
         const t = active[Math.floor(Math.random() * active.length)];
         try { haptic(20); } catch { }
         onSend({
@@ -108,7 +131,6 @@ export default function InteractionLauncher({
         handleClose();
     };
 
-    // ── Question: fetch + send ────────────────────────────────
     const handleQuestionTap = async () => {
         if (busy) return;
         setBusy(true);
@@ -129,7 +151,6 @@ export default function InteractionLauncher({
         }
     };
 
-    // ── Challenge: fetch 10 questions + send ──────────────────
     const handleChallengeTap = async () => {
         if (busy) return;
         setBusy(true);
@@ -166,7 +187,7 @@ export default function InteractionLauncher({
 
     const pickTemplate = (t: InteractionTemplate) => {
         setPickedTemplate(t);
-        setMode(defaultModeFor(t.type));   // ← NEW: picks "create" for Make a Plan / This or That
+        setMode(defaultModeFor(t.type));
         setNote("");
         setFields({});
     };
@@ -176,15 +197,15 @@ export default function InteractionLauncher({
         setBusy(true);
         try {
             const cleanFields: Record<string, string> = {};
-            Object.entries(fields).forEach(([k, v]) => {
+            for (const [k, v] of Object.entries(fields)) {
                 if (typeof v === "string" && v.trim()) cleanFields[k] = v.trim();
-            });
+            }
             onSend({
                 type: pickedType,
                 templateId: pickedTemplate.id,
                 templatePayload: pickedTemplate.payload || {},
                 mode,
-                userFields: Object.keys(cleanFields).length > 0 ? cleanFields : undefined,
+                userFields: Object.keys(cleanFields).length ? cleanFields : undefined,
                 note: note.trim() || undefined,
             });
             try { haptic(30); } catch { }
@@ -194,13 +215,13 @@ export default function InteractionLauncher({
         }
     };
 
-    // Header title adapts per step
-    const headerTitle = pickedType
-        ? INTERACTION_CONFIG[pickedType].label
-        : "Send an interaction";
+    // ── HEADER ────────────────────────────────────────────────
+    const headerTitle = pickedType ? INTERACTION_CONFIG[pickedType].label : "Send an interaction";
     const headerSubtitle = pickedType
         ? INTERACTION_CONFIG[pickedType].description
         : "Pick a type — ready-made cards inside";
+
+    const availableTemplates = pickedType ? (templatesByType.get(pickedType) || []) : [];
 
     return (
         <CenteredModal
@@ -212,12 +233,11 @@ export default function InteractionLauncher({
             maxHeight="88vh"
             locked={busy}
         >
-            {/* Back button — only when a type is picked */}
             {pickedType && (
                 <div className="px-4 pb-2">
                     <button
                         onClick={() => { setPickedType(null); setPickedTemplate(null); }}
-                        className="inline-flex items-center gap-1 h-7 px-2.5 rounded-lg bg-slate-100 dark:bg-white/[0.06] text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-white/[0.1] text-[11.5px] font-semibold transition-colors active:scale-95"
+                        className={BTN_GHOST}
                     >
                         <ChevronLeft size={13} />
                         All types
@@ -248,6 +268,7 @@ export default function InteractionLauncher({
                                 const isBank = cfg.source === "bank";
                                 const hasTemplates = (templatesByType.get(type)?.length || 0) > 0;
                                 const disabled = (!isBank && !hasTemplates) || busy;
+
                                 return (
                                     <button
                                         key={type}
@@ -285,17 +306,13 @@ export default function InteractionLauncher({
                 {/* ── STEP 2: TEMPLATE PICKER ───────────────────── */}
                 {pickedType && !pickedTemplate && (
                     <div className="space-y-2">
-                        {(templatesByType.get(pickedType) || []).length === 0 && (
+                        {availableTemplates.length === 0 && (
                             <p className="text-[11px] text-slate-400 dark:text-slate-500 text-center py-8">
                                 No templates available for this type yet.
                             </p>
                         )}
-                        {(templatesByType.get(pickedType) || []).map((t) => (
-                            <button
-                                key={t.id}
-                                onClick={() => pickTemplate(t)}
-                                className="w-full text-left p-3 rounded-xl border border-slate-100 dark:border-white/[0.06] hover:bg-slate-50 dark:hover:bg-white/[0.04] active:scale-[0.98] transition-all"
-                            >
+                        {availableTemplates.map((t) => (
+                            <button key={t.id} onClick={() => pickTemplate(t)} className={CARD_TILE}>
                                 <p className="text-[12.5px] font-bold text-slate-800 dark:text-slate-200">
                                     {t.title}
                                 </p>
@@ -327,9 +344,7 @@ export default function InteractionLauncher({
                                         onClick={() => setMode(m)}
                                         className={cn(
                                             "flex-1 h-8 rounded-lg text-[11.5px] font-semibold transition-all",
-                                            mode === m
-                                                ? "bg-white dark:bg-[#161b22] text-slate-900 dark:text-white shadow-sm"
-                                                : "text-slate-500 dark:text-slate-400"
+                                            mode === m ? SEGMENT_ACTIVE : SEGMENT_IDLE
                                         )}
                                     >
                                         {m === "quick" ? "Quick" : m === "personalize" ? "Add note" : "Customize"}
@@ -349,7 +364,7 @@ export default function InteractionLauncher({
                                     placeholder="Add a short personal note…"
                                     rows={2}
                                     maxLength={200}
-                                    className="w-full px-3 py-2 rounded-lg bg-slate-100 dark:bg-white/[0.06] text-[12.5px] text-slate-800 dark:text-slate-200 placeholder:text-slate-400 dark:placeholder:text-slate-500 border-0 outline-none resize-none focus:ring-2 focus:ring-slate-300 dark:focus:ring-white/[0.1]"
+                                    className={cn(INPUT_CLASS, "py-2 resize-none")}
                                 />
                             </div>
                         )}
@@ -366,7 +381,7 @@ export default function InteractionLauncher({
                                             value={fields[f.key] || ""}
                                             onChange={(e) => setFields((p) => ({ ...p, [f.key]: e.target.value }))}
                                             placeholder={f.placeholder}
-                                            className="w-full h-9 px-3 rounded-lg bg-slate-100 dark:bg-white/[0.06] text-[12.5px] text-slate-800 dark:text-slate-200 placeholder:text-slate-400 dark:placeholder:text-slate-500 border-0 outline-none focus:ring-2 focus:ring-slate-300 dark:focus:ring-white/[0.1]"
+                                            className={cn(INPUT_CLASS, "h-9")}
                                         />
                                     </div>
                                 ))}
@@ -376,7 +391,7 @@ export default function InteractionLauncher({
                         <button
                             onClick={submit}
                             disabled={busy}
-                            className="w-full h-11 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-[12.5px] font-semibold flex items-center justify-center gap-2 hover:opacity-95 active:scale-[0.98] transition-all disabled:opacity-50"
+                            className={cn(BTN_PRIMARY, "w-full")}
                         >
                             <Send size={14} /> Send
                         </button>

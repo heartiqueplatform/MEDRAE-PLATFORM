@@ -669,7 +669,7 @@ export function MobileDrawer({ userRole: propUserRole, isOpen, setIsOpen, onInte
                 url: "/last-minute",
                 icon: Zap,
                 iconTone: "alert" as IconTone,
-                badge: "New",
+
             },
             { title: "NCK Progress", url: "/progress", icon: TrendingUp, iconTone: "progress" as IconTone },
             { title: "Proctorium (Dijiproctor styl) ", url: "/simulation/candidate", icon: PlayFilledIcon, iconTone: "practice" as IconTone },
@@ -686,7 +686,7 @@ export function MobileDrawer({ userRole: propUserRole, isOpen, setIsOpen, onInte
                 url: "/workbench",
                 icon: Briefcase,
                 iconTone: "finance" as IconTone,
-                badge: "New",
+
             },
         ];
 
@@ -694,7 +694,7 @@ export function MobileDrawer({ userRole: propUserRole, isOpen, setIsOpen, onInte
             mainItems.push(
                 { title: "Nursing Curriculum", url: "/nursing", icon: BookOpenCheck, iconTone: "learning" as IconTone },
                 { title: "Feed", url: "/feed", icon: Newspaper, iconTone: "content" as IconTone },
-                { title: " Medspite Scroll", url: "/neldes", icon: Play, iconTone: "media" as IconTone, badge: "New" },
+                { title: " Medspite Scroll", url: "/neldes", icon: Play, iconTone: "media" as IconTone, },
                 { title: "Clinical Challenge", url: "/challenge", icon: Swords, iconTone: "practice" as IconTone },
                 {
                     title: "Mistakes",
@@ -891,7 +891,7 @@ export function MobileDrawer({ userRole: propUserRole, isOpen, setIsOpen, onInte
                 url: "/grouppay",
                 icon: Users,
                 iconTone: "practice" as IconTone,
-                badge: "New",
+
             });
         }
 

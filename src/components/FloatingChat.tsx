@@ -122,6 +122,7 @@ export default function FloatingChat({
     window.addEventListener("open-dm-user", handler);
     return () => window.removeEventListener("open-dm-user", handler);
   }, [currentUserId]);
+
   // Mount-time pending DM check — if ProfileMessageButton was tapped while
   // the chat overlay was closed, the open-dm-user event fired before this
   // component mounted. Pick up the buffered request here.
@@ -152,6 +153,7 @@ export default function FloatingChat({
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
   if (!currentUserId) {
     return (
       <div className="flex h-full w-full items-center justify-center bg-white dark:bg-[#161b22]">
@@ -170,9 +172,9 @@ export default function FloatingChat({
   const isFullscreenDesktop = isDesktop && desktopMode === "fullscreen";
   const isFloatingDesktop = isDesktop && desktopMode === "floating";
 
-  // IMPORTANT: showingDM no longer requires activeThreadSummary to be
-  // present — while the thread is being created, DMPanel renders a
-  // loading skeleton (controlled by its own `loading` prop).
+  // showingDM no longer requires activeThreadSummary to be present —
+  // while the thread is being created, DMPanel renders a loading skeleton
+  // (controlled by its own `loading` prop).
   const showingDM = paneKind === "dm";
   const showingUnit = paneKind === "unit" && !!data.activeUnit;
 
@@ -308,7 +310,7 @@ export default function FloatingChat({
             <DMPanel
               thread={activeThreadSummary}
               timeline={activeTimeline}
-              loading={!activeThreadSummary}   // show skeleton while ensureThread is in flight
+              loading={!activeThreadSummary}
               currentUserId={currentUserId}
               templates={dm.templates}
               onBack={handleBackFromDM}
@@ -318,8 +320,10 @@ export default function FloatingChat({
                 await dm.sendInteraction(args);
               }}
               onRespond={dm.respondToInteraction}
+              getMessageTickState={dm.getMessageTickState}
               onDismiss={dm.dismissInteraction}
               onEdit={dm.editDMMessage}
+              onDelete={dm.deleteDMMessage}
               fetchRandomQuestion={dm.fetchRandomQuestion}
               fetchRandomChallenge={dm.fetchRandomChallenge}
               onSendQuestion={async (snap, note) => {
