@@ -134,9 +134,9 @@ const NavList = memo(function NavList({
     );
 });
 
-// Chat-drawer style easing — smooth ease-out, deliberate feel.
+// Faster drawer slide — snappy ease-out.
 const DRAWER_TRANSITION = {
-    duration: 0.35,
+    duration: 0.2,
     ease: [0.32, 0.72, 0, 1] as [number, number, number, number],
 };
 
@@ -202,18 +202,13 @@ export default function SurvivalLayout() {
                     className="fixed left-0 top-0 bottom-0
                                flex flex-col
                                bg-white dark:bg-[#0d1117]
-                               border-0
-                               rounded-r-2xl
-                               shadow-[4px_0_24px_-8px_rgba(0,0,0,0.12)]
-                               dark:shadow-[4px_0_24px_-8px_rgba(0,0,0,0.5)]
                                overflow-hidden z-40"
                     style={{ height: "100dvh" }}
                     animate={{ width: asideWidth }}
-                    transition={{ type: "spring", damping: 30, stiffness: 320 }}
+                    transition={{ type: "spring", damping: 40, stiffness: 600 }}
                 >
                     <div
                         className={`h-14 flex items-center shrink-0
-                                    border-0
                                     ${collapsed ? "justify-center px-0" : "px-3 gap-2.5"}`}
                     >
                         <div className="h-9 w-9 rounded-xl
@@ -239,8 +234,7 @@ export default function SurvivalLayout() {
                         <NavList pathname={location.pathname} compact={collapsed} />
                     </nav>
 
-                    <div className="shrink-0 p-2
-                                    border-t border-slate-200/70 dark:border-white/[0.06]">
+                    <div className="shrink-0 p-2">
                         <button
                             onClick={goToDashboard}
                             title={collapsed ? "Back to dashboard" : undefined}
@@ -266,7 +260,6 @@ export default function SurvivalLayout() {
             <div className="w-full h-[100dvh] min-h-0 overflow-hidden flex flex-col md:pl-[68px]">
                 <header className="md:hidden shrink-0 flex items-center gap-2 px-2 h-14
                                    bg-white dark:bg-[#0d1117]
-                                   border-0
                                    z-30 safe-top">
                     <button
                         onClick={() => {
@@ -337,7 +330,7 @@ export default function SurvivalLayout() {
                         initial={{ opacity: 0 }}
                         animate={{ opacity: 1 }}
                         exit={{ opacity: 0 }}
-                        transition={{ duration: 0.3, ease: "easeOut" }}
+                        transition={{ duration: 0.18, ease: "easeOut" }}
                         role="dialog"
                         aria-modal="true"
                         aria-label="Survival Hub menu"
@@ -356,9 +349,6 @@ export default function SurvivalLayout() {
                             className="relative w-72 max-w-[85vw] h-full
                                        bg-white dark:bg-[#161b22]
                                        flex flex-col
-                                       rounded-r-2xl
-                                       shadow-[8px_0_32px_-8px_rgba(0,0,0,0.25)]
-                                       dark:shadow-[8px_0_32px_-8px_rgba(0,0,0,0.7)]
                                        pb-[env(safe-area-inset-bottom)]"
                             initial={{ x: "-100%" }}
                             animate={{ x: 0 }}
@@ -396,8 +386,7 @@ export default function SurvivalLayout() {
                             }}
                             style={{ touchAction: "pan-y" }}
                         >
-                            <div className="shrink-0 flex items-center gap-2 px-2 h-14
-                                            border-0">
+                            <div className="shrink-0 flex items-center gap-2 px-2 h-14">
                                 <button
                                     onClick={() => {
                                         tap();
@@ -431,8 +420,7 @@ export default function SurvivalLayout() {
                                 />
                             </nav>
 
-                            <div className="shrink-0 p-2
-                                            border-t border-slate-200/70 dark:border-white/[0.06]">
+                            <div className="shrink-0 p-2">
                                 <button
                                     onClick={() => {
                                         setDrawerOpen(false);

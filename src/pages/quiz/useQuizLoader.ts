@@ -34,33 +34,30 @@ export interface LoaderResult {
     initialAnswers: Record<string, string>;
 }
 
-// ── Cache config ──────────────────────────────────────────
-// The IndexedDB cache (`getUnitOffline`) is the primary store.
-// TTL decides whether we refetch over the network.
-const CACHE_TTL_MS = 30 * 60 * 1000; // 30 minutes
+const CACHE_TTL_MS = 30 * 60 * 1000;
 
 function isCacheFresh(savedAt: number | undefined | null): boolean {
     if (!savedAt) return false;
     return Date.now() - savedAt < CACHE_TTL_MS;
 }
 
-// Explicit columns for the quiz_questions select — replaces select("*").
-// Only the columns the `Question` type declares (plus creator hydration
-// is a separate query — not in this list).
 const QUESTION_COLS = [
-    "id",
-    "quiz_id",
-    "question_text",
-    "option_a",
-    "option_b",
-    "option_c",
-    "option_d",
-    "correct_answer",
-    "explanation",
-    "additional",
-    "course_tag",
-    "created_by",
+    "id", "quiz_id", "question_text",
+    "option_a", "option_b", "option_c", "option_d",
+    "correct_answer", "explanation", "additional",
+    "course_tag", "created_by",
 ].join(", ");
+
+// 🔧 FIX: safe JSON parse — never throws
+function safeParse<T>(raw: string | null, fallback: T): T {
+    if (!raw) return fallback;
+    try {
+        const parsed = JSON.parse(raw);
+        return parsed ?? fallback;
+    } catch {
+        return fallback;
+    }
+}
 
 export function useQuizLoader(
     unit: string | null,
@@ -85,10 +82,8 @@ export function useQuizLoader(
         return () => { isMounted.current = false; };
     }, []);
 
-    // In-flight guard — one load at a time.
     const inFlightRef = useRef(false);
 
-    // Reset when unit changes
     useEffect(() => {
         setQuestions([]);
         setQuizId(null);
@@ -101,42 +96,57 @@ export function useQuizLoader(
         setQuestionsSource(null);
     }, [unit]);
 
-    // Hydrate answers + timer from local stores (IndexedDB + localStorage).
-    // Runs after we know the quizId and have the final question set.
+    // 🔧 FIX: unit is now a required arg (no `unit!` non-null assertion)
     const hydrateAnswersAndTimer = useCallback(
-        async (
-            currentQuizId: string,
-            finalQuestions: Question[]
-        ) => {
+        async (currentQuizId: string, finalQuestions: Question[], currentUnit: string) => {
+            if (!currentUnit || !currentQuizId) return;
+
             const validIds = new Set(finalQuestions.map((q) => q.id));
-            const offlineSaved = await getAnswersOffline(unit!);
-            const localRaw = localStorage.getItem(`quiz-${currentQuizId}-answers`);
-            const localParsed: Record<string, string> = localRaw ? JSON.parse(localRaw) : {};
+
+            // 🔧 FIX: every external call is wrapped — nothing can escape
+            let offlineSaved: any = null;
+            try {
+                offlineSaved = await getAnswersOffline(currentUnit);
+            } catch (err) {
+                console.warn("[QuizPage] getAnswersOffline failed:", err);
+            }
+
+            const localRaw = (() => {
+                try { return localStorage.getItem(`quiz-${currentQuizId}-answers`); }
+                catch { return null; }
+            })();
+            const localParsed = safeParse<Record<string, string>>(localRaw, {});
 
             const merged: Record<string, string> = {};
             const allKeys = new Set([
                 ...Object.keys(offlineSaved?.answers ?? {}),
-                ...Object.keys(localParsed),
+                ...Object.keys(localParsed ?? {}),
             ]);
             for (const id of allKeys) {
                 if (validIds.has(id)) {
-                    merged[id] = localParsed[id] ?? offlineSaved?.answers?.[id];
+                    merged[id] = localParsed?.[id] ?? offlineSaved?.answers?.[id];
                 }
             }
 
             if (!isMounted.current) return;
             setInitialAnswers(merged);
 
-            const savedEnd = localStorage.getItem(`quiz-${currentQuizId}-end`);
-            if (savedEnd) {
-                setTimerEnd(Number(savedEnd));
-            } else {
-                const endTime = Date.now() + TIMER_DURATION;
-                setTimerEnd(endTime);
-                localStorage.setItem(`quiz-${currentQuizId}-end`, endTime.toString());
+            try {
+                const savedEnd = localStorage.getItem(`quiz-${currentQuizId}-end`);
+                if (savedEnd) {
+                    setTimerEnd(Number(savedEnd));
+                } else {
+                    const endTime = Date.now() + TIMER_DURATION;
+                    setTimerEnd(endTime);
+                    localStorage.setItem(`quiz-${currentQuizId}-end`, endTime.toString());
+                }
+            } catch (err) {
+                console.warn("[QuizPage] timer hydration failed:", err);
+                // 🔧 FIX: don't let timer failure kill the page
+                setTimerEnd(Date.now() + TIMER_DURATION);
             }
         },
-        [unit]
+        []
     );
 
     useEffect(() => {
@@ -145,7 +155,7 @@ export function useQuizLoader(
         const loadQuiz = async () => {
             if (!unit) return;
 
-            // ── Subscription (runs regardless of cache path) ──
+            // ── Subscription ──
             if (userId) {
                 const cached = getCachedPremium(userId);
                 if (cached !== null && !cancelled) setIsPremium(cached);
@@ -155,16 +165,15 @@ export function useQuizLoader(
                 } catch { /* offline */ }
             }
 
-            // ── 1) Cache-first: try IndexedDB BEFORE any network ──
+            // ── 1) Cache-first ──
             let cachedUnit: any = null;
             try {
                 cachedUnit = await getUnitOffline(unit);
-            } catch { /* ignore — treat as no cache */ }
+            } catch { /* ignore */ }
 
             if (cancelled) return;
 
             if (cachedUnit?.questions?.length) {
-                // Paint cached questions immediately.
                 const cachedQuestions: Question[] = cachedUnit.questions;
                 const cachedQuizId: string = cachedUnit.quizId;
                 const cachedTotal: number =
@@ -176,36 +185,32 @@ export function useQuizLoader(
                 setTotalQuestions(cachedTotal);
                 setQuestionsSource("local");
 
-                // Hydrate answers + timer from local stores.
+                // 🔧 FIX: wrap in try/catch — this was the white-screen crash
                 if (cachedQuizId && cachedQuestions.length) {
-                    await hydrateAnswersAndTimer(cachedQuizId, cachedQuestions);
+                    try {
+                        await hydrateAnswersAndTimer(cachedQuizId, cachedQuestions, unit);
+                    } catch (err) {
+                        console.warn("[QuizPage] cache-path hydrate failed:", err);
+                    }
                 }
 
-                // Paint done → hydrated + no loading skeleton.
                 if (!cancelled) {
                     setLoading(false);
                     setHydrated(true);
                 }
 
-                // ── 2) TTL gate ──
-                // If cache is fresh → SKIP the network entirely.
                 if (isCacheFresh(cachedSavedAt)) {
                     return;
                 }
-
-                // ── 3) Stale cache → background refetch (SWR) ──
-                // Continue to the network block below (silently).
-                // We do NOT setLoading(true) — the user already sees questions.
+                // else: fall through to background refetch
             } else {
-                // No cache → normal loading path (spinner shows).
                 setLoading(true);
             }
 
-            // ── 4) Network path (only if online) ──
+            // ── 4) Network path ──
             const isOnline = typeof navigator !== "undefined" && navigator.onLine;
 
             if (!isOnline) {
-                // Offline + no cache → nothing to show, resolve loading.
                 if (!cancelled) {
                     setLoading(false);
                     setHydrated(true);
@@ -213,12 +218,10 @@ export function useQuizLoader(
                 return;
             }
 
-            // In-flight dedupe — skip if another load is running.
             if (inFlightRef.current) return;
             inFlightRef.current = true;
 
             try {
-                // ── quiz metadata ──
                 const { data: quiz, error: quizError } = await supabase
                     .from("quizzes")
                     .select(`
@@ -252,7 +255,6 @@ export function useQuizLoader(
                         });
                     }
 
-                    // Explicit columns — replaces select("*").
                     const { data: quizQuestions, error: qError } = await supabase
                         .from("quiz_questions")
                         .select(QUESTION_COLS)
@@ -276,7 +278,6 @@ export function useQuizLoader(
                 if (!cancelled && currentQuizId) setQuizId(currentQuizId);
                 if (!cancelled && remoteTotal > 0) setTotalQuestions(remoteTotal);
 
-                // ── Save to IndexedDB (the offline cache) ──
                 if (source === "remote" && currentQuizId && finalQuestions.length) {
                     saveUnitOffline({
                         unitId: unit,
@@ -287,7 +288,6 @@ export function useQuizLoader(
                     }).catch((err) => console.warn("[QuizPage] saveUnitOffline:", err));
                 }
 
-                // ── Author hydration (one profiles query for all unique authors) ──
                 if (!cancelled && finalQuestions.length) {
                     const authorIds = Array.from(
                         new Set(
@@ -333,16 +333,12 @@ export function useQuizLoader(
                     }
                 }
 
-                // ── Restore answers + timer (only on first paint path) ──
-                // If we already painted from cache above, we've already
-                // hydrated answers for the SAME quizId. Skip if unchanged.
+                // 🔧 FIX: same try/catch protection here
                 if (currentQuizId && finalQuestions.length) {
-                    // If the quizId matches the cached quizId AND we already
-                    // hydrated, skip. Otherwise hydrate.
-                    if (!hydrateAnswersAndTimer) {
-                        await hydrateAnswersAndTimer(currentQuizId, finalQuestions);
-                    } else {
-                        await hydrateAnswersAndTimer(currentQuizId, finalQuestions);
+                    try {
+                        await hydrateAnswersAndTimer(currentQuizId, finalQuestions, unit);
+                    } catch (err) {
+                        console.warn("[QuizPage] remote-path hydrate failed:", err);
                     }
                 }
 
@@ -353,24 +349,31 @@ export function useQuizLoader(
             } catch (err) {
                 console.warn("[QuizPage] online fetch failed:", err);
 
-                // Fallback: if we haven't already painted from cache,
-                // try IndexedDB again (the first read may have failed).
                 if (!cancelled && questions.length === 0) {
-                    const offlineUnit = await getUnitOffline(unit);
-                    if (offlineUnit?.questions?.length) {
-                        setQuestions(offlineUnit.questions);
-                        setQuizId(offlineUnit.quizId);
-                        setTotalQuestions(
-                            offlineUnit.totalCount ?? offlineUnit.questions.length
-                        );
-                        setQuestionsSource("local");
-
-                        if (offlineUnit.quizId && offlineUnit.questions.length) {
-                            await hydrateAnswersAndTimer(
-                                offlineUnit.quizId,
-                                offlineUnit.questions
+                    try {
+                        const offlineUnit = await getUnitOffline(unit);
+                        if (offlineUnit?.questions?.length) {
+                            setQuestions(offlineUnit.questions);
+                            setQuizId(offlineUnit.quizId);
+                            setTotalQuestions(
+                                offlineUnit.totalCount ?? offlineUnit.questions.length
                             );
+                            setQuestionsSource("local");
+
+                            if (offlineUnit.quizId && offlineUnit.questions.length) {
+                                try {
+                                    await hydrateAnswersAndTimer(
+                                        offlineUnit.quizId,
+                                        offlineUnit.questions,
+                                        unit
+                                    );
+                                } catch (e) {
+                                    console.warn("[QuizPage] fallback hydrate failed:", e);
+                                }
+                            }
                         }
+                    } catch (e) {
+                        console.warn("[QuizPage] fallback cache read failed:", e);
                     }
                 }
 

@@ -5,7 +5,6 @@ import { createClient } from '@supabase/supabase-js';
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
 
-// Validate that environment variables are set
 if (!supabaseUrl || !supabaseAnonKey) {
   throw new Error(
     'Missing Supabase environment variables. Please check your .env file.'
@@ -13,8 +12,23 @@ if (!supabaseUrl || !supabaseAnonKey) {
 }
 
 // ─────────────────────────────────────────────────────────────
-// Friendly, human-readable network errors.
-// These replace raw AbortError / Failed to fetch in the UI.
+// 🆕 GLOBAL NETWORK CALLBACKS
+// ConnectivityContext registers itself here on mount.
+// Any fetch failure will flip isOnline → false → OfflineOverlay shows.
+// ─────────────────────────────────────────────────────────────
+let _notifyFailure: (() => void) | null = null;
+let _notifySuccess: (() => void) | null = null;
+
+export function registerNetworkCallbacks(cb: {
+  onFailure: () => void;
+  onSuccess: () => void;
+}) {
+  _notifyFailure = cb.onFailure;
+  _notifySuccess = cb.onSuccess;
+}
+
+// ─────────────────────────────────────────────────────────────
+// Friendly, human-readable network errors (kept for API compat)
 // ─────────────────────────────────────────────────────────────
 export class OfflineError extends Error {
   constructor(message = "You're offline. Check your internet connection and try again.") {
@@ -30,7 +44,6 @@ export class TimeoutError extends Error {
   }
 }
 
-/** Translates any error into a user-facing message. */
 export function humanErrorMessage(error: unknown, fallback = 'Something went wrong. Try again.'): string {
   if (!error) return fallback;
 
@@ -102,7 +115,6 @@ export async function isReallyOnline(timeoutMs = 2500): Promise<boolean> {
     return _reachability.value;
   }
 
-  // Try Google first, then own origin (covers firewalled networks)
   let result = await probe('https://www.google.com/generate_204', timeoutMs);
   if (!result && typeof window !== 'undefined') {
     result = await probe(`${window.location.origin}/favicon.ico`, timeoutMs);
@@ -186,7 +198,6 @@ export const invalidateCache = (pattern?: string) => {
   }
 };
 
-// Auth URL detection
 const AUTH_URL_PATTERN = /\/(auth|token|refresh)\b|grant_type=/i;
 
 export const getSupabase = () => {
@@ -199,9 +210,7 @@ export const getSupabase = () => {
         storageKey: 'medrae_auth',
         flowType: 'pkce',
       },
-      realtime: {
-        enabled: false,
-      },
+      realtime: { enabled: false },
       global: {
         headers: {
           'X-Client-Info': 'medrae-platform',
@@ -230,11 +239,28 @@ export const getSupabase = () => {
             }
           };
 
+          // 🆕 helper — build a synthetic "network failed" response.
+          // Supabase SDK treats non-2xx as a normal error (no rejection →
+          // no unhandled promise → no white screen).
+          const syntheticResponse = (status: number, message: string) =>
+            new Response(
+              JSON.stringify({ error: 'network', message }),
+              {
+                status,
+                statusText: status === 504 ? 'Gateway Timeout' : 'Service Unavailable',
+                headers: { 'Content-Type': 'application/json' },
+              }
+            );
+
           const fetchWithRetry = async (retries: number): Promise<Response> => {
-            // 🔧 Fail fast when offline — no 15s wait for an AbortError
+            // 🆕 OFFLINE → return 503, tell context, no throw
             if (isOffline()) {
               cleanup();
-              throw new OfflineError();
+              _notifyFailure?.();
+              return syntheticResponse(
+                503,
+                "You're offline. Check your internet connection and try again."
+              );
             }
 
             try {
@@ -243,22 +269,34 @@ export const getSupabase = () => {
                 signal: controller.signal,
               });
               cleanup();
+              // 🆕 Any HTTP response means the network path worked.
+              _notifySuccess?.();
               return response;
             } catch (error) {
               const name = (error as Error).name;
 
               if (name === 'AbortError') {
                 cleanup();
-                // 🔧 Translate raw AbortError → human-friendly error
-                if (isOffline()) throw new OfflineError();
-                throw new TimeoutError();
+                _notifyFailure?.();
+                const offlineNow = isOffline();
+                return syntheticResponse(
+                  offlineNow ? 503 : 504,
+                  offlineNow
+                    ? "You're offline. Check your internet connection and try again."
+                    : 'Connection timed out. Check your internet and try again.'
+                );
               }
 
               if (retries > 0) {
                 return fetchWithRetry(retries - 1);
               }
               cleanup();
-              throw error;
+              _notifyFailure?.();
+              // 🆕 Return synthetic — never throw past this point
+              return syntheticResponse(
+                503,
+                'Network request failed. Check your internet and try again.'
+              );
             }
           };
 
@@ -273,7 +311,7 @@ export const getSupabase = () => {
 export const supabase = getSupabase();
 
 // ─────────────────────────────────────────────────────────────
-// MANUAL TOKEN REFRESH
+// MANUAL TOKEN REFRESH (unchanged)
 // ─────────────────────────────────────────────────────────────
 let _refreshing: Promise<void> | null = null;
 
@@ -282,7 +320,6 @@ export async function refreshSessionIfOnline(): Promise<void> {
 
   _refreshing = (async () => {
     try {
-      // 🔧 Fail fast if offline — no AbortError noise in the console
       if (isOffline()) return;
 
       const online = await isReallyOnline();
@@ -296,7 +333,6 @@ export async function refreshSessionIfOnline(): Promise<void> {
       if (expiresAt - now < 300) {
         const { error } = await supabase.auth.refreshSession();
         if (error) {
-          // 🔧 Never spam AbortError to console — it's just a timeout
           if (
             error.message?.toLowerCase().includes('aborted') ||
             error.message?.toLowerCase().includes('abort')
@@ -307,7 +343,6 @@ export async function refreshSessionIfOnline(): Promise<void> {
         }
       }
     } catch (err: any) {
-      // 🔧 Benign — network was flaky, don't spam
       if (
         err?.name === 'AbortError' ||
         err?.name === 'TimeoutError' ||
@@ -324,7 +359,7 @@ export async function refreshSessionIfOnline(): Promise<void> {
   return _refreshing;
 }
 
-// Refresh loop (4 min cadence, network-aware)
+// Refresh loop (unchanged)
 if (typeof window !== 'undefined') {
   const REFRESH_INTERVAL = 4 * 60 * 1000;
   let refreshTimer: ReturnType<typeof setInterval> | null = null;
@@ -363,7 +398,7 @@ if (typeof window !== 'undefined') {
 }
 
 // ============================================
-// QUERY HELPERS
+// QUERY HELPERS (unchanged)
 // ============================================
 
 export async function queryWithCache<T>(
@@ -413,7 +448,7 @@ export async function fetchUserProfile(userId: string) {
 }
 
 // ============================================
-// BATCH & PAGINATION
+// BATCH & PAGINATION (unchanged)
 // ============================================
 
 export async function batchQueries<T extends any[]>(
@@ -461,7 +496,7 @@ export async function paginatedQuery<T>(
 }
 
 // ============================================
-// CACHE HELPERS
+// CACHE HELPERS (unchanged)
 // ============================================
 
 export const CACHE_KEYS = {
@@ -535,11 +570,6 @@ export const onConnectionChange = (
 if (typeof window !== 'undefined') {
   const handleOnline = () => {
     console.log('🌐 Connection restored');
-    // NOTE: this used to call `queryCache.clear()`, which wiped every cached
-    // query on every reconnect. That was the root cause of data "forgetting
-    // itself" after a brief mobile-network blip. `cachedFetch` already
-    // re-fetches when the TTL expires, so there is no reason to discard
-    // valid entries just because we came back online.
     connectionListener?.(true);
   };
 
@@ -552,7 +582,6 @@ if (typeof window !== 'undefined') {
   window.addEventListener('offline', handleOffline);
 }
 
-// Debug helper
 if (typeof window !== 'undefined' && process.env.NODE_ENV === 'development') {
   (window as any).__SUPABASE_DEBUG__ = {
     getCacheStats: () => ({
