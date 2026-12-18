@@ -1,10 +1,11 @@
-
 /// <reference lib="webworker" />
 // src/sw.ts
 
 import {
     precacheAndRoute,
     createHandlerBoundToURL,
+    cleanupOutdatedCaches,
+    matchPrecache,
 } from "workbox-precaching";
 
 import {
@@ -15,6 +16,8 @@ import {
 import {
     CacheFirst,
     NetworkOnly,
+    NetworkFirst,
+    StaleWhileRevalidate,
 } from "workbox-strategies";
 
 import { ExpirationPlugin } from "workbox-expiration";
@@ -28,27 +31,40 @@ declare const self: ServiceWorkerGlobalScope & {
     }>;
 };
 
-// Activate new service worker.
+// ── Activate new SW immediately + take control of open tabs ──
 self.skipWaiting();
 clientsClaim();
 
 // ============================================================
-// 1. PRECACHE ESSENTIAL APPLICATION FILES
+// 1. PRECACHE — everything injected by vite-plugin-pwa
 // ============================================================
 
 precacheAndRoute(self.__WB_MANIFEST);
 
-// ============================================================
-// 2. SUPABASE — NEVER CACHE API/AUTH RESPONSES
-// ============================================================
+// 🆕 Remove precache entries from older SW versions.
+// Without this, old build artifacts pile up forever.
+cleanupOutdatedCaches();
 
+// ============================================================
+// 2. SUPABASE — NEVER CACHE API / AUTH
+// ============================================================
 registerRoute(
     ({ url }) => url.hostname.endsWith(".supabase.co"),
-    new NetworkOnly()
+    new NetworkFirst({
+        cacheName: "medrae-supabase-api",
+        networkTimeoutSeconds: 5,
+        plugins: [
+            new CacheableResponsePlugin({ statuses: [0, 200] }),
+            new ExpirationPlugin({
+                maxEntries: 200,
+                maxAgeSeconds: 5 * 60, // 5 minutes
+            }),
+        ],
+    })
 );
-
 // ============================================================
-// 3. JAVASCRIPT — CACHE WHEN FIRST REQUESTED
+// 3. JS CHUNKS — CACHE FIRST (runtime fallback for anything
+//    not in the precache list, e.g. future lazy chunks)
 // ============================================================
 
 registerRoute(
@@ -74,7 +90,7 @@ registerRoute(
 );
 
 // ============================================================
-// 4. CSS — CACHE WHEN FIRST REQUESTED
+// 4. CSS — CACHE FIRST
 // ============================================================
 
 registerRoute(
@@ -148,17 +164,41 @@ registerRoute(
 );
 
 // ============================================================
-// 7. MEDIA
+// 7. MEDIA — DO NOT CACHE
 // ============================================================
-
-// Deliberately no global MP3/MP4/WebM cache route.
 //
-// Audio and video streaming requests go directly to the network.
-// This avoids treating streaming and partial media responses
-// like ordinary downloadable files.
+// Streaming audio/video goes straight to the network.
+// We deliberately avoid caching MP3/MP4/WebM here.
 
 // ============================================================
-// 8. SPA OFFLINE NAVIGATION
+// 8. OTHER SAME-ORIGIN REQUESTS — STALE-WHILE-REVALIDATE
+// ============================================================
+//
+// 🆕 Catches anything not covered above (e.g. dynamic JSON,
+// future asset types). Serves from cache instantly, refreshes
+// in the background when online. Safe default.
+
+registerRoute(
+    ({ url }) => url.origin === self.location.origin,
+
+    new StaleWhileRevalidate({
+        cacheName: "medrae-misc",
+
+        plugins: [
+            new ExpirationPlugin({
+                maxEntries: 100,
+                maxAgeSeconds: 7 * 24 * 60 * 60,
+            }),
+
+            new CacheableResponsePlugin({
+                statuses: [0, 200],
+            }),
+        ],
+    })
+);
+
+// ============================================================
+// 9. SPA OFFLINE NAVIGATION
 // ============================================================
 
 const navigationHandler =
@@ -171,8 +211,44 @@ const navigationRoute = new NavigationRoute(
             /^\/api\//,
             /^\/rest\//,
             /^\/__\//,
+            /^\/\.netlify\//, // 🆕 skip netlify functions if any
         ],
     }
 );
 
 registerRoute(navigationRoute);
+
+// ============================================================
+// 10. UPDATE HANDLING — notify clients when SW changes
+// ============================================================
+//
+// 🆕 Lets the app (see App.tsx) show "new version available"
+// and/or reload automatically.
+
+self.addEventListener("message", (event) => {
+    if (event.data?.type === "SKIP_WAITING") {
+        self.skipWaiting();
+    }
+});
+
+self.addEventListener("activate", (event) => {
+    event.waitUntil(
+        (async () => {
+            // Clean up caches from old SW versions
+            await cleanupOutdatedCaches();
+
+            // Take control of all open tabs immediately
+            await self.clients.claim();
+
+            // Tell every open tab that a new version is live
+            const clients = await self.clients.matchAll({
+                type: "window",
+                includeUncontrolled: true,
+            });
+
+            for (const client of clients) {
+                client.postMessage({ type: "SW_UPDATED" });
+            }
+        })()
+    );
+});

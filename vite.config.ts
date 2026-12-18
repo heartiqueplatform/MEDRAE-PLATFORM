@@ -21,7 +21,9 @@ export default defineConfig(({ mode }) => {
         srcDir: "src",
         filename: "sw.ts",
         registerType: "autoUpdate",
-        injectRegister: "auto",
+        // 🆕 We register the SW manually in main.tsx so we can
+        // show "update available" UI + handle reloads ourselves.
+        injectRegister: false,
         includeAssets: [
           "favicon.ico",
           "apple-touch-icon.png",
@@ -61,15 +63,30 @@ export default defineConfig(({ mode }) => {
         },
 
         injectManifest: {
-          // Precache only the application shell and essential styles.
-          // JavaScript, images and fonts are cached when actually requested.
+          // 🆕 Precache EVERYTHING the app ships.
+          // This is what makes offline navigation work — if a chunk
+          // is not in this list, a user who never visited that page
+          // will fail to open it when offline.
           globPatterns: [
             "index.html",
             "manifest.webmanifest",
             "assets/*.css",
+            "assets/*.js",        // 🆕 all JS chunks (lazy routes!)
+            "assets/*.woff2",     // 🆕 fonts
+            "assets/*.woff",
+            "assets/*.png",
+            "assets/*.svg",
+            "assets/*.ico",
           ],
 
-          maximumFileSizeToCacheInBytes: 15 * 1024 * 1024,
+          // 🆕 Skip sourcemaps and node_modules noise
+          globIgnores: [
+            "**/*.map",
+            "**/node_modules/**/*",
+          ],
+
+          // 🆕 Bigger cap — pdfjs / charts chunks can be large
+          maximumFileSizeToCacheInBytes: 20 * 1024 * 1024,
         },
 
         devOptions: {

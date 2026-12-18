@@ -7,6 +7,7 @@ import { useAuth } from "@/context/AuthProvider";
 import { useUserRole } from "@/context/UserRoleContext";
 import { useSmartNavigate } from "@/navigation/useSmartNavigate";
 import { preloadRoute } from "@/navigation/routePreload";
+import { ErrorBoundary } from "@/components/ErrorBoundary"; // 🆕 ADDED
 const MobileDrawer = lazy(() => import("@/components/MobileDrawer").then(module => ({ default: module.MobileDrawer })));
 
 const MISTAKE_COUNT_CACHE_KEY = "footer_mistake_count";
@@ -496,7 +497,6 @@ export function Footer() {
 
     const fetchMistakeCount = useCallback(async () => {
         if (!isStudent || !user?.id) return;
-        // Cache-first: skip the network if the cache is fresh.
         try {
             const cached = localStorage.getItem(MISTAKE_COUNT_CACHE_KEY);
             if (cached) {
@@ -551,7 +551,7 @@ export function Footer() {
         superFastTap("light");
     }, [smartNav]);
 
-    /* ── Drawer open ───────────────────────────────────────────── */
+    /* ── Drawer open — 🆕 catch the chunk load failure ──────────── */
     const drawerReadyRef = useRef(drawerReady);
     useEffect(() => { drawerReadyRef.current = drawerReady; }, [drawerReady]);
 
@@ -561,8 +561,15 @@ export function Footer() {
         if (!drawerReadyRef.current) {
             import("@/components/MobileDrawer")
                 .then(() => setDrawerReady(true))
+                .catch(() => {
+                    // 🆕 chunk failed (probably offline) — don't try to open
+                    console.warn("[Footer] MobileDrawer chunk failed to load");
+                })
                 .finally(() => {
-                    requestAnimationFrame(() => setIsDrawerOpen(true));
+                    // Only open if the import actually succeeded
+                    if (drawerReadyRef.current) {
+                        requestAnimationFrame(() => setIsDrawerOpen(true));
+                    }
                 });
             return;
         }
@@ -572,7 +579,9 @@ export function Footer() {
     useEffect(() => {
         if (prefetchDone.current) return;
         const prefetch = () => {
-            import("@/components/MobileDrawer").then(() => setDrawerReady(true)).catch(() => { });
+            import("@/components/MobileDrawer")
+                .then(() => setDrawerReady(true))
+                .catch(() => { /* offline — ignore */ });
             prefetchDone.current = true;
         };
         const t = setTimeout(prefetch, 200);
@@ -901,11 +910,14 @@ export function Footer() {
                 </>
             )}
 
-            <Suspense fallback={null}>
-                {isDrawerOpen && (
-                    <MobileDrawer userRole={role} isOpen={isDrawerOpen} setIsOpen={setIsDrawerOpen} />
-                )}
-            </Suspense>
+            {/* 🆕 ErrorBoundary around the lazy MobileDrawer */}
+            <ErrorBoundary label="MobileDrawer" fallback={null}>
+                <Suspense fallback={null}>
+                    {isDrawerOpen && (
+                        <MobileDrawer userRole={role} isOpen={isDrawerOpen} setIsOpen={setIsDrawerOpen} />
+                    )}
+                </Suspense>
+            </ErrorBoundary>
 
             {!chatOpen && (
                 <div className="md:hidden pointer-events-none" style={{ height: `${footerHeight + 8}px` }} />

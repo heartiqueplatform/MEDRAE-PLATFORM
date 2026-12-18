@@ -1,4 +1,3 @@
-
 import { createRoot } from "react-dom/client";
 import { registerSW } from "virtual:pwa-register";
 import App from "./App.tsx";
@@ -14,10 +13,6 @@ import "@fontsource/poppins/700.css";
 import "@fontsource/poppins/800.css";
 import { HelmetProvider } from "react-helmet-async";
 
-/**
- * Medrae version information.
- * This is informational only. The service worker manages asset caching.
- */
 const APP_VERSION = "2.0.11";
 
 const CACHE_NAMES = {
@@ -26,18 +21,9 @@ const CACHE_NAMES = {
     assets: `medrae-assets-${APP_VERSION}`,
 };
 
-/**
- * PWA controls
- */
 let updateSW: (reloadPage?: boolean) => Promise<void>;
 let deferredPrompt: any = null;
 
-/**
- * Clean up only caches owned by this version manager.
- *
- * IMPORTANT:
- * Never delete the service worker's caches here.
- */
 const cleanupOldCaches = async () => {
     if (!("caches" in window)) return;
 
@@ -66,10 +52,6 @@ const cleanupOldCaches = async () => {
     }
 };
 
-/**
- * Initialize version information.
- * No cache deletion or asset downloading happens here.
- */
 const initPWA = () => {
     const storedVersion = localStorage.getItem("appVersion");
 
@@ -79,12 +61,6 @@ const initPWA = () => {
     }
 };
 
-/**
- * Register service-worker lifecycle listeners.
- *
- * Asset caching is handled by src/sw.ts.
- * Do not create another fetch interceptor or asset cache here.
- */
 const setupPWA = async () => {
     if (!("serviceWorker" in navigator)) return;
 
@@ -116,15 +92,20 @@ const setupPWA = async () => {
             });
         });
 
+        // 🆕 Periodic update check while the app is open.
+        // Every 30 minutes, ask the browser to check for a new SW.
+        // This helps users get updates without a hard refresh.
+        setInterval(() => {
+            registration.update().catch(() => {
+                /* offline — ignore */
+            });
+        }, 30 * 60 * 1000);
+
     } catch (error) {
         console.error("Service Worker setup failed:", error);
     }
 };
 
-/**
- * Performance monitor.
- * Kept for compatibility with existing app components.
- */
 export const PerformanceMonitor = {
     supabaseCalls: 0,
 
@@ -139,12 +120,6 @@ export const PerformanceMonitor = {
     },
 };
 
-/**
- * Register the PWA.
- *
- * The service worker handles asset caching.
- * No additional fetch interceptor is installed.
- */
 updateSW = registerSW({
     immediate: true,
 
@@ -191,6 +166,14 @@ updateSW = registerSW({
 
         if (registration) {
             console.log("Service Worker registration active");
+
+            // 🆕 Hook up periodic update check even if SW was
+            // registered before this code ran.
+            setInterval(() => {
+                registration.update().catch(() => {
+                    /* offline — ignore */
+                });
+            }, 30 * 60 * 1000);
         }
 
         if (localStorage.getItem("pwaUpdatePending") === "true") {
@@ -204,11 +187,13 @@ updateSW = registerSW({
             );
         }
     },
+
+    // 🆕 Fires if SW registration fails — helps debugging.
+    onRegisterError(error) {
+        console.error("[PWA] Service Worker registration error:", error);
+    },
 });
 
-/**
- * Handle PWA installation.
- */
 window.addEventListener("beforeinstallprompt", (event) => {
     event.preventDefault();
 
@@ -234,25 +219,16 @@ window.addEventListener("appinstalled", () => {
     }
 });
 
-/**
- * Online/offline browser events.
- * ConnectivityContext handles actual connectivity verification.
- */
 window.addEventListener("online", () => {
     console.log("Browser reports that Medrae is online");
-
     window.dispatchEvent(new CustomEvent("pwa-online"));
 });
 
 window.addEventListener("offline", () => {
     console.log("Browser reports that Medrae is offline");
-
     window.dispatchEvent(new CustomEvent("pwa-offline"));
 });
 
-/**
- * Service worker error handling.
- */
 window.addEventListener("error", (event) => {
     if (!event.message?.includes("ServiceWorker")) return;
 
@@ -266,10 +242,18 @@ window.addEventListener("error", (event) => {
     }
 });
 
-/**
- * Render the application immediately.
- * Never wait for the service worker before showing the UI.
- */
+// 🆕 Listen for the "new SW active" message from sw.ts.
+// When the SW posts `SW_UPDATED` (in sw.ts activate handler),
+// we broadcast a custom event so App.tsx / toasts can react.
+if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.addEventListener("message", (event) => {
+        if (event.data?.type === "SW_UPDATED") {
+            console.log("[PWA] New SW active — broadcasting");
+            window.dispatchEvent(new CustomEvent("pwa-sw-updated"));
+        }
+    });
+}
+
 const initApp = async () => {
     initPWA();
 
@@ -298,7 +282,6 @@ const initApp = async () => {
         </BrowserRouter>
     );
 
-    // Service-worker setup runs in the background.
     if ("serviceWorker" in navigator) {
         void setupPWA();
     }
@@ -306,9 +289,6 @@ const initApp = async () => {
 
 initApp().catch(console.error);
 
-/**
- * Expose PWA controls for existing app components.
- */
 (window as any).__pwa = {
     updateApp: () => {
         if (updateSW) {
