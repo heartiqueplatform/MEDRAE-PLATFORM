@@ -1,10 +1,10 @@
 // src/components/trivia/TriviaResults.tsx
 // ─────────────────────────────────────────────────────────────
 // The "Congratulations!" screen shown after a user finishes trivia.
-// Matches the flat, borderless card style of the other trivia cards.
-// Hero image = auto-rotating Cloudinary photos; falls back gracefully.
+// Hero image = auto-rotating Cloudinary photos with a smooth fade
+// dissolve between images (no flash, no spinner, no layout shift).
 // ─────────────────────────────────────────────────────────────
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Target, Timer, TrendingUp, Trophy, ArrowRight } from "lucide-react";
 
 // ── HERO HEIGHT — EDIT HERE ───────────────────────────────────
@@ -13,6 +13,9 @@ const HERO_HEIGHT = "h-[380px] sm:h-[380px]";
 // Seconds each image stays before rotating to the next
 const ROTATE_MS = 4000;
 
+// Fade duration (ms) — must match the CSS transition below
+const FADE_MS = 1000;
+
 const HERO_IMAGES = [
     "https://res.cloudinary.com/dpj5vprwf/image/upload/v1797604551/Smiling_Student_in_a_Bright_Classroom_czbtsd.jpg",
     "https://res.cloudinary.com/dpj5vprwf/image/upload/v1797604551/Friends_Chatting_by_School_Lockers_ocf70l.jpg",
@@ -20,6 +23,22 @@ const HERO_IMAGES = [
     "https://res.cloudinary.com/dpj5vprwf/image/upload/v1797415318/Joyful_Nursing_Students_on_Campus_abh99e.jpg",
     "https://res.cloudinary.com/dpj5vprwf/image/upload/v1797414833/KMTC_Nursing_Students_Outdoor_Study_Session_hmmsn4.jpg",
 ];
+
+// ── PRELOAD — run once on import ──────────────────────────────
+// All 5 images start downloading the moment this module loads.
+// By the time the results card renders (after quiz completion),
+// they're already decoded and cached → zero flash on first paint.
+let preloaded = false;
+function preloadHeroImages() {
+    if (preloaded || typeof window === "undefined") return;
+    preloaded = true;
+    HERO_IMAGES.forEach((src) => {
+        const img = new Image();
+        img.decoding = "async";
+        img.src = src;
+    });
+}
+preloadHeroImages();
 
 export interface TriviaResultsProps {
     correct: number;
@@ -40,20 +59,41 @@ export function TriviaResults({
     motivationalMessage,
     onExploreQuizzes,
 }: TriviaResultsProps) {
+    // Visible image index
     const [imgIndex, setImgIndex] = useState(() =>
         Math.floor(Math.random() * HERO_IMAGES.length)
     );
+    // Previous image — kept mounted for the fade duration
+    const [prevIndex, setPrevIndex] = useState<number | null>(null);
     const [imageFailed, setImageFailed] = useState(false);
 
+    const fadeTimerRef = useRef<number | null>(null);
+    // Skip the fade animation on very first paint
+    const firstPaintRef = useRef(true);
+
+    // ── Auto-rotate ──────────────────────────────────────────
     useEffect(() => {
         if (imageFailed) return;
-        const id = window.setInterval(() => {
-            setImgIndex((i) => (i + 1) % HERO_IMAGES.length);
-        }, ROTATE_MS);
-        return () => window.clearInterval(id);
-    }, [imageFailed]);
 
-    const heroImage = HERO_IMAGES[imgIndex];
+        const id = window.setInterval(() => {
+            setImgIndex((cur) => {
+                const next = (cur + 1) % HERO_IMAGES.length;
+                setPrevIndex(cur);                              // hold old img
+                firstPaintRef.current = false;                  // enable fade
+                if (fadeTimerRef.current) window.clearTimeout(fadeTimerRef.current);
+                fadeTimerRef.current = window.setTimeout(
+                    () => setPrevIndex(null),                   // drop old img after fade
+                    FADE_MS + 150
+                );
+                return next;
+            });
+        }, ROTATE_MS);
+
+        return () => {
+            window.clearInterval(id);
+            if (fadeTimerRef.current) window.clearTimeout(fadeTimerRef.current);
+        };
+    }, [imageFailed]);
 
     const accuracyTone =
         scorePercentage >= 80
@@ -97,36 +137,71 @@ export function TriviaResults({
                 ? "bg-amber-500/10 text-amber-700 dark:text-amber-300"
                 : "bg-rose-500/10 text-rose-700 dark:text-rose-300";
 
+    // The two layers we render
+    const outgoingSrc = prevIndex !== null ? HERO_IMAGES[prevIndex] : null;
+    const incomingSrc = HERO_IMAGES[imgIndex];
+
     return (
         <div className="mt-4 w-full max-w-xl mx-auto animate-fade-in">
             <div className="overflow-hidden rounded-xl bg-card">
                 {/* ── HERO ─────────────────────────────────── */}
-                <div className={`relative ${HERO_HEIGHT} overflow-hidden`}>
+                <div
+                    className={`relative ${HERO_HEIGHT} overflow-hidden bg-gradient-to-br from-slate-800 to-slate-950`}
+                >
                     {imageFailed ? (
-                        <div className="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-slate-800 via-slate-900 to-slate-950">
+                        <div className="absolute inset-0 flex items-center justify-center">
                             <div className="flex h-14 w-14 items-center justify-center rounded-full bg-white/10 backdrop-blur-sm">
                                 <Trophy className="h-7 w-7 text-amber-300" />
                             </div>
                         </div>
                     ) : (
                         <>
+                            {/* OUTGOING — stays at full opacity while the
+                                incoming fades in on top of it. This is what
+                                eliminates the flash. */}
+                            {outgoingSrc && (
+                                <img
+                                    key={`out-${prevIndex}`}
+                                    src={outgoingSrc}
+                                    alt=""
+                                    aria-hidden="true"
+                                    referrerPolicy="no-referrer"
+                                    decoding="async"
+                                    className="absolute inset-0 h-full w-full object-cover"
+                                />
+                            )}
+
+                            {/* INCOMING — starts transparent, fades to 1 */}
                             <img
-                                key={heroImage}
-                                src={heroImage}
+                                key={`in-${imgIndex}`}
+                                src={incomingSrc}
                                 alt=""
                                 onError={() => setImageFailed(true)}
-                                className="absolute inset-0 h-full w-full object-cover transition-opacity duration-700"
                                 loading="eager"
+                                decoding="async"
                                 referrerPolicy="no-referrer"
+                                className="absolute inset-0 h-full w-full object-cover"
+                                style={{
+                                    opacity: firstPaintRef.current ? 1 : 0,
+                                    transition: firstPaintRef.current
+                                        ? "none"
+                                        : `opacity ${FADE_MS}ms ease-in-out`,
+                                    // Trigger the fade on the next frame
+                                    animation: firstPaintRef.current
+                                        ? undefined
+                                        : `heroFadeIn ${FADE_MS}ms ease-in-out forwards`,
+                                }}
                             />
-                            <div className="absolute inset-0 bg-slate-900/50" />
-                            <div className="absolute inset-0 bg-gradient-to-t from-slate-900/85 via-slate-900/20 to-transparent" />
+
+                            {/* Lighter overlay — image stays visible */}
+                            <div className="absolute inset-0 bg-slate-900/25" />
+                            <div className="absolute inset-0 bg-gradient-to-t from-slate-900/70 via-slate-900/10 to-transparent" />
                         </>
                     )}
 
-                    {/* Glass text card — small, quiet */}
+                    {/* Glass text card — quiet, doesn't crowd the photo */}
                     <div className="relative z-10 flex h-full flex-col justify-end p-3 sm:p-4">
-                        <div className="rounded-lg bg-black/35 backdrop-blur-md px-2.5 py-1.5 sm:px-3 sm:py-2">
+                        <div className="rounded-lg bg-black/40 backdrop-blur-md px-2.5 py-1.5 sm:px-3 sm:py-2">
                             <div className="flex items-center gap-1.5">
                                 <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/15">
                                     <Trophy className="h-3 w-3 text-amber-300" />
@@ -135,7 +210,7 @@ export function TriviaResults({
                                     <h2 className="text-xs sm:text-sm font-semibold tracking-tight text-white truncate">
                                         Quiz complete
                                     </h2>
-                                    <p className="text-[10px] text-white/75 truncate">
+                                    <p className="text-[10px] text-white/80 truncate">
                                         {motivationalMessage}
                                     </p>
                                 </div>
@@ -150,7 +225,18 @@ export function TriviaResults({
                                 <button
                                     key={i}
                                     aria-label={`Show image ${i + 1}`}
-                                    onClick={() => setImgIndex(i)}
+                                    onClick={() => {
+                                        if (i === imgIndex) return;
+                                        setPrevIndex(imgIndex);
+                                        setImgIndex(i);
+                                        firstPaintRef.current = false;
+                                        if (fadeTimerRef.current)
+                                            window.clearTimeout(fadeTimerRef.current);
+                                        fadeTimerRef.current = window.setTimeout(
+                                            () => setPrevIndex(null),
+                                            FADE_MS + 150
+                                        );
+                                    }}
                                     className={`h-1.5 rounded-full transition-all ${i === imgIndex
                                         ? "bg-white w-3"
                                         : "bg-white/40 hover:bg-white/70 w-1.5"
@@ -159,6 +245,14 @@ export function TriviaResults({
                             ))}
                         </div>
                     )}
+
+                    {/* Fade keyframe — defined inline so it always works */}
+                    <style>{`
+                        @keyframes heroFadeIn {
+                            from { opacity: 0; }
+                            to   { opacity: 1; }
+                        }
+                    `}</style>
                 </div>
 
                 {/* ── STATS ─────────────────────────────────── */}
