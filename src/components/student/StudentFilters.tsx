@@ -41,6 +41,12 @@ const ACCENT_MAP: Record<string, string> = {
     rose: "bg-rose-500 text-white",
 };
 
+// ── Inactive pill background — soft blue ──────────────────────
+// One place to change if you want a different blue.
+const INACTIVE_PILL_CLASS =
+    "bg-blue-50 text-blue-700 hover:bg-blue-100 " +
+    "dark:bg-blue-500/15 dark:text-blue-300 dark:hover:bg-blue-500/25";
+
 const tapSafe = {
     tabIndex: -1 as const,
     onMouseDown: (e: React.MouseEvent) => {
@@ -150,8 +156,7 @@ export default function StudentFilters({ activeId, onChange }: Props) {
                         "transition-all duration-200 active:scale-95",
                         activeId === "all" || !activeId
                             ? "bg-indigo-600 text-white"
-                            : "bg-slate-100 text-slate-700 hover:bg-slate-200/70 " +
-                            "dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                            : INACTIVE_PILL_CLASS
                     )}
                     style={{ touchAction: "manipulation" }}
                 >
@@ -195,8 +200,7 @@ export default function StudentFilters({ activeId, onChange }: Props) {
                                 "transition-all duration-200 active:scale-95",
                                 isActive
                                     ? ACCENT_MAP[f.accent ?? "blue"]
-                                    : "bg-white text-slate-600 ring-1 ring-slate-200/70 hover:bg-slate-50 " +
-                                    "dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700 dark:hover:bg-slate-700"
+                                    : INACTIVE_PILL_CLASS
                             )}
                             style={{ touchAction: "manipulation" }}
                         >

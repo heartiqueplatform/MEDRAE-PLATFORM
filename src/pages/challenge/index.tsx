@@ -153,6 +153,7 @@ export default function ChallengePage() {
                         onlyOnline={data.onlyOnline}
                         setOnlyOnline={data.setOnlyOnline}
                         filteredPlayers={data.filteredPlayers}
+                        followingPlayers={data.followingPlayers}
                         sendChallenge={data.sendChallenge}
                         inviteCards={inviteCards}
                         handleInvite={data.handleInvite}
@@ -219,7 +220,6 @@ export default function ChallengePage() {
                                 await data.cancelChallenge(data.duelBlock!.existingChallengeId!);
                                 const target = data.duelBlock!.targetUserId;
                                 data.clearDuelBlock();
-                                // Wait for modal exit animation before re-triggering the duel
                                 setTimeout(() => data.sendChallenge(target), 260);
                             } catch {
                                 data.clearDuelBlock();

@@ -68,12 +68,12 @@ export function useChallengeData({ user }: UseChallengeDataArgs) {
     const duelTarget = searchParams.get("duel");
 
     const [initialTab, setInitialTab] = useState<
-        "find" | "pinned" | "incoming" | "sent" | "completed"
+        "find" | "following" | "pinned" | "incoming" | "sent" | "completed"
     >("find");
 
     useEffect(() => {
         const hash = (window.location.hash || "").replace("#", "").trim();
-        if (["find", "pinned", "incoming", "sent", "completed"].includes(hash)) {
+        if (["find", "following", "pinned", "incoming", "sent", "completed"].includes(hash)) {
             setInitialTab(hash as any);
         }
     }, []);
@@ -85,9 +85,14 @@ export function useChallengeData({ user }: UseChallengeDataArgs) {
     const submitGuardRef = useRef(false);
     const sendingRef = useRef(false);
     const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
-    const { isFollowing } = useFollowingList();
 
-    // ✅ Custom duel-block modal state (replaces alert())
+    const {
+        isFollowing,
+        sortFollowing,
+        refresh: followingRefresh,
+    } = useFollowingList();
+
+    // ✅ Custom duel-block modal state
     const [duelBlock, setDuelBlock] = useState<{
         targetUserId: string;
         existingChallengeId: string | null;
@@ -234,14 +239,18 @@ export function useChallengeData({ user }: UseChallengeDataArgs) {
         setIsUpdating(true);
         playSound("ui-tap");
         try {
-            await Promise.all([fetchChallenges(), fetchPlayers()]);
+            await Promise.all([
+                fetchChallenges(),
+                fetchPlayers(),
+                followingRefresh(),   // ← refresh the following snapshot too
+            ]);
             if (navigator.vibrate) navigator.vibrate(50);
         } catch (err) {
             console.error("Error updating data:", err);
         } finally {
             setIsUpdating(false);
         }
-    }, [fetchChallenges, fetchPlayers, isUpdating]);
+    }, [fetchChallenges, fetchPlayers, followingRefresh, isUpdating]);
 
     useEffect(() => {
         if (!user) return;
@@ -299,7 +308,6 @@ export function useChallengeData({ user }: UseChallengeDataArgs) {
         try {
             playSound("ui-tap");
 
-            // ✅ Find the conflicting challenge (either direction).
             const conflicting = challenges.find(
                 (c) =>
                     (c.from_user_id === user?.id && c.to_user_id === targetUserId && c.status !== "completed") ||
@@ -307,9 +315,7 @@ export function useChallengeData({ user }: UseChallengeDataArgs) {
             );
 
             if (conflicting) {
-                const direction =
-                    conflicting.from_user_id === user?.id ? "outgoing" : "incoming";
-
+                const direction = conflicting.from_user_id === user?.id ? "outgoing" : "incoming";
                 let opponentName: string | undefined;
                 if (direction === "outgoing") {
                     opponentName =
@@ -322,14 +328,13 @@ export function useChallengeData({ user }: UseChallengeDataArgs) {
                         conflicting.from_user?.username ||
                         players.find((p: any) => p.user_id === targetUserId)?.name;
                 }
-
                 setDuelBlock({
                     targetUserId,
                     existingChallengeId: conflicting.id ?? null,
                     direction,
                     opponentName,
                 });
-                return;   // ✅ no alert — modal handles it
+                return;
             }
 
             let questionsData: any[] | null = null;
@@ -433,7 +438,9 @@ export function useChallengeData({ user }: UseChallengeDataArgs) {
         sendChallenge, acceptChallenge, setSearchParams,
     ]);
 
-    const filteredPlayers = useMemo(() => {
+    // ── Filtering & sorting — Option A ──────────────────────────────
+    // Base list — search + online filter only.
+    const baseFilteredPlayers = useMemo(() => {
         let filtered = [...players];
         const term = search.trim().toLowerCase();
         if (term) {
@@ -444,18 +451,40 @@ export function useChallengeData({ user }: UseChallengeDataArgs) {
             });
         }
         if (onlyOnline) filtered = filtered.filter((p) => p.is_online);
-        return filtered.sort((a, b) => {
+        return filtered;
+    }, [players, search, onlyOnline]);
+
+    // Stable sort — SNAPSHOT via sortFollowing. Follow taps do NOT change
+    // the snapshot → rows do not jump. Snapshot refreshes on fresh open /
+    // focus / Update.
+    const sortedFilteredPlayers = useMemo(() => {
+        return [...baseFilteredPlayers].sort((a, b) => {
             if (a.is_pinned && !b.is_pinned) return -1;
             if (!a.is_pinned && b.is_pinned) return 1;
             if (a.is_same_school && !b.is_same_school) return -1;
             if (!a.is_same_school && b.is_same_school) return 1;
-            const aFollow = isFollowing(a.user_id);
-            const bFollow = isFollowing(b.user_id);
+            const aFollow = sortFollowing(a.user_id);
+            const bFollow = sortFollowing(b.user_id);
             if (aFollow && !bFollow) return -1;
             if (!aFollow && bFollow) return 1;
             return (a.name || "").localeCompare(b.name || "");
         });
-    }, [players, search, onlyOnline, isFollowing]);
+    }, [baseFilteredPlayers, sortFollowing]);
+
+    // Following tab — people you DO follow.
+    const followingPlayers = useMemo(
+        () => sortedFilteredPlayers.filter((p) => sortFollowing(p.user_id)),
+        [sortedFilteredPlayers, sortFollowing]
+    );
+
+    // Find tab — people you do NOT follow.
+    const otherPlayers = useMemo(
+        () => sortedFilteredPlayers.filter((p) => !sortFollowing(p.user_id)),
+        [sortedFilteredPlayers, sortFollowing]
+    );
+
+    // `filteredPlayers` is what the Find tab renders.
+    const filteredPlayers = otherPlayers;
 
     const handleInvite = (type: string) => {
         playSound("ui-tap");
@@ -463,7 +492,6 @@ export function useChallengeData({ user }: UseChallengeDataArgs) {
         if (type === "whatsapp") window.open(`https://wa.me/?text=${encodeURIComponent(message)}`, "_blank");
         if (type === "link") {
             navigator.clipboard.writeText("https://medrae.vercel.app");
-            // import { toast } from "sonner" at top of file
             toast.success("Invite link copied!");
         }
     };
@@ -705,9 +733,9 @@ export function useChallengeData({ user }: UseChallengeDataArgs) {
         selectedUserId, setSelectedUserId,
         // derived
         filteredPlayers,
+        followingPlayers,
         wins, losses, incoming, unseenIncomingCount, outgoing, pendingSentCount, completed,
         isFollowing,
-        // actions
         // actions
         sendChallenge, acceptChallenge, cancelChallenge, submitChallenge,
         handleAnswer, handleInvite, handleManualUpdate, togglePin,

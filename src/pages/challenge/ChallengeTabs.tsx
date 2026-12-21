@@ -4,9 +4,10 @@ import { useState, useRef, useCallback, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
     Users, Search, Star, Inbox, Send, History, Check, Clock, Trophy, Flame,
-    Swords, X, StarOff, RefreshCw,
+    Swords, X, StarOff, RefreshCw, UserCheck,
 } from "lucide-react";
 import { FollowButton } from "@/components/FollowButton";
+import { UserAvatar } from "@/components/ui/avatar";
 import { PlayerRowSkeleton } from "./skeleton";
 
 interface ChallengeTabsProps {
@@ -16,7 +17,10 @@ interface ChallengeTabsProps {
     loading: boolean;
     search: string; setSearch: (s: string) => void;
     onlyOnline: boolean; setOnlyOnline: (b: boolean) => void;
+    /** The list for the currently active list tab (Find or Following). */
     filteredPlayers: any[];
+    /** The list for the Following tab (people you follow). */
+    followingPlayers: any[];
     sendChallenge: (id: string) => void;
     inviteCards: { id: string; name: string; type: string }[];
     handleInvite: (type: string) => void;
@@ -30,17 +34,20 @@ interface ChallengeTabsProps {
     onUpdateList: () => void;
     isUpdating: boolean;
     onSelectUser: (id: string) => void;
-    initialTab?: "find" | "pinned" | "incoming" | "sent" | "completed";
+    initialTab?: "find" | "following" | "pinned" | "incoming" | "sent" | "completed";
 }
 
 export function ChallengeTabs({
     incoming, outgoing, completed, acceptChallenge, user, loading,
-    search, setSearch, onlyOnline, setOnlyOnline, filteredPlayers, sendChallenge,
+    search, setSearch, onlyOnline, setOnlyOnline, filteredPlayers,
+    followingPlayers, sendChallenge,
     inviteCards, handleInvite, seenIncomingIds, setSeenIncomingIds,
     cancelChallenge, unseenIncomingCount, pendingSentCount, pinnedUsers,
     togglePin, onUpdateList, isUpdating, onSelectUser, initialTab = "find",
 }: ChallengeTabsProps) {
-    const [activeTab, setActiveTab] = useState<"find" | "pinned" | "incoming" | "sent" | "completed">(initialTab);
+    const [activeTab, setActiveTab] = useState<
+        "find" | "following" | "pinned" | "incoming" | "sent" | "completed"
+    >(initialTab);
     const searchDebounceRef = useRef<ReturnType<typeof setTimeout>>();
 
     useEffect(() => {
@@ -156,14 +163,143 @@ export function ChallengeTabs({
                                                     className="relative shrink-0 active:scale-[0.97] transition-transform"
                                                     style={{ touchAction: "manipulation" }}
                                                 >
-                                                    <div className="h-11 w-11 rounded-full overflow-hidden bg-slate-100 dark:bg-white/[0.06]">
-                                                        <img
-                                                            src={p.avatar_url || "/pwa-512x512.png"}
-                                                            className="w-full h-full object-cover"
-                                                            alt={p.name}
-                                                            loading="lazy"
-                                                        />
-                                                    </div>
+                                                    <UserAvatar
+                                                        src={p.avatar_url}
+                                                        name={p.name || p.username || "Member"}
+                                                        size="md"
+                                                        className="!w-11 !h-11"
+                                                    />
+                                                    {p.is_online && (
+                                                        <span className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full
+                                                                         bg-emerald-500 border-2 border-white dark:border-[#0d1117]" />
+                                                    )}
+                                                    {p.is_pinned && (
+                                                        <span className="absolute -top-1 -left-1 h-4 w-4 rounded-full
+                                                                         bg-amber-500 flex items-center justify-center
+                                                                         border-2 border-white dark:border-[#0d1117]">
+                                                            <Star size={8} className="text-white fill-white" />
+                                                        </span>
+                                                    )}
+                                                </button>
+
+                                                <button
+                                                    onClick={() => onSelectUser(p.user_id)}
+                                                    className="flex-1 min-w-0 text-left active:opacity-70 pt-0.5 sm:pt-0"
+                                                    style={{ touchAction: "manipulation" }}
+                                                >
+                                                    <p className="text-[12px] font-bold text-slate-900 dark:text-white truncate leading-tight">
+                                                        {p.name || "Unknown User"}
+                                                    </p>
+                                                    <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate leading-tight mt-0.5">
+                                                        @{p.username || "nurse"}
+                                                    </p>
+                                                    {p.is_same_school && (
+                                                        <span className="inline-flex items-center mt-0.5 text-[9px] font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400">
+                                                            Same campus
+                                                        </span>
+                                                    )}
+                                                </button>
+                                            </div>
+
+                                            <div className="mt-2 flex items-center gap-1.5 pl-[56px] sm:mt-0 sm:pl-0 sm:flex-nowrap sm:shrink-0">
+                                                <button
+                                                    onClick={(e) => {
+                                                        e.stopPropagation();
+                                                        togglePin(p.user_id);
+                                                    }}
+                                                    className={`shrink-0 flex items-center justify-center gap-1 h-8 px-2.5 rounded-full
+                                                                active:scale-[0.95] transition-transform
+                                                                ${p.is_pinned
+                                                            ? "bg-amber-50 dark:bg-amber-400/10 text-amber-600 dark:text-amber-400"
+                                                            : "bg-slate-100 dark:bg-white/[0.06] text-slate-600 dark:text-slate-300"
+                                                        }`}
+                                                    style={{ touchAction: "manipulation" }}
+                                                    title={p.is_pinned ? "Remove from favorites" : "Add to favorites"}
+                                                >
+                                                    <Star size={13} className={p.is_pinned ? "fill-current" : ""} />
+                                                    <span className="text-[10px] font-bold uppercase tracking-wider">
+                                                        {p.is_pinned ? "Saved" : "Pin"}
+                                                    </span>
+                                                </button>
+
+                                                <div className="shrink-0 [&_button]:h-8 [&_button]:text-[10px] [&_button]:rounded-full">
+                                                    <FollowButton targetUserId={p.user_id} size="sm" />
+                                                </div>
+
+                                                <button
+                                                    onClick={(e) => {
+                                                        e.stopPropagation();
+                                                        e.preventDefault();
+                                                        sendChallenge(p.user_id);
+                                                    }}
+                                                    className="shrink-0 h-8 px-3 rounded-full
+                                                               bg-blue-600 text-white
+                                                               text-[10px] font-bold uppercase tracking-wider
+                                                               active:scale-[0.95] transition-transform
+                                                               flex-1 sm:flex-none"
+                                                    style={{ touchAction: "manipulation" }}
+                                                >
+                                                    Challenge Me
+                                                </button>
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                );
+
+            case "following":
+                return (
+                    <div className="w-full">
+                        <div className="relative w-full group px-3 mb-2">
+                            <Search className="absolute left-6 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400 pointer-events-none" />
+                            <input
+                                defaultValue={search}
+                                onChange={(e) => handleSearchChange(e.target.value)}
+                                placeholder="Search following…"
+                                className="w-full h-10 pl-9 pr-4 rounded-xl text-sm
+                                           bg-slate-100 dark:bg-white/[0.06]
+                                           border-0 outline-none
+                                           text-slate-900 dark:text-white
+                                           placeholder:text-slate-400 dark:placeholder:text-slate-500
+                                           focus:ring-2 focus:ring-blue-500/40 transition-shadow"
+                            />
+                        </div>
+
+                        <div className="w-full">
+                            {loading ? (
+                                <PlayerRowSkeleton count={6} />
+                            ) : followingPlayers.length === 0 ? (
+                                <div className="flex flex-col items-center justify-center py-12 text-center space-y-2 px-3">
+                                    <UserCheck className="h-12 w-12 text-slate-300 dark:text-slate-600" />
+                                    <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                                        Not following anyone yet
+                                    </p>
+                                    <p className="text-[11px] text-slate-400 dark:text-slate-500">
+                                        Follow people from the Find tab to see them here
+                                    </p>
+                                </div>
+                            ) : (
+                                <div className="flex flex-col">
+                                    {followingPlayers.map((p: any) => (
+                                        <div
+                                            key={p.user_id}
+                                            className="px-3 py-2.5 sm:flex sm:items-center sm:gap-3"
+                                        >
+                                            <div className="flex items-start gap-3 sm:flex-1 sm:min-w-0 sm:items-center">
+                                                <button
+                                                    onClick={() => onSelectUser(p.user_id)}
+                                                    className="relative shrink-0 active:scale-[0.97] transition-transform"
+                                                    style={{ touchAction: "manipulation" }}
+                                                >
+                                                    <UserAvatar
+                                                        src={p.avatar_url}
+                                                        name={p.name || p.username || "Member"}
+                                                        size="md"
+                                                        className="!w-11 !h-11"
+                                                    />
                                                     {p.is_online && (
                                                         <span className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full
                                                                          bg-emerald-500 border-2 border-white dark:border-[#0d1117]" />
@@ -545,6 +681,7 @@ export function ChallengeTabs({
             <div className="flex p-1 bg-slate-100 dark:bg-white/[0.06] rounded-full mb-2 gap-1 overflow-x-auto no-scrollbar">
                 {[
                     { id: "find", label: "Find", icon: Users },
+                    { id: "following", label: "Following", icon: UserCheck, badge: followingPlayers.length, color: "bg-indigo-500" },
                     { id: "pinned", label: "Pinned", icon: Star, badge: pinnedUsers.length, color: "bg-amber-500" },
                     { id: "incoming", label: "Incoming", icon: Inbox, badge: unseenIncomingCount, color: "bg-rose-500" },
                     { id: "sent", label: "Sent", icon: Send, badge: pendingSentCount, color: "bg-blue-500" },

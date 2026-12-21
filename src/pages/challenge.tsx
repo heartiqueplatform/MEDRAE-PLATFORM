@@ -22,6 +22,16 @@ const LOAD_TIMEOUT_MS = 8000;
 
 export default function ChallengePage() {
     const e = useChallengeEngine();
+    // ── DEBUG: remove after diagnosis ──
+    console.log(
+        "[ChallengePage] bundle check",
+        "e.followingPlayers =",
+        Array.isArray(e.followingPlayers) ? `array(${e.followingPlayers.length})` : e.followingPlayers,
+        "e.filteredPlayers =",
+        Array.isArray(e.filteredPlayers) ? `array(${e.filteredPlayers.length})` : e.filteredPlayers,
+        "keys =",
+        Object.keys(e).filter((k) => /follow|find|count/i.test(k))
+    );
     const { isOnline } = useConnectivity();
     const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
 
@@ -87,7 +97,11 @@ export default function ChallengePage() {
     }
 
     const inviteCards = [{ id: "invite-whatsapp", name: "Invite via WhatsApp", type: "whatsapp" }];
-
+    // ── DEBUG ──
+    console.log("[ChallengePage] rendering ChallengeTabs with props",
+        "followingPlayers.length =", e.followingPlayers?.length,
+        "filteredPlayers.length =", e.filteredPlayers?.length,
+    );
     return (
         <>
             {e.activeChallenge && (
@@ -152,6 +166,8 @@ export default function ChallengePage() {
                     isUpdating={e.isUpdating}
                     onSelectUser={setSelectedUserId}
                     isOnline={e.isOnline}
+
+                    followingPlayers={e.followingPlayers}
                 />
             </div>
 

@@ -17,20 +17,41 @@ const TTL_MS = 10 * 60 * 1000; // 10 min
 // In-memory session cache — survives re-renders, dies on tab close
 const sessionCache = new Map<string, { data: FollowStatus; ts: number }>();
 
-// Tiny event bus so useFollowingList can react to toggles elsewhere
+// Tiny event bus so useFollowingList can react to toggles elsewhere.
+// The event now carries `following: boolean` so listeners can update
+// optimistically WITHOUT a network round-trip.
 const FOLLOW_CHANGED_EVENT = "medrae:follow-changed";
-export const emitFollowChanged = (targetUserId: string) => {
+
+export type FollowChangedDetail = {
+    targetUserId: string;
+    /** true = now following, false = now unfollowed. */
+    following: boolean;
+};
+
+export const emitFollowChanged = (
+    targetUserId: string,
+    following: boolean
+) => {
     if (typeof window !== "undefined") {
         window.dispatchEvent(
-            new CustomEvent(FOLLOW_CHANGED_EVENT, { detail: { targetUserId } })
+            new CustomEvent<FollowChangedDetail>(FOLLOW_CHANGED_EVENT, {
+                detail: { targetUserId, following },
+            })
         );
     }
 };
-export const onFollowChanged = (cb: (userId: string) => void) => {
+
+export const onFollowChanged = (
+    cb: (userId: string, following: boolean | null) => void
+) => {
     if (typeof window === "undefined") return () => { };
     const handler = (e: Event) => {
-        const detail = (e as CustomEvent).detail as { targetUserId?: string };
-        if (detail?.targetUserId) cb(detail.targetUserId);
+        const detail = (e as CustomEvent<FollowChangedDetail>).detail;
+        if (!detail?.targetUserId) return;
+        // `following` is undefined in old-style events (back-compat) —
+        // surface it as null so the listener knows to fall back to cache.
+        const f = typeof detail.following === "boolean" ? detail.following : null;
+        cb(detail.targetUserId, f);
     };
     window.addEventListener(FOLLOW_CHANGED_EVENT, handler);
     return () => window.removeEventListener(FOLLOW_CHANGED_EVENT, handler);
@@ -117,10 +138,20 @@ export function useFollow(targetUserId: string | null | undefined) {
         })();
 
         // React to toggles elsewhere (e.g. same user shown in another list)
-        const off = onFollowChanged((changedId) => {
-            if (changedId === targetUserId) {
-                const fresh = readCache(targetUserId);
-                if (fresh) setStatus(fresh);
+        const off = onFollowChanged((changedId, following) => {
+            if (changedId !== targetUserId) return;
+            // Prefer the local cache (already updated by the emitter) — it
+            // includes `theyFollow` which the boolean alone does not carry.
+            const fresh = readCache(targetUserId);
+            if (fresh) setStatus(fresh);
+            // If the cache is missing (rare — emitter was another tab), use
+            // the boolean as a minimal patch.
+            else if (following !== null) {
+                setStatus((prev) => ({
+                    ...prev,
+                    iFollow: following,
+                    mutual: following && prev.theyFollow,
+                }));
             }
         });
 
@@ -143,7 +174,7 @@ export function useFollow(targetUserId: string | null | undefined) {
         };
         setStatus(optimistic);
         writeCache(targetUserId, optimistic);
-        emitFollowChanged(targetUserId);
+        emitFollowChanged(targetUserId, optimistic.iFollow);
 
         try {
             const { data, error } = await supabase.rpc("toggle_user_follow", {
@@ -162,12 +193,12 @@ export function useFollow(targetUserId: string | null | undefined) {
             };
             setStatus(reconciled);
             writeCache(targetUserId, reconciled);
-            emitFollowChanged(targetUserId);
+            emitFollowChanged(targetUserId, reconciled.iFollow);
         } catch (err: any) {
             // Revert
             setStatus(prev);
             writeCache(targetUserId, prev);
-            emitFollowChanged(targetUserId);
+            emitFollowChanged(targetUserId, prev.iFollow);
             toast.error("Couldn't update follow. Try again.", {
                 description: err?.message ?? undefined,
             });
