@@ -641,7 +641,7 @@ export function MedraeQuizzes() {
       {/* Scrolling content */}
       <div
         ref={contentRef}
-        className="flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden
+        className="flex-1 min-h-0 w-full overflow-y-auto overflow-x-clip
           no-scrollbar overscroll-contain
           px-2 sm:px-6 md:px-4 lg:px-6"
       >
@@ -655,6 +655,18 @@ export function MedraeQuizzes() {
               />
             )}
           </AnimatePresence>
+
+          {/* CURRICULUM SELECTOR — moved out of the Card so it is a direct
+              child of the scroll container. This is what makes sticky work:
+              its nearest clipping ancestor is now contentRef (overflow-y-auto),
+              not the Card (overflow-hidden). */}
+          <div className="sticky top-0 z-20">
+            <CurriculumSelector
+              curriculum={curriculum}
+              onChange={handleCurriculumChange}
+              papers={papers}
+            />
+          </div>
 
           {/* HERO HEADER CARD */}
           <Card className="relative overflow-hidden md:shadow-xl md:shadow-blue-500/5 transition-all rounded-none md:rounded-xl border-0 bg-transparent dark:bg-transparent border-b border-gray-100 dark:border-gray-800 md:border-b-0">
@@ -689,13 +701,6 @@ export function MedraeQuizzes() {
                   </motion.div>
                 )}
               </AnimatePresence>
-
-              {/* CURRICULUM SELECTOR */}
-              <CurriculumSelector
-                curriculum={curriculum}
-                onChange={handleCurriculumChange}
-                papers={papers}
-              />
 
               {/* STORY TABS */}
               <div className="relative">

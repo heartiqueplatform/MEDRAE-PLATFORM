@@ -7,8 +7,14 @@
 //                    offline. Hundreds of MB capacity. Async writes.
 //   L3 Supabase    → Network, only on cache miss or stale refresh.
 //
-// Public API is unchanged — same functions, same signatures.
-// Callers (chatHooks, dmHooks) don't need to change.
+// CACHE POLICY (local-first, stale-while-revalidate):
+//   • getCached(key) NEVER deletes on expiry. A cached value is always
+//     returned to the caller, no matter its age. Age only decides whether
+//     fetchCached() should kick off a silent background refresh.
+//   • fetchCached(key, fetcher) returns the cached value immediately (if
+//     any) and refreshes in the background. It goes to the network only
+//     when there is no cached value at all.
+//   • The network is never allowed to erase usable cached data.
 // ─────────────────────────────────────────────────────────────
 
 type CacheEntry<T> = {
@@ -21,9 +27,10 @@ const MAX_ENTRIES = 500; // memory cap — IDB has no meaningful cap
 
 // ── CACHE VERSIONING ────────────────────────────────────────
 // Bump when the SHAPE of cached data changes. Old DB entries
-// become invisible and are wiped by purgeOldCacheVersions().
+// become invisible and are wiped by hydrate().
+// v7 — first version with the corrected stale-while-revalidate policy.
 // ────────────────────────────────────────────────────────────
-const CACHE_VERSION = "v6";
+const CACHE_VERSION = "v7";
 
 const DB_NAME = "medrae_chat_db";
 const DB_STORE = "kv";
@@ -161,7 +168,8 @@ async function idbSetMeta<T>(key: string, value: T): Promise<void> {
 }
 
 // ── Hydration: load everything from IDB into memory once ────
-// Called automatically on first getCached/setCached. ~5-20ms.
+// Called automatically on first getCached/setCached AND eagerly at module
+// load (see the bottom of this file). ~5-20ms.
 function hydrate(): Promise<void> {
     if (hydrated) return Promise.resolve();
     if (hydrationPromise) return hydrationPromise;
@@ -170,7 +178,7 @@ function hydrate(): Promise<void> {
         try {
             const dbVersion = await idbGetMeta<string>("cacheVersion");
             if (dbVersion !== CACHE_VERSION) {
-                // Old shape — wipe and re-sync version.
+                // Old shape / first run of this version — wipe ONCE.
                 await idbClearAll();
                 await idbSetMeta("cacheVersion", CACHE_VERSION);
             }
@@ -206,18 +214,21 @@ function ensureHydrated(): void {
 
 // ── Public API (unchanged signatures) ───────────────────────
 
+/**
+ * Local-first read.
+ *
+ * IMPORTANT: this function NEVER deletes on expiry and NEVER returns
+ * `null` for an expired entry. A cached value is always returned to
+ * the caller, regardless of its age. Staleness is the responsibility
+ * of `fetchCached()` — it decides whether to kick off a background
+ * refresh. This is what keeps the buddies list, unit list and message
+ * threads on screen across a slow or failed network.
+ */
 export function getCached<T>(key: string): T | null {
     ensureHydrated();
     const mem = memory.get(key);
     if (!mem) return null;
-
-    const fresh = Date.now() - mem.ts < mem.ttl;
-    if (fresh || isOffline()) return mem.data as T;
-
-    // Expired online — drop and signal miss.
-    memory.delete(key);
-    void idbDelete(key);
-    return null;
+    return mem.data as T;
 }
 
 export function setCached<T>(key: string, data: T, ttl = 5 * 60 * 1000): void {
@@ -252,6 +263,18 @@ const evictIfNeeded = () => {
     }
 };
 
+/**
+ * Cache-first fetch with stale-while-revalidate.
+ *
+ *   1. If a cached value exists → return it IMMEDIATELY.
+ *      (regardless of age — `getCached` no longer discards stale entries)
+ *   2. When `revalidate` is true and the value is older than its TTL, kick
+ *      off a background refresh — deduplicated via `pending`.
+ *   3. Only if there is NO cached value at all → go straight to the network.
+ *
+ * On network failure, the cached value is returned. Cache is never erased
+ * because a refresh failed.
+ */
 export async function fetchCached<T>(
     key: string,
     fetcher: () => Promise<T>,
@@ -262,18 +285,23 @@ export async function fetchCached<T>(
     if (!hydrated) await hydrate();
 
     const ttl = opts?.ttl ?? 5 * 60 * 1000;
-    const cached = getCached<T>(key);
+    const mem = memory.get(key);
+    const cached = mem ? (mem.data as T) : null;
 
-    if (cached !== null && isOffline()) return cached;
-
+    // Have a cached value → return it now. Decide whether to refresh.
     if (cached !== null) {
-        if (opts?.revalidate && !pending.has(key)) {
+        // Offline: never attempt a network refresh.
+        if (isOffline()) return cached;
+
+        // Online: refresh if expired and caller asked for revalidate.
+        const isStale = !mem || Date.now() - mem.ts >= mem.ttl;
+        if (opts?.revalidate && isStale && !pending.has(key)) {
             const p = fetcher()
                 .then((data) => {
                     setCached(key, data, ttl);
                     return data;
                 })
-                .catch(() => cached)
+                .catch(() => cached) // network failure → keep cache
                 .finally(() => {
                     pending.delete(key);
                 });
@@ -282,6 +310,7 @@ export async function fetchCached<T>(
         return cached;
     }
 
+    // No cached value → dedupe concurrent misses.
     if (pending.has(key)) return pending.get(key)!;
 
     const p = fetcher()
@@ -326,4 +355,14 @@ export function purgeOldCacheVersions(): void {
             console.info(`[chat-cache] purged ${toRemove.length} old localStorage keys`);
         }
     } catch { }
+}
+
+// ── Eager hydrate on module load ────────────────────────────
+// The hooks call getCached() synchronously on mount. Kicking hydration off
+// here means that by the time React has rendered a few frames, memory is
+// already populated from IDB — so the first paint after a cold open hits
+// the cache instead of flashing a skeleton. Fire-and-forget; no errors
+// escape.
+if (typeof window !== "undefined") {
+    void hydrate();
 }

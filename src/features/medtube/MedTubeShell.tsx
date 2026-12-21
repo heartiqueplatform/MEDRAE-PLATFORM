@@ -75,7 +75,6 @@ function SidebarBody({
                     className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-gh-l-text/70 dark:text-gh-text/70 hover:bg-gh-l-hover dark:hover:bg-gh-hover hover:text-gh-l-text dark:hover:text-gh-text transition-colors text-left whitespace-nowrap"
                 >
                     <span className="h-4 w-4 shrink-0 flex items-center justify-center">
-                        {/* small reset glyph so rail looks right */}
                         <svg
                             viewBox="0 0 24 24"
                             fill="none"
@@ -123,34 +122,58 @@ function SidebarBody({
         </div>
     );
 }
-export function MedTubeWelcome() {
+
+export function MedTubeWelcome({ onBack }: { onBack: () => void }) {
     const { isOnline } = useConnectivity();
 
     return (
-        <div className="fixed inset-0 flex items-center justify-center px-6">
-            <div className="flex flex-col items-center justify-center text-center max-w-md">
-                {isOnline ? (
-                    <>
-                        <div className="w-16 h-16 rounded-2xl bg-primary/15 flex items-center justify-center mb-5">
-                            <Play className="w-8 h-8 text-primary" fill="currentColor" />
-                        </div>
-                        <h2 className="text-2xl tracking-tight text-gh-l-text dark:text-gh-text mb-2">
-                            Welcome to Medrae MedTube
-                        </h2>
-                    </>
-                ) : (
-                    <>
-                        <div className="w-40 h-40 sm:w-52 sm:h-52">
-                            <OfflineLottie />
-                        </div>
-                        <h2 className="mt-4 text-xl tracking-tight text-gh-l-text dark:text-gh-text">
-                            You're offline
-                        </h2>
-                        <p className="mt-1 text-sm text-gh-l-muted dark:text-gh-muted max-w-xs">
-                            MedTube needs a connection to load videos. Come back when you're online.
-                        </p>
-                    </>
-                )}
+        <div className="fixed inset-0 flex flex-col bg-gh-l-canvas dark:bg-gh-canvas">
+            {/* Back to home — always available, even offline */}
+            <header className="shrink-0 flex items-center px-3 md:px-5 py-2.5 md:py-3">
+                <button
+                    onClick={onBack}
+                    aria-label="Back to home"
+                    className="p-2 -ml-1 rounded-full hover:bg-gh-l-hover dark:hover:bg-gh-hover transition-colors flex items-center gap-1.5"
+                >
+                    <ChevronLeft className="h-5 w-5 text-gh-l-text dark:text-gh-text" />
+                    <span className="text-sm font-medium text-gh-l-text dark:text-gh-text">
+                        Home
+                    </span>
+                </button>
+            </header>
+
+            <div className="flex-1 flex items-center justify-center px-6">
+                <div className="flex flex-col items-center justify-center text-center max-w-md">
+                    {isOnline ? (
+                        <>
+                            <div className="w-16 h-16 rounded-2xl bg-primary/15 flex items-center justify-center mb-5">
+                                <Play className="w-8 h-8 text-primary" fill="currentColor" />
+                            </div>
+                            <h2 className="text-2xl tracking-tight text-gh-l-text dark:text-gh-text mb-2">
+                                Welcome to Medrae MedTube
+                            </h2>
+                        </>
+                    ) : (
+                        <>
+                            <div className="w-40 h-40 sm:w-52 sm:h-52">
+                                <OfflineLottie />
+                            </div>
+                            <h2 className="mt-4 text-xl tracking-tight text-gh-l-text dark:text-gh-text">
+                                You're offline
+                            </h2>
+                            <p className="mt-1 text-sm text-gh-l-muted dark:text-gh-muted max-w-xs">
+                                MedTube needs a connection to load videos. Come back when you're online.
+                            </p>
+                        </>
+                    )}
+
+                    <Button
+                        onClick={onBack}
+                        className="mt-6 h-10 px-5 rounded-xl font-semibold border-0 shadow-none"
+                    >
+                        Back to Home
+                    </Button>
+                </div>
             </div>
         </div>
     );
@@ -391,8 +414,8 @@ export function MedTubeShell({
 }: MedTubeShellProps) {
     const [sidebarHovered, setSidebarHovered] = useState(false);
 
-    // 🆕 Swipe right from the left edge → open drawer
-    //    Swipe left while open      → close drawer
+    // Swipe right from the left edge → open drawer
+    // Swipe left while open      → close drawer
     useEdgeSwipe({
         enabled: !watchingVideo,
         isOpen: drawerOpen,

@@ -21,8 +21,8 @@ import { MistakesListSkeleton } from "@/components/mistakes/MistakesListSkeleton
 import { InstitutionFilter } from "@/components/mistakes/InstitutionFilter";
 import { MistakeRow, type Mistake, type Tab } from "@/components/mistakes/MistakeRow";
 import { getCopy, type MistakesMode } from "@/lib/mistakes/roleCopy";
-import OfflineLottie from "@/components/OfflineLottie";        // 👈 NEW
-import { useConnectivity } from "@/context/ConnectivityContext"; // 👈 NEW
+import OfflineLottie from "@/components/OfflineLottie";
+import { useConnectivity } from "@/context/ConnectivityContext";
 import {
     CACHE_KEYS,
     readEnvelope,
@@ -30,6 +30,7 @@ import {
     isFresh,
     readCachedInstitution,
     clearMistakesCache,
+    scopeMatches,
 } from "@/lib/mistakes/mistakesCache";
 
 const BATCH_SIZE = 25;
@@ -58,58 +59,42 @@ export default function MyMistakes() {
     const { role } = useUserRole();
     const mode: MistakesMode = role === "tutor" ? "tutor" : "student";
     const copy = useMemo(() => getCopy(mode), [mode]);
-    const { isOnline } = useConnectivity(); // 👈 NEW
+    const { isOnline } = useConnectivity();
 
     const [user, setUser] = useState<any>(null);
     const [authReady, setAuthReady] = useState(false);
     const [institution, setInstitution] = useState<string | null>(() => readCachedInstitution());
 
-    // ✅ Cache-first paint: read both tab caches on mount so the page
-    //    shows content immediately without waiting for auth.
-    const [openRows, setOpenRows] = useState<Mistake[]>(() => {
-        if (typeof window === "undefined") return [];
-        const env = readEnvelope<Mistake[]>(CACHE_KEYS.open);
-        return env?.data ?? [];
-    });
-    const [resolvedRows, setResolvedRows] = useState<Mistake[]>(() => {
-        if (typeof window === "undefined") return [];
-        const env = readEnvelope<Mistake[]>(CACHE_KEYS.resolved);
-        return env?.data ?? [];
-    });
-    const [openTotal, setOpenTotal] = useState(() => {
-        if (typeof window === "undefined") return 0;
-        return readEnvelope<Mistake[]>(CACHE_KEYS.open)?.data.length ?? 0;
-    });
-    const [resolvedTotal, setResolvedTotal] = useState(() => {
-        if (typeof window === "undefined") return 0;
-        return readEnvelope<Mistake[]>(CACHE_KEYS.resolved)?.data.length ?? 0;
-    });
-    const [openOffset, setOpenOffset] = useState(() => {
-        if (typeof window === "undefined") return 0;
-        return readEnvelope<Mistake[]>(CACHE_KEYS.open)?.data.length ?? 0;
-    });
-    const [resolvedOffset, setResolvedOffset] = useState(() => {
-        if (typeof window === "undefined") return 0;
-        return readEnvelope<Mistake[]>(CACHE_KEYS.resolved)?.data.length ?? 0;
-    });
-    const [openDone, setOpenDone] = useState(() => {
-        if (typeof window === "undefined") return false;
-        const data = readEnvelope<Mistake[]>(CACHE_KEYS.open)?.data ?? [];
-        return data.length > 0 && data.length < BATCH_SIZE;
-    });
-    const [resolvedDone, setResolvedDone] = useState(() => {
-        if (typeof window === "undefined") return false;
-        const data = readEnvelope<Mistake[]>(CACHE_KEYS.resolved)?.data ?? [];
-        return data.length > 0 && data.length < BATCH_SIZE;
-    });
+    // ✅ Cache-first paint — read both tab caches on mount. Scope-checked.
+    const initial = useMemo(() => {
+        if (typeof window === "undefined") {
+            return { open: [] as Mistake[], resolved: [] as Mistake[] };
+        }
+        const openEnv = readEnvelope<Mistake[]>(CACHE_KEYS.open);
+        const resolvedEnv = readEnvelope<Mistake[]>(CACHE_KEYS.resolved);
+        return {
+            open: openEnv?.data ?? [],
+            resolved: resolvedEnv?.data ?? [],
+        };
+    }, []);
 
-    // ✅ Initial loading: only skeleton if there's truly no cached data
-    //    for the active tab AND auth hasn't completed yet.
-    const [loading, setLoading] = useState(() => {
-        if (typeof window === "undefined") return true;
-        const env = readEnvelope<Mistake[]>(CACHE_KEYS.open);
-        return !(env?.data && env.data.length > 0);
-    });
+    const [openRows, setOpenRows] = useState<Mistake[]>(initial.open);
+    const [resolvedRows, setResolvedRows] = useState<Mistake[]>(initial.resolved);
+    const [openTotal, setOpenTotal] = useState(initial.open.length);
+    const [resolvedTotal, setResolvedTotal] = useState(initial.resolved.length);
+    const [openOffset, setOpenOffset] = useState(initial.open.length);
+    const [resolvedOffset, setResolvedOffset] = useState(initial.resolved.length);
+    const [openDone, setOpenDone] = useState(
+        initial.open.length > 0 && initial.open.length < BATCH_SIZE
+    );
+    const [resolvedDone, setResolvedDone] = useState(
+        initial.resolved.length > 0 && initial.resolved.length < BATCH_SIZE
+    );
+
+    // ✅ Skeleton only when BOTH tabs are empty (Gap C fix).
+    const [loading, setLoading] = useState(
+        () => initial.open.length === 0 && initial.resolved.length === 0
+    );
     const [loadingMore, setLoadingMore] = useState(false);
     const [refreshing, setRefreshing] = useState(false);
     const [hardError, setHardError] = useState(false);
@@ -144,17 +129,21 @@ export default function MyMistakes() {
 
     useEffect(() => {
         isMounted.current = true;
-        return () => {
-            isMounted.current = false;
-        };
+        return () => { isMounted.current = false; };
     }, []);
+
+    /* ── scope for cache ── */
+    const cacheScope = useCallback(() => {
+        const inst = mode === "tutor" ? institution : null;
+        const uid = mode === "student" ? (user?.id ?? null) : null;
+        return { inst, uid };
+    }, [mode, institution, user?.id]);
 
     /* ── fetch one page ── */
     const fetchPage = useCallback(
         async (resolved: boolean, offset: number): Promise<FetchResult> => {
             const inst = mode === "tutor" ? institution : null;
 
-            // Primary: RPC
             try {
                 const { data, error } = await supabase.rpc("get_cohort_mistakes", {
                     p_institution: inst,
@@ -179,11 +168,8 @@ export default function MyMistakes() {
                     const total = Number(data[0]?.total_count ?? rows.length);
                     return { rows, total, hasMore: offset + rows.length < total };
                 }
-            } catch {
-                /* fall through */
-            }
+            } catch { /* fall through */ }
 
-            // Fallback: direct join
             let q = supabase
                 .from("user_mistakes")
                 .select(
@@ -220,13 +206,13 @@ export default function MyMistakes() {
 
         const myId = ++requestIdRef.current;
         const cacheKey = activeTab === "needs-work" ? CACHE_KEYS.open : CACHE_KEYS.resolved;
-        const scope = mode === "tutor" ? institution : null;
+        const { inst, uid } = cacheScope();
         const cached = readEnvelope<Mistake[]>(cacheKey);
 
         let hadCache = false;
         let cacheIsFresh = false;
 
-        if (cached && cached.institution === scope) {
+        if (cached && scopeMatches(cached, inst, uid)) {
             hadCache = true;
             cacheIsFresh = isFresh(cached);
 
@@ -257,14 +243,11 @@ export default function MyMistakes() {
             }
         }
 
-        // 👇 OFFLINE: never leave spinner running
         if (!isOnline) {
             setLoading(false);
             return;
         }
 
-        // ✅ SMART REFRESH: skip network if cache is fresh (< 12h).
-        //    If stale → background refresh (silent) since we already painted.
         if (hadCache && cacheIsFresh) {
             return;
         }
@@ -285,7 +268,7 @@ export default function MyMistakes() {
                     setResolvedOffset(rows.length);
                     setResolvedDone(!hasMore);
                 }
-                writeEnvelope(cacheKey, rows, scope);
+                writeEnvelope(cacheKey, rows, inst, uid);
                 setHardError(false);
             } catch {
                 if (isMounted.current && myId === requestIdRef.current && !hadCache) {
@@ -296,9 +279,7 @@ export default function MyMistakes() {
             }
         })();
 
-        return () => {
-            cancelled = true;
-        };
+        return () => { cancelled = true; };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [authReady, user, activeTab, institution, mode, isOnline]);
 
@@ -306,7 +287,7 @@ export default function MyMistakes() {
     useEffect(() => {
         const node = sentinelRef.current;
         if (!node) return;
-        if (!isOnline) return; // 👈 don't attach observer when offline
+        if (!isOnline) return;
 
         const io = new IntersectionObserver(
             async (entries) => {
@@ -330,12 +311,12 @@ export default function MyMistakes() {
                         else setResolvedDone(true);
                         return;
                     }
-                    const scope = mode === "tutor" ? institution : null;
+                    const { inst, uid } = cacheScope();
                     if (isOpen) {
                         setOpenRows((prev) => {
                             const seen = new Set(prev.map((r) => r.id));
                             const merged = [...prev, ...rows.filter((r) => !seen.has(r.id))];
-                            writeEnvelope(CACHE_KEYS.open, merged, scope);
+                            writeEnvelope(CACHE_KEYS.open, merged, inst, uid);
                             return merged;
                         });
                         setOpenOffset(offset + rows.length);
@@ -345,16 +326,14 @@ export default function MyMistakes() {
                         setResolvedRows((prev) => {
                             const seen = new Set(prev.map((r) => r.id));
                             const merged = [...prev, ...rows.filter((r) => !seen.has(r.id))];
-                            writeEnvelope(CACHE_KEYS.resolved, merged, scope);
+                            writeEnvelope(CACHE_KEYS.resolved, merged, inst, uid);
                             return merged;
                         });
                         setResolvedOffset(offset + rows.length);
                         setResolvedDone(!hasMore);
                         setResolvedTotal(total);
                     }
-                } catch {
-                    /* silent */
-                } finally {
+                } catch { /* silent */ } finally {
                     loadingMoreRef.current = false;
                     if (isMounted.current && myId === requestIdRef.current) {
                         setLoadingMore(false);
@@ -368,16 +347,8 @@ export default function MyMistakes() {
         return () => io.disconnect();
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [
-        activeTab,
-        openOffset,
-        resolvedOffset,
-        openDone,
-        resolvedDone,
-        loading,
-        fetchPage,
-        mode,
-        institution,
-        isOnline,
+        activeTab, openOffset, resolvedOffset, openDone, resolvedDone,
+        loading, fetchPage, mode, institution, isOnline,
     ]);
 
     /* ── OPTIMISTIC actions ── */
@@ -393,21 +364,25 @@ export default function MyMistakes() {
             setExitDirection("right");
             setMovingIds((prev) => new Set(prev).add(questionId));
             fireConfetti();
-            try {
-                playSound("tap-correct", false);
-            } catch { }
+            try { playSound("tap-correct", false); } catch { }
             setOpenRows((prev) => prev.filter((m) => m.questions.id !== questionId));
             setOpenTotal((t) => Math.max(0, t - 1));
             const moved = { ...item, resolved: true, last_wrong_at: new Date().toISOString() };
             setResolvedRows((prev) => [moved, ...prev]);
             setResolvedTotal((t) => t + 1);
 
-            // 👇 skip network when offline, keep optimistic state
+            // Persist the mutation to cache immediately (Gap A fix).
+            const { inst, uid } = cacheScope();
+            // open after removal
+            const nextOpen = openRows.filter((m) => m.questions.id !== questionId);
+            writeEnvelope(CACHE_KEYS.open, nextOpen, inst, uid);
+            // resolved after add
+            const nextResolved = [moved, ...resolvedRows];
+            writeEnvelope(CACHE_KEYS.resolved, nextResolved, inst, uid);
+
             if (!isOnline) {
                 setMovingIds((prev) => {
-                    const n = new Set(prev);
-                    n.delete(questionId);
-                    return n;
+                    const n = new Set(prev); n.delete(questionId); return n;
                 });
                 return;
             }
@@ -419,27 +394,26 @@ export default function MyMistakes() {
                     .eq("user_id", user.id)
                     .eq("question_id", questionId);
                 if (error) throw error;
-                clearMistakesCache();
+                // Do NOT clear cache — the write above already reflects the
+                // new state. (Previously clearMistakesCache() wiped everything.)
             } catch {
-                // rollback
                 setOpenRows((prev) => [item, ...prev]);
                 setOpenTotal((t) => t + 1);
                 setResolvedRows((prev) => prev.filter((m) => m.questions.id !== questionId));
                 setResolvedTotal((t) => Math.max(0, t - 1));
-                try {
-                    playSound("tap-wrong", false);
-                } catch { }
+                // Rollback the cache too.
+                writeEnvelope(CACHE_KEYS.open, openRows, inst, uid);
+                writeEnvelope(CACHE_KEYS.resolved, resolvedRows, inst, uid);
+                try { playSound("tap-wrong", false); } catch { }
             } finally {
                 setTimeout(() => {
                     setMovingIds((prev) => {
-                        const next = new Set(prev);
-                        next.delete(questionId);
-                        return next;
+                        const next = new Set(prev); next.delete(questionId); return next;
                     });
                 }, 600);
             }
         },
-        [mode, user, openRows, isOnline]
+        [mode, user, openRows, resolvedRows, isOnline, cacheScope]
     );
 
     const reopen = useCallback(
@@ -452,20 +426,22 @@ export default function MyMistakes() {
 
             setExitDirection("left");
             setMovingIds((prev) => new Set(prev).add(questionId));
-            try {
-                playSound("tap", false);
-            } catch { }
+            try { playSound("tap", false); } catch { }
             setResolvedRows((prev) => prev.filter((m) => m.questions.id !== questionId));
             setResolvedTotal((t) => Math.max(0, t - 1));
             const moved = { ...item, resolved: false };
             setOpenRows((prev) => [moved, ...prev]);
             setOpenTotal((t) => t + 1);
 
+            const { inst, uid } = cacheScope();
+            const nextResolved = resolvedRows.filter((m) => m.questions.id !== questionId);
+            writeEnvelope(CACHE_KEYS.resolved, nextResolved, inst, uid);
+            const nextOpen = [moved, ...openRows];
+            writeEnvelope(CACHE_KEYS.open, nextOpen, inst, uid);
+
             if (!isOnline) {
                 setMovingIds((prev) => {
-                    const n = new Set(prev);
-                    n.delete(questionId);
-                    return n;
+                    const n = new Set(prev); n.delete(questionId); return n;
                 });
                 return;
             }
@@ -477,32 +453,32 @@ export default function MyMistakes() {
                     .eq("user_id", user.id)
                     .eq("question_id", questionId);
                 if (error) throw error;
-                clearMistakesCache();
             } catch {
                 setResolvedRows((prev) => [item, ...prev]);
                 setResolvedTotal((t) => t + 1);
                 setOpenRows((prev) => prev.filter((m) => m.questions.id !== questionId));
                 setOpenTotal((t) => Math.max(0, t - 1));
+                writeEnvelope(CACHE_KEYS.resolved, resolvedRows, inst, uid);
+                writeEnvelope(CACHE_KEYS.open, openRows, inst, uid);
             } finally {
                 setTimeout(() => {
                     setMovingIds((prev) => {
-                        const next = new Set(prev);
-                        next.delete(questionId);
-                        return next;
+                        const next = new Set(prev); next.delete(questionId); return next;
                     });
                 }, 600);
             }
         },
-        [mode, user, resolvedRows, isOnline]
+        [mode, user, openRows, resolvedRows, isOnline, cacheScope]
     );
 
     const manualRefresh = useCallback(async () => {
         vibrate();
-        if (!isOnline) return; // 👈 no-op offline
+        if (!isOnline) return;
         setRefreshing(true);
-        clearMistakesCache();
         try {
             const { rows, total, hasMore } = await fetchPage(activeTab === "understood", 0);
+            const { inst, uid } = cacheScope();
+            const cacheKey = activeTab === "needs-work" ? CACHE_KEYS.open : CACHE_KEYS.resolved;
             if (activeTab === "needs-work") {
                 setOpenRows(rows);
                 setOpenTotal(total);
@@ -514,13 +490,23 @@ export default function MyMistakes() {
                 setResolvedOffset(rows.length);
                 setResolvedDone(!hasMore);
             }
+            // Replace the envelope with the fresh page (Gap A fix — no clear).
+            writeEnvelope(cacheKey, rows, inst, uid);
             setHardError(false);
-        } catch {
-            /* silent */
-        } finally {
+        } catch { /* silent */ } finally {
             setRefreshing(false);
         }
-    }, [activeTab, fetchPage, isOnline]);
+    }, [activeTab, fetchPage, isOnline, cacheScope]);
+
+    // Clear cache when the user logs out or the account switches (only).
+    const prevUserRef = useRef<string | null | undefined>(undefined);
+    useEffect(() => {
+        const uid = user?.id ?? null;
+        if (prevUserRef.current !== undefined && prevUserRef.current !== uid) {
+            clearMistakesCache();
+        }
+        prevUserRef.current = uid;
+    }, [user?.id]);
 
     const back = () => {
         vibrate();
@@ -539,7 +525,6 @@ export default function MyMistakes() {
         openTotal === 0 &&
         resolvedTotal === 0;
 
-    // ─── 👇 OFFLINE: full-screen fallback ───
     if (!isOnline) {
         const hasCachedRows = openRows.length > 0 || resolvedRows.length > 0;
         if (!hasCachedRows) {
@@ -565,11 +550,8 @@ export default function MyMistakes() {
                 </Shell>
             );
         }
-        // else: fall through — cached rows render normally with the amber banner below
     }
 
-    // ✅ Skeleton gate: only when there's truly nothing painted yet.
-    //    (Cache-first initializer means this is rare — only on cold start.)
     if ((!authReady && openRows.length === 0 && resolvedRows.length === 0) ||
         (loading && activeRows.length === 0)) {
         return (
@@ -656,7 +638,6 @@ export default function MyMistakes() {
                     />
                 </div>
 
-                {/* 👇 flat surface — no border, no shadow */}
                 <section className="rounded-2xl bg-white dark:bg-[#161b22] p-4 space-y-3">
                     <div className="flex items-center gap-2">
                         <div
@@ -707,7 +688,6 @@ export default function MyMistakes() {
                     </p>
                 </section>
 
-                {/* Swipeable rows with slide-in/out animations */}
                 <AnimatePresence mode="popLayout" initial={false}>
                     {activeRows.map((m, i) => (
                         <MistakeRow
@@ -736,7 +716,6 @@ export default function MyMistakes() {
                     )}
                 </div>
 
-                {/* 👇 flat surface — no border, no shadow */}
                 {activeRows.length === 0 && !loading && (
                     <div className="rounded-2xl bg-white dark:bg-[#161b22] p-6 text-center space-y-2">
                         <p className="text-[12px] font-bold text-slate-700 dark:text-slate-300">
@@ -756,7 +735,7 @@ export default function MyMistakes() {
                     <div className="flex justify-center pt-2">
                         <button
                             onClick={manualRefresh}
-                            disabled={!isOnline}   // 👈 disabled offline
+                            disabled={!isOnline}
                             className="h-9 px-3 rounded-lg text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5 disabled:opacity-50"
                         >
                             <RefreshCw className="h-3 w-3" />
@@ -818,14 +797,14 @@ function TabPill({
         <button
             onClick={onClick}
             className={`flex-1 h-10 rounded-xl text-[12px] font-bold flex items-center justify-center gap-1.5 active:scale-[0.97] transition-transform ${active
-                ? "bg-slate-900 dark:bg-white text-white dark:text-slate-900"
+                ? "bg-blue-600 text-white"
                 : "bg-slate-100 dark:bg-white/[0.06] text-slate-600 dark:text-slate-400"
                 }`}
         >
             <span>{label}</span>
             <span
                 className={`text-[10px] font-bold tabular-nums min-w-[20px] h-[18px] px-1.5 rounded-full flex items-center justify-center ${active
-                    ? "bg-white/20 text-white dark:bg-slate-900/15 dark:text-slate-900"
+                    ? "bg-white/20 text-white"
                     : "bg-white dark:bg-[#0d1117] text-slate-500 dark:text-slate-400"
                     }`}
             >

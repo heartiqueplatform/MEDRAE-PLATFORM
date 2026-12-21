@@ -62,7 +62,7 @@ export function InstitutionFilter({ value, onChange }: Props) {
                                 setPicked("");
                                 setOpen(false);
                             }}
-                            className="flex-1 h-9 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-[12px] font-bold disabled:opacity-50"
+                            className="flex-1 h-9 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[12px] font-bold disabled:opacity-50"
                         >
                             Apply filter
                         </button>

@@ -13,29 +13,30 @@ export function DeferredMount({
     priority?: boolean;
 }) {
     const ref = useRef<HTMLDivElement>(null);
-    const [visible, setVisible] = useState(priority);
-    const [mounted, setMounted] = useState(priority);
+    // Single state — visible implies mounted, no unmount path.
+    const [shown, setShown] = useState(priority);
 
     useEffect(() => {
-        if (mounted) return;
-        if (!ref.current) return;
+        if (shown) return;
+        const el = ref.current;
+        if (!el) return;
+        // IntersectionObserver may not exist in very old WebViews
+        if (typeof IntersectionObserver === "undefined") {
+            setShown(true);
+            return;
+        }
         const io = new IntersectionObserver(
             ([entry]) => {
                 if (entry.isIntersecting) {
-                    setVisible(true);
-                    setMounted(true); // ← never unmount again
+                    setShown(true);
                     io.disconnect();
                 }
             },
             { rootMargin }
         );
-        io.observe(ref.current);
+        io.observe(el);
         return () => io.disconnect();
-    }, [rootMargin, mounted]);
+    }, [rootMargin, shown]);
 
-    return (
-        <div ref={ref}>
-            {visible ? children : fallback}
-        </div>
-    );
+    return <div ref={ref}>{shown ? children : fallback}</div>;
 }

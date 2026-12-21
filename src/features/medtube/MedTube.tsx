@@ -13,13 +13,13 @@ import { useUserRole } from "@/context/UserRoleContext";
 import { dashboardUrlFor } from "@/lib/dashboard";
 import type { Video } from "./types";
 import { useConnectivity } from "@/context/ConnectivityContext";
+
 export function MedTube() {
     const navigate = useNavigate();
 
-    // ── role from your app's canonical source ────────────────────
     const { role } = useUserRole();
     const { isOnline } = useConnectivity();
-    // ── UI-local state ───────────────────────────────────────────
+
     const [activeTab, setActiveTab] = useState("trending");
     const [searchTerm, setSearchTerm] = useState("");
     const [showUploadForm, setShowUploadForm] = useState(false);
@@ -27,11 +27,9 @@ export function MedTube() {
     const [showResetConfirm, setShowResetConfirm] = useState(false);
     const [watchingVideo, setWatchingVideo] = useState<Video | null>(null);
 
-    // ── scroll restoration ───────────────────────────────────────
     const gridScrollRef = useRef<number>(0);
     const mainRef = useRef<HTMLElement | null>(null);
 
-    // ── data ─────────────────────────────────────────────────────
     const {
         videos,
         filteredVideos,
@@ -49,7 +47,6 @@ export function MedTube() {
         clearCache,
     } = useMedTubeVideos({ activeTab, searchTerm });
 
-    // ── actions ──────────────────────────────────────────────────
     const {
         handleLikeToggle,
         recordView,
@@ -71,7 +68,6 @@ export function MedTube() {
         activeTab,
     });
 
-    // ── infinite scroll ──────────────────────────────────────────
     const { ref: loadMoreRef, inView } = useInView({
         threshold: 0.1,
         rootMargin: "600px",
@@ -83,7 +79,6 @@ export function MedTube() {
         }
     }, [inView, loading, loadingMore, hasMore, page, loadVideos, videos.length]);
 
-    // ── restore scroll when returning from watch ────────────────
     useEffect(() => {
         if (!watchingVideo && mainRef.current) {
             requestAnimationFrame(() => {
@@ -94,7 +89,6 @@ export function MedTube() {
         }
     }, [watchingVideo]);
 
-    // ── handlers ─────────────────────────────────────────────────
     const handleSelectVideo = useCallback(
         (v: Video) => {
             if (mainRef.current) {
@@ -107,7 +101,6 @@ export function MedTube() {
     );
 
     const handleBack = useCallback(() => {
-        // Watching → return to grid (inside MedTube)
         if (watchingVideo) {
             if (activeTab === "all" && !watchingVideo.is_watched) {
                 markVideoAsWatched(watchingVideo.id);
@@ -115,9 +108,12 @@ export function MedTube() {
             setWatchingVideo(null);
             return;
         }
-        // On grid → go to role-specific dashboard (same logic as WorkbenchLayout)
         navigate(dashboardUrlFor(role), { replace: true });
     }, [watchingVideo, activeTab, markVideoAsWatched, role, navigate]);
+
+    const handleWelcomeBack = useCallback(() => {
+        navigate(dashboardUrlFor(role), { replace: true });
+    }, [role, navigate]);
 
     const handleSelectCategory = useCallback((id: string) => {
         setActiveTab(id);
@@ -136,14 +132,10 @@ export function MedTube() {
         setShowResetConfirm(false);
     }, [resetWatchHistory]);
 
-    // ── gated renders ────────────────────────────────────────────
-    // ── gated renders ────────────────────────────────────────────
     if (!authReady) return <MedTubeSkeleton />;
 
-    // Offline → show the offline Lottie welcome (MedTubeWelcome handles this internally)
-    if (!isOnline) return <MedTubeWelcome />;
+    if (!isOnline || !user) return <MedTubeWelcome onBack={handleWelcomeBack} />;
 
-    if (!user) return <MedTubeWelcome />;
     return (
         <MedTubeShell
             watchingVideo={watchingVideo}

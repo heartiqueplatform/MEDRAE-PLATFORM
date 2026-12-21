@@ -177,7 +177,7 @@ export default function ChatListPanel({
             <div className="shrink-0 px-4 pt-4 pb-3 flex items-center justify-between gap-2 bg-white dark:bg-[#161b22]">
                 <div className="flex flex-col gap-0.5 min-w-0 flex-1">
                     <h1 className="text-[17px] font-bold tracking-tight text-gray-900 dark:text-white leading-tight truncate">
-                        Nurses' Messaging Rooms
+                        Medrae Messanger
                     </h1>
                     <div className="flex items-center gap-2 min-w-0">
                         <span className="relative flex h-1.5 w-1.5 rounded-full bg-emerald-500 shrink-0" />

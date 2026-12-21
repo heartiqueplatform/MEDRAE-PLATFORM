@@ -62,6 +62,7 @@ registerRoute(
         ],
     })
 );
+
 // ============================================================
 // 3. JS CHUNKS — CACHE FIRST (runtime fallback for anything
 //    not in the precache list, e.g. future lazy chunks)
@@ -200,23 +201,43 @@ registerRoute(
 // ============================================================
 // 9. SPA OFFLINE NAVIGATION
 // ============================================================
+//
+// 🆕 Guard: /index.html must be in the precache manifest for
+// createHandlerBoundToURL("/index.html") to succeed. If it is
+// missing (for example because vite.config.ts is missing
+// `navigateFallback: "/index.html"`), calling it throws
+// `non-precached-url` — which crashes the SW at install time,
+// the old SW stays active, and the user is stuck on the old
+// bundle forever. This guard prevents that crash: if index.html
+// is not precached, we skip the navigation fallback (SPA routes
+// become online-only) instead of breaking SW install.
 
-const navigationHandler =
-    createHandlerBoundToURL("/index.html");
+const indexPrecached = self.__WB_MANIFEST.some(
+    (entry) => entry.url === "/index.html" || entry.url === "index.html"
+);
 
-const navigationRoute = new NavigationRoute(
-    navigationHandler,
-    {
+if (indexPrecached) {
+    const navigationHandler = createHandlerBoundToURL("/index.html");
+
+    const navigationRoute = new NavigationRoute(navigationHandler, {
         denylist: [
             /^\/api\//,
             /^\/rest\//,
             /^\/__\//,
-            /^\/\.netlify\//, // 🆕 skip netlify functions if any
+            /^\/\.netlify\//, // skip netlify functions if any
         ],
-    }
-);
+    });
 
-registerRoute(navigationRoute);
+    registerRoute(navigationRoute);
+} else {
+    // Fallback: no navigation fallback. The app will simply be
+    // online-only for SPA routes — but the SW installs fine.
+    console.warn(
+        "[SW] /index.html is not in the precache manifest — " +
+        "skipping SPA navigation fallback. Set navigateFallback: " +
+        "\"/index.html\" in vite.config.ts to enable offline navigation."
+    );
+}
 
 // ============================================================
 // 10. UPDATE HANDLING — notify clients when SW changes

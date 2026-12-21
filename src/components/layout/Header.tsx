@@ -1,4 +1,4 @@
-// Header.tsx - SINGLE SOURCE OF TRUTH using shared profileCache
+// Header.tsx - SINGLE SOURCE OF TRUTH using shared profileCache + useStreak
 import { useEffect, useState, useCallback, useRef, memo, useMemo } from "react";
 import { useOnlineStatus } from "@/hooks/useOnlineStatus";
 import { useOnlineUsers } from "@/hooks/useOnlineUsers";
@@ -28,6 +28,7 @@ import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { SettingsSheet } from "@/components/SettingsSheet";
 import { NotificationBell } from "../ui/NotificationBell";
 import { ProfileNameModal } from "@/components/ProfileNameModal";
+import { useStreak, StreakBadge } from "@/features/streaks";
 
 /* ------------------------------------------------------------------ */
 /*  Helpers                                                            */
@@ -43,7 +44,6 @@ function roleFromAuthUser(authUser: any): string | null {
   return null;
 }
 
-/** First 2 words of a name — "Nurse John Kamau" → "Nurse John" */
 function displayName(name?: string | null): string {
   if (!name) return "";
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -158,21 +158,6 @@ const preloadUserData = (userId?: string | null) => {
   return { name: "Student", role: lastRole, avatar: undefined };
 };
 
-const preloadStreak = (userId?: string | null) => {
-  try {
-    const cached = getCachedAny<number>("user_streak", userId);
-    if (typeof cached === "number" && cached > 0) return cached;
-    if (!userId) {
-      const legacy = localStorage.getItem("userStreak");
-      if (legacy) {
-        const val = parseInt(legacy, 10);
-        if (val > 0) return val;
-      }
-    }
-  } catch { /* silent */ }
-  return 0;
-};
-
 const preloadTotalUsers = () => {
   if (typeof window === "undefined") return null;
   try {
@@ -239,6 +224,9 @@ export function Header({ user: propUser, isDarkMode: propIsDarkMode, onToggleDar
   const { toggleSidebar } = useSidebar();
   const isOnline = useOnlineStatus();
 
+  // ✅ Universal streak — one hook, one cache
+  const { current: streak, best: bestStreak } = useStreak(authUser?.id);
+
   const { onlineUsers, onlineCount, loading: onlineLoading, refresh } = useOnlineUsers();
   const ONLINE_COUNT_KEY = "online_count";
   const cachedOnlineCount = useMemo(
@@ -297,18 +285,10 @@ export function Header({ user: propUser, isDarkMode: propIsDarkMode, onToggleDar
     return { ...user, role: authRole };
   }, [user, authRole]);
 
-  const [streak, setStreak] = useState(() => {
-    if (propStreak > 0) return propStreak;
-    return preloadStreak(authUser?.id);
-  });
-
-  const streakRef = useRef(streak);
   const userRef = useRef(user);
   const isOnlineRef = useRef(isOnline);
   const lastWrittenUserRef = useRef<{ name?: string; role?: string; avatar?: string } | null>(null);
-  const lastWrittenStreakRef = useRef<number | null>(null);
 
-  useEffect(() => { streakRef.current = streak; }, [streak]);
   useEffect(() => { userRef.current = user; }, [user]);
   useEffect(() => { isOnlineRef.current = isOnline; }, [isOnline]);
 
@@ -319,12 +299,7 @@ export function Header({ user: propUser, isDarkMode: propIsDarkMode, onToggleDar
       if (propUser?.name && propUser.name !== "Unknown User") return propUser;
       return preloadUserData(authUser.id);
     });
-    setStreak((prev) => {
-      if (propStreak > 0) return propStreak;
-      return preloadStreak(authUser.id);
-    });
     lastWrittenUserRef.current = null;
-    lastWrittenStreakRef.current = null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authUser?.id]);
 
@@ -348,17 +323,6 @@ export function Header({ user: propUser, isDarkMode: propIsDarkMode, onToggleDar
     setCached("user_profile", propUser, authUser.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [propUser, authUser?.id]);
-
-  useEffect(() => {
-    if (!authUser?.id) return;
-    if (propStreak > 0 && propStreak !== lastWrittenStreakRef.current) {
-      lastWrittenStreakRef.current = propStreak;
-      setStreak(propStreak);
-      setCached("user_streak", propStreak, authUser.id);
-      localStorage.setItem("userStreak", String(propStreak));
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [propStreak, authUser?.id]);
 
   const [isPremium, setIsPremium] = useState<boolean>(
     () => getCachedPremium(authUser?.id) ?? false
@@ -409,13 +373,12 @@ export function Header({ user: propUser, isDarkMode: propIsDarkMode, onToggleDar
   const lastProfileFetchRef = useRef<number>(0);
   const lastLoginCheckDayRef = useRef<string | null>(null);
 
-  const updateStreakInBackground = useCallback(async () => {
+  // ✅ Login heartbeat only — streak fetch is now handled by useStreak.
+  const recordLoginHeartbeat = useCallback(async () => {
     const uid = authUser?.id;
     if (!uid || !isOnlineRef.current) return;
-
     try {
       const today = new Date().toISOString().split("T")[0];
-
       if (lastLoginCheckDayRef.current !== today) {
         const { data: existing } = await supabase
           .from("login_activity")
@@ -430,28 +393,6 @@ export function Header({ user: propUser, isDarkMode: propIsDarkMode, onToggleDar
             .insert([{ user_id: uid, login_date: today }]);
         }
         lastLoginCheckDayRef.current = today;
-      }
-
-      if (getCached("user_streak", uid) !== null) return;
-
-      const { data, error } = await supabase
-        .from("login_activity")
-        .select("streak")
-        .eq("user_id", uid)
-        .order("login_date", { ascending: false })
-        .limit(1)
-        .maybeSingle();
-
-      if (!error && data && isMounted.current) {
-        const newStreak = data.streak || 0;
-        if (newStreak !== streakRef.current) {
-          setStreak(newStreak);
-          setCached("user_streak", newStreak, uid);
-          localStorage.setItem("userStreak", String(newStreak));
-          window.dispatchEvent(new CustomEvent("streak-updated", {
-            detail: { streak: newStreak, user_id: uid },
-          }));
-        }
       }
     } catch { /* silent */ }
   }, [authUser?.id]);
@@ -511,7 +452,7 @@ export function Header({ user: propUser, isDarkMode: propIsDarkMode, onToggleDar
 
     const initialTimeout = setTimeout(() => {
       if (isMounted.current) {
-        updateStreakInBackground();
+        recordLoginHeartbeat();
         updateProfileInBackground();
       }
     }, 10000);
@@ -519,7 +460,7 @@ export function Header({ user: propUser, isDarkMode: propIsDarkMode, onToggleDar
     backgroundIntervalRef.current = setInterval(() => {
       if (document.hidden) return;
       if (isMounted.current && isOnlineRef.current) {
-        updateStreakInBackground();
+        recordLoginHeartbeat();
         updateProfileInBackground();
       }
     }, BACKGROUND_UPDATE_INTERVAL);
@@ -531,16 +472,16 @@ export function Header({ user: propUser, isDarkMode: propIsDarkMode, onToggleDar
         backgroundIntervalRef.current = null;
       }
     };
-  }, [isOnline, authUser?.id, updateStreakInBackground, updateProfileInBackground]);
+  }, [isOnline, authUser?.id, recordLoginHeartbeat, updateProfileInBackground]);
 
   const lazyFetchData = useCallback(async () => {
     if (!authUser?.id || !isMounted.current) return;
     if (!isOnlineRef.current) return;
     await Promise.all([
-      updateStreakInBackground(),
+      recordLoginHeartbeat(),
       updateProfileInBackground({ force: true }),
     ]);
-  }, [authUser?.id, updateStreakInBackground, updateProfileInBackground]);
+  }, [authUser?.id, recordLoginHeartbeat, updateProfileInBackground]);
 
   const handleOnlinePopoverOpen = useCallback((open: boolean) => {
     setShowOnlineUsers(open);
@@ -560,7 +501,7 @@ export function Header({ user: propUser, isDarkMode: propIsDarkMode, onToggleDar
       if (visibilityTimeout) clearTimeout(visibilityTimeout);
       visibilityTimeout = setTimeout(() => {
         if (document.hasFocus() && isOnlineRef.current) {
-          updateStreakInBackground();
+          recordLoginHeartbeat();
           updateProfileInBackground();
           refresh?.();
         }
@@ -571,21 +512,11 @@ export function Header({ user: propUser, isDarkMode: propIsDarkMode, onToggleDar
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       if (visibilityTimeout) clearTimeout(visibilityTimeout);
     };
-  }, [authUser?.id, updateStreakInBackground, updateProfileInBackground, refresh]);
+  }, [authUser?.id, recordLoginHeartbeat, updateProfileInBackground, refresh]);
 
   useEffect(() => {
     if (!authUser?.id) return;
     const uid = authUser.id;
-
-    const handleStreakUpdate = (event: Event) => {
-      const detail = (event as CustomEvent).detail;
-      const newStreak = detail?.streak;
-      if (newStreak !== undefined && newStreak !== streakRef.current) {
-        setStreak(newStreak);
-        setCached("user_streak", newStreak, uid);
-        localStorage.setItem("userStreak", String(newStreak));
-      }
-    };
 
     const handleProfileUpdate = (event: Event) => {
       const detail = (event as CustomEvent).detail;
@@ -612,10 +543,8 @@ export function Header({ user: propUser, isDarkMode: propIsDarkMode, onToggleDar
       };
     };
 
-    window.addEventListener("streak-updated", handleStreakUpdate);
     window.addEventListener("profile-updated", handleProfileUpdate);
     return () => {
-      window.removeEventListener("streak-updated", handleStreakUpdate);
       window.removeEventListener("profile-updated", handleProfileUpdate);
     };
   }, [authUser?.id]);
@@ -695,8 +624,6 @@ export function Header({ user: propUser, isDarkMode: propIsDarkMode, onToggleDar
 
   const nckMessage = computeNckMessage();
 
-  // Mobile header label — the user's chosen name, falling back to the brand
-  // only when no real name is available yet.
   const mobileHeaderLabel = useMemo(() => {
     const raw = effectiveUser?.name;
     if (raw && raw !== "Unknown" && raw !== "Unknown User" && raw !== "Student") {
@@ -709,8 +636,6 @@ export function Header({ user: propUser, isDarkMode: propIsDarkMode, onToggleDar
   return (
     <>
       <header className={`sticky top-0 z-50 w-full h-16 sm:h-20 bg-white/95 dark:bg-muted/30 backdrop-blur-xl border-0 shadow-none flex items-center justify-between xl:justify-evenly px-1 sm:px-2 text-base sm:text-lg transition-all duration-300 ease-in-out`}>
-        {/* Mobile header label — shows the user's chosen display name.
-            Tap opens the name editor. Brand fallback only when no name is set. */}
         <div className="flex md:hidden items-center shrink-0 pl-2 min-w-0">
           <button
             type="button"
@@ -869,12 +794,7 @@ export function Header({ user: propUser, isDarkMode: propIsDarkMode, onToggleDar
                 </span>
                 <VerifiedBadge isPremium={isPremium} size="sm" />
                 {streak > 0 && isOnline && (
-                  <Badge variant="secondary" className={`text-[10px] sm:text-xs ${streak <= 7 ? "bg-red-700 text-white" :
-                    streak <= 30 ? "bg-purple-800 text-white" :
-                      "bg-gray-900 text-white"
-                    }`}>
-                    🔥 {streak}d
-                  </Badge>
+                  <StreakBadge current={streak} size="sm" />
                 )}
               </div>
               <p className="text-xs text-muted-foreground">

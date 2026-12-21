@@ -40,7 +40,7 @@ export function FeedFilterBar({
         };
     }, [menuOpen]);
 
-    const primary: { key: FeedFilter; count?: number; tone?: string }[] = [
+    const primary: { key: FeedFilter; count?: number }[] = [
         { key: "all" },
         { key: "mine", count: counts.mine },
         { key: "unseen" },
@@ -53,18 +53,12 @@ export function FeedFilterBar({
         { key: "with_comments", count: counts.with_comments },
     ];
 
-    const renderPill = (
-        key: FeedFilter,
-        count?: number,
-        tone: string = "default"
-    ) => {
+    const renderPill = (key: FeedFilter, count?: number) => {
         const active = filter === key;
         const base =
             "inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] font-bold transition whitespace-nowrap";
         const cls = active
-            ? tone === "mine"
-                ? "bg-blue-600 text-white shadow-sm"
-                : "bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-sm"
+            ? "bg-blue-600 text-white shadow-none"
             : "text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-white/5";
         return (
             <button
@@ -78,8 +72,8 @@ export function FeedFilterBar({
                 {typeof count === "number" && count > 0 && (
                     <span
                         className={`text-[9px] rounded-full px-1 tabular-nums ${active
-                                ? "bg-white/20"
-                                : "bg-slate-200/70 dark:bg-white/10"
+                            ? "bg-white/20"
+                            : "bg-slate-200/70 dark:bg-white/10"
                             }`}
                     >
                         {count}
@@ -92,16 +86,14 @@ export function FeedFilterBar({
     return (
         <div className="px-4 sm:px-0 sm:max-w-[680px] sm:mx-auto">
             <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pb-1">
-                {primary.map((p) =>
-                    renderPill(p.key, p.count, p.key === "mine" ? "mine" : "default")
-                )}
+                {primary.map((p) => renderPill(p.key, p.count))}
 
                 <div className="relative shrink-0" ref={menuRef}>
                     <button
                         onClick={() => setMenuOpen((v) => !v)}
                         className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] font-bold transition whitespace-nowrap ${["seen", "liked", "with_image", "with_comments"].includes(filter)
-                                ? "bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-sm"
-                                : "text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-white/5"
+                            ? "bg-blue-600 text-white shadow-none"
+                            : "text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-white/5"
                             }`}
                         aria-haspopup="menu"
                         aria-expanded={menuOpen}
@@ -117,7 +109,7 @@ export function FeedFilterBar({
                                 animate={{ opacity: 1, y: 0, scale: 1 }}
                                 exit={{ opacity: 0, y: -4, scale: 0.97 }}
                                 transition={{ duration: 0.14 }}
-                                className="absolute left-0 top-full mt-1.5 z-50 w-56 rounded-xl bg-white dark:bg-[#1f2630] shadow-xl ring-1 ring-black/5 dark:ring-white/10 overflow-hidden"
+                                className="absolute left-0 top-full mt-1.5 z-50 w-56 rounded-xl bg-white dark:bg-[#1f2630] shadow-none ring-1 ring-black/5 dark:ring-white/10 overflow-hidden"
                                 role="menu"
                             >
                                 {more.map((m) => {
@@ -132,8 +124,8 @@ export function FeedFilterBar({
                                                 setMenuOpen(false);
                                             }}
                                             className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-left text-xs font-semibold transition-colors ${active
-                                                    ? "bg-blue-50 dark:bg-blue-500/10 text-blue-600 dark:text-blue-400"
-                                                    : "text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/5"
+                                                ? "bg-blue-50 dark:bg-blue-500/10 text-blue-600 dark:text-blue-400"
+                                                : "text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/5"
                                                 }`}
                                         >
                                             <span>{FILTER_META[m.key].label}</span>

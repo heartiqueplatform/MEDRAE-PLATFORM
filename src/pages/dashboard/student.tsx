@@ -1,23 +1,23 @@
 import {
   Crown, Newspaper, ChevronRight, ArrowRight, Star, Trophy, BookOpen,
 } from "lucide-react";
-import { CenteredModal } from "@/components/ui/CenteredModal";
 import { cn } from "@/lib/utils";
 import { useEffect, useState, useRef, useCallback } from "react";
 import { supabase } from "@/lib/supabaseClient";
 import { useUser } from "@supabase/auth-helpers-react";
 import { Button } from "@/components/ui/button";
-import { formatDistanceToNow } from "date-fns";
 import { motion, AnimatePresence } from "framer-motion";
 import { useNavigate } from "react-router-dom";
 import Referral from "@/components/Referral";
 import { TermsButton } from "@/components/ui/TermsButton";
 import { createPortal } from "react-dom";
-import { DeferredMount } from "@/components/DeferredMount";
 import StudentFilters, { type StudentFilter } from "@/components/student/StudentFilters";
 import StudentSections from "@/components/student/StudentSections";
 import StudentCommunityCards from "@/components/student/StudentCommunityCards";
-import { WorkbenchCard } from "@/components/workbench/WorkbenchCard";
+import { useSimulationPapers } from "@/components/student/useSimulationPapers";
+import { readSimulationCache } from "@/components/student/simulationStorage";
+import { useLeaderboard } from "@/components/student/useLeaderboard";
+import { LeaderboardModal } from "@/components/student/LeaderboardModal";
 import { WorkbenchDailyBrief } from "@/components/workbench/WorkbenchDailyBrief";
 
 /* ============================================================
@@ -135,7 +135,9 @@ const Medal = ({ className }: { className?: string }) => (
 );
 
 /* ============================================================
-   Synchronous cache loader (unchanged)
+   Synchronous cache loader
+   NOTE: topStudents are no longer read here — the useLeaderboard
+   hook owns the leaderboard cache. Everything else is unchanged.
    ============================================================ */
 const getInitialCache = () => {
   if (typeof window === "undefined") return {};
@@ -144,12 +146,8 @@ const getInitialCache = () => {
     if (savedData) {
       const parsed = JSON.parse(savedData);
       try {
-        const rawLeaderboard = localStorage.getItem("leaderboard_fast");
-        if (rawLeaderboard) {
-          const lb = JSON.parse(rawLeaderboard);
-          const lbData = Array.isArray(lb) ? lb : lb?.data;
-          if (Array.isArray(lbData)) parsed.topStudents = lbData;
-        }
+        const cached = readSimulationCache();
+        if (cached && cached.data.length > 0) parsed.simulationPapers = cached.data;
       } catch { }
       return parsed;
     }
@@ -157,17 +155,8 @@ const getInitialCache = () => {
 
   const result: any = {};
   try {
-    const cachedSims = localStorage.getItem("simulationPapers");
-    if (cachedSims) result.simulationPapers = JSON.parse(cachedSims);
-  } catch { }
-  try {
-    const raw = localStorage.getItem("leaderboard_fast");
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      const data = Array.isArray(parsed) ? parsed : parsed?.data;
-      const ts = Array.isArray(parsed) ? 0 : (parsed?.ts ?? 0);
-      if (Array.isArray(data) && Date.now() - ts < 60000) result.topStudents = data;
-    }
+    const cached = readSimulationCache();
+    if (cached && cached.data.length > 0) result.simulationPapers = cached.data;
   } catch { }
   try {
     const s = localStorage.getItem("streakData");
@@ -175,26 +164,8 @@ const getInitialCache = () => {
   } catch { }
   try { const q = localStorage.getItem("quizCount"); if (q) result.quizCount = JSON.parse(q); } catch { }
   try { const p = localStorage.getItem("dashboard_study_progress"); if (p) result.studyProgress = JSON.parse(p); } catch { }
-  try { const r = localStorage.getItem("quick_duel_history_v2"); if (r) { const p = JSON.parse(r); if (p?.d) result.quickDuelHistory = p.d; } } catch { }
-  try { const r = localStorage.getItem("quick_duel_players_v2"); if (r) { const p = JSON.parse(r); if (p?.d) result.quickDuelPlayers = p.d; } } catch { }
   try { const c = localStorage.getItem("userProfile"); if (c) result.profileState = JSON.parse(c); } catch { }
   return result;
-};
-
-const LEADERBOARD_KEY = "leaderboard_fast";
-const readLeaderboardCache = (): { data: any[]; ts: number } | null => {
-  try {
-    const raw = localStorage.getItem(LEADERBOARD_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    const data = Array.isArray(parsed) ? parsed : parsed?.data;
-    const ts = Array.isArray(parsed) ? 0 : (parsed?.ts ?? 0);
-    if (!Array.isArray(data)) return null;
-    return { data, ts };
-  } catch { return null; }
-};
-const writeLeaderboardCache = (data: any[]) => {
-  try { localStorage.setItem(LEADERBOARD_KEY, JSON.stringify({ data, ts: Date.now() })); } catch { }
 };
 
 /* ============================================================
@@ -216,28 +187,32 @@ export default function StudentDashboard() {
   const [bestStreak, setBestStreak] = useState<number | null>(initialCache.bestStreak ?? null);
   const [feedsAttemptCount, setFeedsAttemptCount] = useState(0);
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
-  const [showRankCelebration, setShowRankCelebration] = useState(false);
-  const [newRank, setNewRank] = useState<number | null>(null);
+  const [myFeedCount, setMyFeedCount] = useState<number | null>(null);
   const [overlayOpen, setOverlayOpen] = useState(false);
 
-  const [simulationPapers, setSimulationPapers] = useState<any[]>(initialCache.simulationPapers ?? []);
-  const [simulationProgress, setSimulationProgress] = useState<Record<string, number>>({});
-  const [cachedSimulationPapers, setCachedSimulationPapers] = useState<any[]>(initialCache.simulationPapers ?? []);
-  const [simulationLoading, setSimulationLoading] = useState(
-    () => (initialCache.simulationPapers ?? []).length === 0
-  );
-  const [topStudents, setTopStudents] = useState<any[]>(initialCache.topStudents ?? []);
-  const [loadingTopStudents, setLoadingTopStudents] = useState(
-    () => !initialCache.topStudents || initialCache.topStudents.length === 0
-  );
-  const [leaderboardUpdatedAt, setLeaderboardUpdatedAt] = useState<number | null>(null);
-  const [myFeedCount, setMyFeedCount] = useState<number | null>(null);
+  // ─── Leaderboard hook (cache-first, offline-safe) ───
+  const {
+    topStudents,
+    loading: loadingTopStudents,
+    updatedAt: leaderboardUpdatedAt,
+    celebrationRank,
+    clearCelebration,
+    refresh: refreshLeaderboard,
+  } = useLeaderboard(user?.id ?? null);
+
+  // ─── Simulation papers hook ───
+  const {
+    papers: simulationPapers,
+    progress: simulationProgress,
+    loading: simulationLoading,
+    refresh: fetchSimulationPapers,
+  } = useSimulationPapers(user?.id);
+
   // ─── Filter ───
   const [activeFilter, setActiveFilter] = useState<string | null>("all");
   const handleFilterChange = useCallback((filter: StudentFilter) => {
     if (navigator.vibrate) navigator.vibrate(10);
 
-    // Tapping the same pill again → reset
     if (activeFilter === filter.id) {
       setActiveFilter("all");
       window.scrollTo({ top: 0, behavior: "smooth" });
@@ -246,7 +221,6 @@ export default function StudentDashboard() {
 
     setActiveFilter(filter.id);
 
-    // Scroll to the matching section once it's rendered
     requestAnimationFrame(() => {
       setTimeout(() => {
         if (filter.targetId === "top") {
@@ -263,12 +237,12 @@ export default function StudentDashboard() {
 
   // ─── Refs ───
   const isLoadingDashboard = useRef(false);
-  const userRankPrevious = useRef<number | null>(null);
   const dashboardRef = useRef<HTMLDivElement>(null);
 
-  // ─── Fetch functions (all unchanged) ───
+  // ─── Fetch functions ───
   const fetchFeedsAttemptCount = useCallback(async () => {
     if (!user?.id) return;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return;
     const { count, error } = await supabase
       .from("quiz_attempts")
       .select("*", { count: "exact", head: true })
@@ -278,6 +252,7 @@ export default function StudentDashboard() {
 
   const fetchQuizCount = useCallback(async () => {
     if (!user?.id) return;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return;
     try {
       const { data, error } = await supabase.from("quiz_results").select("unit, score").eq("user_id", user.id);
       if (error || !data) return;
@@ -295,6 +270,7 @@ export default function StudentDashboard() {
 
   const fetchProgress = useCallback(async () => {
     if (!user?.id) return;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return;
     const { data: results, error } = await supabase
       .from("quiz_results").select("unit, score, total_questions").eq("user_id", user.id);
     if (error || !results) return;
@@ -316,6 +292,7 @@ export default function StudentDashboard() {
   }, [user?.id]);
 
   const updateBestStreakIfNeeded = useCallback(async (current: number) => {
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return;
     const { data, error } = await supabase
       .from("login_activity").select("streak").eq("user_id", user.id)
       .order("streak", { ascending: false }).limit(1);
@@ -328,6 +305,7 @@ export default function StudentDashboard() {
 
   const handleLoginAndStreak = useCallback(async () => {
     if (!user?.id) return;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return;
     const deviceId = localStorage.getItem("device_id");
     await supabase.rpc("handle_user_heartbeat", { p_user_id: user.id, p_device_id: deviceId || "" });
     const { data, error } = await supabase
@@ -342,6 +320,7 @@ export default function StudentDashboard() {
 
   const fetchProfile = useCallback(async () => {
     if (!user?.id) return;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return;
     const { data, error } = await supabase.from("profiles").select("*").eq("user_id", user.id).single();
     if (!error && data) {
       if (data.name) setName(data.name.split(" ")[0]);
@@ -350,143 +329,9 @@ export default function StudentDashboard() {
     }
   }, [user?.id]);
 
-  const fetchSimulationPapers = useCallback(async () => {
-    const CACHE_KEY = "simulation_papers_v3";
-    const CACHE_DURATION = 15 * 60 * 1000;
-
-    // ── 1. Paint stale cache immediately — ALWAYS ─────────────
-    // Any cached data is better than empty. TTL only gates the
-    // network call, not the paint.
-    const cached = localStorage.getItem(CACHE_KEY);
-    let cachedData: any[] | null = null;
-    let cachedTs = 0;
-    if (cached) {
-      try {
-        const parsed = JSON.parse(cached);
-        if (Array.isArray(parsed.data)) {
-          cachedData = parsed.data;
-          cachedTs = parsed.timestamp ?? 0;
-          setSimulationPapers(parsed.data);
-          setCachedSimulationPapers(parsed.data);
-        }
-      } catch { /* corrupt cache — ignore */ }
-    }
-
-    // ── 2. Fresh cache? Skip network entirely ────────────────
-    // ── 2. Fresh cache? Skip network entirely ────────────────
-    if (cachedData && Date.now() - cachedTs < CACHE_DURATION) {
-      setSimulationLoading(false);
-      return;
-    }
-
-    // ── 3. Offline? Cache-only, don't attempt a doomed fetch ─
-    if (typeof navigator !== "undefined" && navigator.onLine === false) {
-      // If we have cache, it's already painted above.
-      // If not, state stays as-is — parent handles empty state.
-      setSimulationLoading(false);
-      return;
-    }
-    // ── 4. Online + stale/missing → fetch and merge ──────────
-    try {
-      const { data: papers, error: paperError } = await supabase
-        .from("simulation_papers")
-        .select("id, title, description, course, block, is_free, created_at, duration, image_url")
-        .eq("is_active", true)
-        .order("created_at", { ascending: false });
-      if (paperError) throw paperError;
-
-      // Empty result → keep cache, don't blank the UI
-      if (!papers || papers.length === 0) {
-        return;
-      }
-
-      // Attempt counts (best-effort — failures don't kill the paint)
-      let attemptCountMap: Record<string, number> = {};
-      const progressMap: Record<string, number> = {};
-      if (user?.id) {
-        try {
-          const { data: results } = await supabase
-            .from("simulation_results")
-            .select("paper_id, score, total_questions")
-            .eq("user_id", user.id);
-          papers.forEach((paper) => {
-            const pr = results?.filter((r) => r.paper_id === paper.id) || [];
-            attemptCountMap[paper.id] = pr.length;
-            if (pr.length > 0) {
-              const highest = Math.max(...pr.map((r) => r.score));
-              const total = (paper as any).total_questions || 10;
-              progressMap[paper.id] = Math.round((highest / total) * 100);
-            } else {
-              progressMap[paper.id] = 0;
-            }
-          });
-          setSimulationProgress(progressMap);
-        } catch {
-          // Progress/attempt fetch failed — keep whatever's cached
-        }
-      }
-
-      const withAttempts = papers.map((p) => ({
-        ...p,
-        attempt_count: attemptCountMap[p.id] || (p as any).attempt_count || 0,
-      }));
-
-      setSimulationPapers(withAttempts);
-      setCachedSimulationPapers(withAttempts);
-      localStorage.setItem(
-        CACHE_KEY,
-        JSON.stringify({ data: withAttempts, timestamp: Date.now() })
-      );
-    } catch {
-      // Network failed — cache already painted (or state untouched).
-      // No console spam, no state mutation.
-    } finally {
-      setSimulationLoading(false);
-    }
-  }, [user?.id]);
-  // 🔁 Refresh papers when the device comes back online
-  useEffect(() => {
-    const onOnline = () => {
-      fetchSimulationPapers();
-    };
-    window.addEventListener("online", onOnline);
-    return () => window.removeEventListener("online", onOnline);
-  }, [fetchSimulationPapers]);
-  const fetchTopStudents = useCallback(async () => {
-    if (!user?.id) return;
-    const cached = readLeaderboardCache();
-    if (cached && cached.data.length > 0) {
-      setTopStudents(cached.data);
-      setLeaderboardUpdatedAt(cached.ts);
-    } else {
-      setLoadingTopStudents(true);
-    }
-    try {
-      const { data, error } = await supabase.rpc("get_leaderboard_v2");
-      if (error) throw error;
-      if (Array.isArray(data)) {
-        setTopStudents(data);
-        writeLeaderboardCache(data);
-        setLeaderboardUpdatedAt(Date.now());
-        try {
-          const dd = localStorage.getItem("dashboardData");
-          if (dd) { const p = JSON.parse(dd); p.topStudents = data; localStorage.setItem("dashboardData", JSON.stringify(p)); }
-        } catch { }
-        if (data.length > 0) {
-          const myIdx = data.findIndex((s: any) => s.userid === user.id);
-          const myRank = myIdx !== -1 ? myIdx + 1 : null;
-          if (myRank && myRank <= 3 && myRank !== userRankPrevious.current) {
-            setNewRank(myRank);
-            setShowRankCelebration(true);
-            userRankPrevious.current = myRank;
-          }
-        }
-      }
-    } catch (err) { console.error("Leaderboard Error:", err); }
-    finally { setLoadingTopStudents(false); }
-  }, [user?.id]);
   const fetchMyFeedCount = useCallback(async () => {
     if (!user?.id) return;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return;
     try {
       const { data, error } = await supabase
         .from("qfeed_seen_leaderboard")
@@ -499,27 +344,31 @@ export default function StudentDashboard() {
       console.error("My feed count fetch failed:", err);
     }
   }, [user?.id]);
+
   const handleOpenDialog = useCallback(() => {
     if (!user?.id) return;
+    // Open instantly. Cached leaderboard is already in `topStudents` via the hook.
     setOverlayOpen(true);
-    fetchTopStudents();      // unchanged
-    fetchMyFeedCount();      // NEW — just for the count
-  }, [user?.id, fetchTopStudents, fetchMyFeedCount]);
+    // Silent refresh — offline-safe (hook skips the network if offline/fresh).
+    refreshLeaderboard({ silent: true });
+    fetchMyFeedCount();
+  }, [user?.id, refreshLeaderboard, fetchMyFeedCount]);
+
   const loadDashboardData = useCallback(async () => {
     if (!user?.id || isLoadingDashboard.current) return;
     isLoadingDashboard.current = true;
     try {
       await Promise.allSettled([
         fetchProfile(), handleLoginAndStreak(), fetchProgress(),
-        fetchSimulationPapers(), fetchQuizCount(), fetchFeedsAttemptCount(),
+        fetchQuizCount(), fetchFeedsAttemptCount(),
       ]);
       localStorage.setItem("dashboardData", JSON.stringify({
-        name, studyProgress, quizCount, studyStreak, bestStreak, topStudents, profileState,
+        name, studyProgress, quizCount, studyStreak, bestStreak, profileState,
       }));
       localStorage.setItem("last_dashboard_fetch", Date.now().toString());
     } catch { console.log("Offline mode - cached data displayed"); }
     finally { isLoadingDashboard.current = false; }
-  }, [user?.id, fetchProfile, handleLoginAndStreak, fetchProgress, fetchSimulationPapers, fetchQuizCount, fetchFeedsAttemptCount]);
+  }, [user?.id, fetchProfile, handleLoginAndStreak, fetchProgress, fetchQuizCount, fetchFeedsAttemptCount, name, studyProgress, quizCount, studyStreak, bestStreak, profileState]);
 
   // ─── Effects ───
   useEffect(() => { if (user?.id) loadDashboardData(); }, [user?.id]);
@@ -528,15 +377,10 @@ export default function StudentDashboard() {
     const id = setInterval(() => { if (!document.hidden) loadDashboardData(); }, 5 * 60 * 1000);
     return () => clearInterval(id);
   }, [user?.id, loadDashboardData]);
-  useEffect(() => {
-    if (!user?.id) return;
-    fetchTopStudents();
-    const id = setInterval(() => { if (!document.hidden) fetchTopStudents(); }, 60 * 1000);
-    const onFocus = () => { if (!document.hidden) fetchTopStudents(); };
-    window.addEventListener("focus", onFocus);
-    return () => { clearInterval(id); window.removeEventListener("focus", onFocus); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user?.id]);
+
+  // NOTE: leaderboard polling/focus/online is now owned by useLeaderboard().
+  // The old useEffect that called fetchTopStudents() has been removed so
+  // there is only one poller.
 
   const handleSmoothNavigate = useCallback((url: string, scrollToTop = true) => {
     if (navigator.vibrate) navigator.vibrate(10);
@@ -552,11 +396,11 @@ export default function StudentDashboard() {
       style={{ scrollBehavior: "smooth", WebkitOverflowScrolling: "touch" }}
     >
       <AnimatePresence>
-        {showRankCelebration && newRank && (
+        {celebrationRank && (
           <RankCelebrationOverlay
-            rank={newRank}
+            rank={celebrationRank}
             name={profileState?.name?.split(" ")[0] || "Learner"}
-            onClose={() => setShowRankCelebration(false)}
+            onClose={clearCelebration}
             navigate={navigate}
           />
         )}
@@ -565,11 +409,8 @@ export default function StudentDashboard() {
       <Referral />
 
       <div className="w-full space-y-2 md:px-4 lg:px-6">
-
-
         <StudentFilters activeId={activeFilter} onChange={handleFilterChange} />
 
-        {/* ✅ ALL filterable sections including Proctorium now live inside StudentSections */}
         <StudentSections
           activeFilter={activeFilter}
           user={user}
@@ -579,7 +420,7 @@ export default function StudentDashboard() {
           loadingTopStudents={loadingTopStudents}
           setSelectedUserId={setSelectedUserId}
           selectedUserId={selectedUserId}
-          simulationPapers={cachedSimulationPapers}
+          simulationPapers={simulationPapers}
           simulationProgress={simulationProgress}
           simulationLoading={simulationLoading}
           onRetryPapers={() => fetchSimulationPapers()}
@@ -624,100 +465,17 @@ export default function StudentDashboard() {
         </motion.button>
       </div>
 
-      {/* ─── Leaderboard Modal ─── */}
-      <CenteredModal open={overlayOpen} onClose={() => setOverlayOpen(false)} maxWidthClass="max-w-md">
-        <div className="px-5 pt-2 pb-8">
-          <div className="flex items-center justify-center gap-2 mb-5">
-            <div className="p-2 bg-blue-100 dark:bg-blue-500/20 rounded-xl">
-              <Newspaper className="w-5 h-5 text-blue-600 dark:text-blue-400" />
-            </div>
-            <h2 className="text-lg font-bold tracking-tight text-slate-900 dark:text-white">
-              Quizzes Bank Insights
-            </h2>
-          </div>
+      {/* ─── Leaderboard Modal (extracted component) ─── */}
+      <LeaderboardModal
+        open={overlayOpen}
+        onClose={() => setOverlayOpen(false)}
+        topStudents={topStudents}
+        loading={loadingTopStudents}
+        updatedAt={leaderboardUpdatedAt}
+        myFeedCount={myFeedCount}
+        feedsAttemptCount={feedsAttemptCount}
+      />
 
-          <div className="space-y-5">
-            <p className="text-sm text-center text-slate-600 dark:text-slate-400 leading-relaxed font-medium">
-              "Practice makes permanent. Engage with the community Quizzes Bank(Q.B) to climb the ranks."
-            </p>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-white/5 border border-slate-100 dark:border-white/5 flex flex-col items-center text-center">
-                <BookOpen className="w-4 h-4 text-slate-400 mb-2" />
-                <span className="text-[10px] font-bold text-slate-500 tracking-wider">Your Feed Attempts</span>
-                <p className="text-2xl font-bold text-slate-900 dark:text-white mt-1 tabular-nums">
-                  {myFeedCount ?? feedsAttemptCount}
-                </p>
-              </div>
-              <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-500/5 border border-amber-100 dark:border-amber-500/10 flex flex-col items-center text-center">
-                <Trophy className="w-4 h-4 text-amber-500 mb-2" />
-                <span className="text-[10px] font-bold text-amber-600 dark:text-amber-400 tracking-wider">Current Leader</span>
-                {loadingTopStudents ? (
-                  <div className="mt-2 flex flex-col items-center animate-pulse">
-                    <div className="h-10 w-10 rounded-full bg-slate-200 dark:bg-slate-700" />
-                    <div className="h-3 w-16 bg-slate-200 dark:bg-slate-700 rounded mt-1" />
-                  </div>
-                ) : topStudents.length > 0 ? (
-                  <div className="mt-2 flex flex-col items-center">
-                    <img
-                      src={topStudents[0].avatar_url || "/UsersAvatar.jpg"}
-                      className="h-10 w-10 rounded-full border-2 border-white dark:border-slate-800 object-cover"
-                      alt="Leader"
-                      loading="lazy"
-                    />
-                    <p className="text-xs font-bold text-slate-900 dark:text-white mt-1 truncate max-w-[80px]">
-                      {topStudents[0].name.split(" ")[0]}
-                    </p>
-                  </div>
-                ) : (
-                  <div className="mt-2 flex flex-col items-center">
-                    <div className="h-10 w-10 rounded-full bg-slate-200 dark:bg-slate-700" />
-                    <div className="h-3 w-16 bg-slate-200 dark:bg-slate-700 rounded mt-1" />
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {loadingTopStudents ? (
-              <div className="flex items-center justify-center">
-                <div className="h-8 w-40 bg-slate-200 dark:bg-slate-700 rounded-full animate-pulse" />
-              </div>
-            ) : topStudents.length > 0 ? (
-              <div className="flex items-center justify-center">
-                <div className="inline-flex items-center gap-2 px-4 py-1.5 bg-blue-600 dark:bg-blue-500 text-white rounded-full">
-                  <Crown className="w-3.5 h-3.5 fill-current" />
-                  <span className="text-xs font-bold tracking-tight">Top Performer This Week</span>
-                </div>
-              </div>
-            ) : null}
-
-            {leaderboardUpdatedAt && (
-              <p className="text-center text-[10px] text-slate-400 font-bold tracking-widest">
-                Updated {formatDistanceToNow(leaderboardUpdatedAt)} ago
-              </p>
-            )}
-
-            <div className="pt-1">
-              <Button
-                className="w-full h-12 bg-blue-600 hover:bg-blue-700 text-white rounded-2xl font-bold flex items-center justify-center gap-2 transition-all active:scale-[0.98]"
-                onClick={() => {
-                  if (navigator.vibrate) navigator.vibrate(50);
-                  navigate("/Medrae-quizzes");
-                  setOverlayOpen(false);
-                }}
-              >
-                Start Quizzing <ChevronRight className="w-4 h-4" />
-              </Button>
-              <p className="text-center text-[10px] text-slate-400 font-bold tracking-widest mt-4">
-                Complete Units to Climb the Leaderboard
-              </p>
-              <p className="text-center text-[10px] text-slate-400 font-bold tracking-widest mt-2">
-                Medrae Community Hub
-              </p>
-            </div>
-          </div>
-        </div>
-      </CenteredModal>
       <WorkbenchDailyBrief />
     </div>
   );

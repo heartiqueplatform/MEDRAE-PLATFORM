@@ -1,3 +1,4 @@
+// components/MedraeQuizzes/CurriculumSelector.tsx
 import React, { useState, useRef, useEffect } from "react";
 import { FileText, Download, X, Sparkles } from "lucide-react";
 import { playSound } from "@/lib/soundManager";
@@ -71,10 +72,14 @@ export function CurriculumSelector({ curriculum, onChange, papers }: Props) {
 
     return (
         <>
+            {/* Sticky pill strip — stays pinned at the top of the scroll area.
+                No solid background bar on purpose: the pills float over the
+                content and the strip scrolls left-to-right. */}
             <div
-                className="flex gap-2 items-stretch
+                className="sticky top-0 z-20
+                           -mx-2 px-2 pt-2 pb-1
+                           flex gap-2 items-stretch
                            overflow-x-auto scrollbar-hide overscroll-x-contain
-                           px-4 md:px-0 pt-2 pb-1
                            snap-x snap-mandatory"
                 ref={stripRef}
                 style={{ WebkitOverflowScrolling: "touch" }}
@@ -105,7 +110,9 @@ export function CurriculumSelector({ curriculum, onChange, papers }: Props) {
                     );
                 })}
 
-                {/* ── NSC chip ── */}
+                {/* ── NSC chip — neutral, not permanently blue. It is a
+                       navigation button, not a curriculum option, so it never
+                       owns the active-blue state. ── */}
                 <button
                     type="button"
                     onClick={() => {
@@ -116,9 +123,8 @@ export function CurriculumSelector({ curriculum, onChange, papers }: Props) {
                     className="shrink-0 snap-start
                         flex items-center gap-1.5 px-4 py-2.5 rounded-xl
                         text-[12px] md:text-sm font-bold transition-all touch-manipulation
-                        bg-gradient-to-br from-indigo-600 to-blue-700 text-white
-                        shadow-sm shadow-indigo-600/30
-                        hover:from-indigo-500 hover:to-blue-600
+                        bg-slate-100 dark:bg-white/[0.06] text-slate-600 dark:text-slate-300
+                        hover:bg-slate-200 dark:hover:bg-white/[0.1]
                         active:scale-[0.97]"
                     aria-label="Open Medrae NSC revision companion"
                 >
@@ -126,6 +132,7 @@ export function CurriculumSelector({ curriculum, onChange, papers }: Props) {
                     <span>NSC</span>
                 </button>
 
+                {/* ── PDF chip — icon + word visible on all screen sizes ── */}
                 <button
                     type="button"
                     onClick={() => {
@@ -143,7 +150,7 @@ export function CurriculumSelector({ curriculum, onChange, papers }: Props) {
                     title="Download unit list as PDF"
                 >
                     <FileText className="w-4 h-4" />
-                    <span className="hidden sm:inline">PDF</span>
+                    <span>PDF</span>
                 </button>
             </div>
 

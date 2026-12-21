@@ -90,7 +90,7 @@ export const PostCard = memo(function PostCard({
                                         initial={{ opacity: 0, y: 10 }}
                                         animate={{ opacity: 1, y: 0 }}
                                         exit={{ opacity: 0, y: 10 }}
-                                        className="absolute left-0 top-full mt-2 z-50 w-56 p-4 rounded-2xl bg-white/95 dark:bg-muted/70 backdrop-blur-xl border-0 shadow-2xl"
+                                        className="absolute left-0 top-full mt-2 z-50 w-56 p-4 rounded-2xl bg-white/95 dark:bg-muted/70 backdrop-blur-xl border-0 shadow-none"
                                     >
                                         <div className="space-y-2">
                                             <p className="text-sm dark:text-white truncate">

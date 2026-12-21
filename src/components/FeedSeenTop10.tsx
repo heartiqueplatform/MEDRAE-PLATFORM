@@ -11,9 +11,9 @@ import { Stethoscope, BookOpen, Crown } from "lucide-react";
 // ============================================================
 // CONSTANTS
 // ============================================================
-const FEED_TOP_LIMIT = 20;               // ⬅️ Top 20
-const FEED_CACHE_TTL = 60 * 1000;        // ⬅️ 60 seconds
-const FEED_POLL_INTERVAL = 60 * 1000;    // ⬅️ 60 seconds
+const FEED_TOP_LIMIT = 20;               // Top 20
+const FEED_CACHE_TTL = 60 * 1000;        // fresh window for background refresh
+const FEED_POLL_INTERVAL = 60 * 1000;    // poll interval
 const FEED_SELECT_COLS =
     "user_id, username, name, avatar_url, institution, seen_count";
 
@@ -27,6 +27,45 @@ interface TopStudent {
     avatar_url: string | null;
     institution: string | null;
     seen_count: number;
+}
+
+type CacheEnvelope = {
+    data: TopStudent[];
+    timestamp: number;
+};
+
+// ============================================================
+// CACHE HELPERS  (local-first: read regardless of age)
+// ============================================================
+
+/**
+ * Read the cached leaderboard.
+ * Returns the cached array + its age, or null if nothing usable is stored.
+ * NOTE: we do NOT discard stale data. Stale data is still shown to the user;
+ * it only tells us we should try a background refresh when online.
+ */
+function readCachedLeaderboard(cacheKey: string): CacheEnvelope | null {
+    if (typeof window === "undefined") return null;
+    try {
+        const raw = localStorage.getItem(cacheKey);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw) as CacheEnvelope;
+        if (!parsed || !Array.isArray(parsed.data)) return null;
+        return {
+            data: parsed.data,
+            timestamp: Number(parsed.timestamp ?? 0),
+        };
+    } catch {
+        return null;
+    }
+}
+
+function writeCachedLeaderboard(cacheKey: string, data: TopStudent[]) {
+    if (typeof window === "undefined") return;
+    try {
+        const envelope: CacheEnvelope = { data, timestamp: Date.now() };
+        localStorage.setItem(cacheKey, JSON.stringify(envelope));
+    } catch { /* quota */ }
 }
 
 // ============================================================
@@ -54,7 +93,7 @@ const TopStudentCard = memo(
                     scale: isRankChanged ? [1, 1.05, 1] : 1,
                 }}
                 transition={{
-                    delay: Math.min(idx, 10) * 0.03, // cap delay so #20 isn't slow
+                    delay: Math.min(idx, 10) * 0.03,
                     type: "spring",
                     stiffness: 200,
                     damping: 15,
@@ -68,7 +107,6 @@ const TopStudentCard = memo(
                         : "bg-card border-0"}`}
                 style={{ touchAction: "manipulation", willChange: "transform" }}
             >
-                {/* Rank Indicator Badge */}
                 <div
                     className={`absolute -top-2 -right-2 w-7 h-7 rounded-full flex items-center justify-center text-[10px] font-bold border-0 shadow-sm
                         ${idx === 0
@@ -83,7 +121,6 @@ const TopStudentCard = memo(
                 </div>
 
                 <div className="flex flex-col items-center">
-                    {/* Special Icon for Top 3 */}
                     <div className="h-6 mb-1">
                         {idx === 0 ? (
                             <Crown className="w-5 h-5 text-amber-500" />
@@ -113,7 +150,6 @@ const TopStudentCard = memo(
                         </p>
                     </div>
 
-                    {/* Metric Pill */}
                     <div
                         className={`w-full py-2 px-1 rounded-xl border-0 flex flex-col items-center gap-0.5
                             ${idx === 0
@@ -132,7 +168,6 @@ const TopStudentCard = memo(
             </motion.div>
         );
     },
-    // ⬇️ Custom comparator — only re-render if these actually change
     (prev, next) =>
         prev.student.user_id === next.student.user_id &&
         prev.student.seen_count === next.student.seen_count &&
@@ -156,14 +191,9 @@ const SkeletonCard = () => (
         aria-hidden="true"
     >
         <div className="flex flex-col items-center">
-            {/* Avatar placeholder — matches real avatar size */}
             <div className="w-14 h-14 rounded-full bg-muted-foreground/10 mb-3" />
-
-            {/* Name + institution */}
             <div className="w-20 h-4 rounded-full bg-muted-foreground/10 mb-2" />
             <div className="w-16 h-3 rounded-full bg-muted-foreground/10 mb-3" />
-
-            {/* Metric pill — matches the real pill layout */}
             <div className="w-full py-2 px-1 rounded-xl bg-muted/50 flex flex-col items-center gap-1.5">
                 <div className="w-10 h-3 rounded-full bg-muted-foreground/10" />
                 <div className="w-14 h-2 rounded-full bg-muted-foreground/10" />
@@ -177,73 +207,69 @@ const SkeletonCard = () => (
 // ============================================================
 export default function FeedSeenTop10() {
     const todayKey = new Date().toISOString().slice(0, 10);
-    const cacheKey = `feedseen_top20_${todayKey}`; // ⬅️ renamed so old top10 cache doesn't collide
+    const cacheKey = `feedseen_top20_${todayKey}`;
 
-    // ---- 1. INSTANT INITIALIZATION from cache (TTL-aware) ----
-    const [topStudents, setTopStudents] = useState<TopStudent[]>(() => {
-        if (typeof window === "undefined") return [];
-        const saved = localStorage.getItem(cacheKey);
-        if (!saved) return [];
-        try {
-            const parsed = JSON.parse(saved);
-            const ts = parsed?.timestamp ?? 0;
-            if (Date.now() - ts > FEED_CACHE_TTL) return []; // stale
-            return Array.isArray(parsed?.data) ? parsed.data : [];
-        } catch {
-            return [];
-        }
+    // ---- 1. LOCAL-FIRST INITIALIZATION ----
+    // We always seed from cache, even if it is stale. Staleness only means
+    // "we should try a silent background refresh when online" — it must NOT
+    // hide the previously cached profiles.
+    const initialCacheRef = useRef<CacheEnvelope | null>(
+        readCachedLeaderboard(cacheKey)
+    );
+    const [topStudents, setTopStudents] = useState<TopStudent[]>(
+        () => initialCacheRef.current?.data ?? []
+    );
+    // Was the seeded data already stale (or missing)?
+    const [isStale, setIsStale] = useState<boolean>(() => {
+        const c = initialCacheRef.current;
+        if (!c) return true;
+        return Date.now() - c.timestamp >= FEED_CACHE_TTL;
     });
 
-    // Track previous #1 so we don't need topStudents in fetch deps
+    // ---- 2. REFS ----
     const previousTopIdRef = useRef<string | null>(
-        topStudents.length > 0 ? topStudents[0].user_id : null
+        initialCacheRef.current?.data?.[0]?.user_id ?? null
     );
     const isMountedRef = useRef(true);
     const rankTimeoutRef = useRef<NodeJS.Timeout | null>(null);
-    // ✅ in-flight guard — prevents overlapping fetches from
-    //    focus + visibility + poll firing close together.
     const inFlightRef = useRef(false);
-    // ✅ tracks last successful fetch time — isFresh() uses this
-    //    so we don't rely on the cached timestamp alone.
-    const lastFetchAtRef = useRef<number>(0);
 
-    const [loading, setLoading] = useState(topStudents.length === 0);
+    const [loading, setLoading] = useState<boolean>(
+        () => (initialCacheRef.current?.data?.length ?? 0) === 0
+    );
     const [rankChangedUser, setRankChangedUser] = useState<string | null>(null);
     const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
 
-    // ✅ Offline guard — skip network when the browser says offline.
+    // ---- 3. HELPERS ----
     const isOffline = useCallback(
         () => typeof navigator !== "undefined" && navigator.onLine === false,
         []
     );
 
-    // ✅ isFresh — the single TTL check. No other threshold elsewhere.
+    /**
+     * True when the cache exists AND is within the fresh window.
+     * Used to decide whether a *silent* refresh should even bother.
+     */
     const isCacheFresh = useCallback(() => {
-        if (typeof window === "undefined") return false;
-        try {
-            const saved = localStorage.getItem(cacheKey);
-            if (!saved) return false;
-            const parsed = JSON.parse(saved);
-            const ts = parsed?.timestamp ?? 0;
-            return Date.now() - ts < FEED_CACHE_TTL;
-        } catch {
-            return false;
-        }
+        const c = readCachedLeaderboard(cacheKey);
+        if (!c) return false;
+        return Date.now() - c.timestamp < FEED_CACHE_TTL;
     }, [cacheKey]);
 
-    // ---- 2. FETCH — stable, no topStudents dep, TTL-gated, offline-safe ----
+    // ---- 4. FETCH — cache-first, stale-while-revalidate, offline-safe ----
     const fetchTop20 = useCallback(
         async (isSilent = false) => {
-            // ✅ Offline → don't hit network. Keep whatever cache we have.
+            // Offline → keep whatever we already have. NEVER clear the list.
             if (isOffline()) {
                 if (isMountedRef.current) setLoading(false);
                 return;
             }
 
-            // ✅ Skip if a fetch is already running.
+            // Deduplicate concurrent fetches.
             if (inFlightRef.current) return;
 
-            // ✅ Silent path (focus/visibility/poll) — only fetch if cache is stale.
+            // Silent path (focus / visibility / poll): only hit network
+            // when the cache is actually stale or missing.
             if (isSilent && isCacheFresh()) return;
 
             inFlightRef.current = true;
@@ -260,7 +286,7 @@ export default function FeedSeenTop10() {
                 if (!isMountedRef.current) return;
                 if (!data || data.length === 0) return;
 
-                // Detect #1 change safely
+                // Detect #1 change safely.
                 const newTopId = data[0]?.user_id ?? null;
                 const oldTopId = previousTopIdRef.current;
 
@@ -274,20 +300,13 @@ export default function FeedSeenTop10() {
                 previousTopIdRef.current = newTopId;
 
                 setTopStudents(data);
-                lastFetchAtRef.current = Date.now();
-
-                // Update cache
-                try {
-                    localStorage.setItem(
-                        cacheKey,
-                        JSON.stringify({ data, timestamp: Date.now() })
-                    );
-                } catch { }
+                setIsStale(false);
+                writeCachedLeaderboard(cacheKey, data);
             } catch (err) {
-                // Silent in console when offline — expected failure.
                 if (!isOffline()) {
                     console.error("Feed leaderboard fetch failed:", err);
                 }
+                // On failure we keep the cached list visible. Nothing else to do.
             } finally {
                 inFlightRef.current = false;
                 if (isMountedRef.current) setLoading(false);
@@ -296,16 +315,15 @@ export default function FeedSeenTop10() {
         [cacheKey, isOffline, isCacheFresh]
     );
 
-    // ---- 3. LIFECYCLE: mount + focus + visibility + 60s poll ----
+    // ---- 5. LIFECYCLE: mount + focus/visibility + poll + online ----
     useEffect(() => {
         isMountedRef.current = true;
 
-        // Initial load — silent if we already painted from cache.
-        // fetchTop20 will skip if cache is fresh.
-        fetchTop20(topStudents.length > 0);
+        // Initial load — silent if we already have something to show.
+        // If cache is fresh, fetchTop20(true) will skip; if stale it refreshes.
+        const hasCache = (initialCacheRef.current?.data?.length ?? 0) > 0;
+        fetchTop20(hasCache);
 
-        // ✅ One handler for focus + visibility (not two) — same tab-return
-        //    triggers both events, so dedupe to one fetch attempt.
         const onVisible = () => {
             if (!document.hidden) fetchTop20(true);
         };
@@ -316,7 +334,6 @@ export default function FeedSeenTop10() {
             if (!document.hidden) fetchTop20(true);
         }, FEED_POLL_INTERVAL);
 
-        // ✅ Refresh immediately when the connection comes back.
         const onOnline = () => {
             fetchTop20(true);
         };
@@ -366,8 +383,12 @@ export default function FeedSeenTop10() {
                         style={{ WebkitOverflowScrolling: "touch" }}
                     >
                         {loading && topStudents.length === 0 ? (
+                            // Only show skeleton when we have NOTHING to show
+                            // (first-ever load with no cache).
                             skeletonItems
                         ) : topStudents.length > 0 ? (
+                            // Cache-first: cached profiles stay visible even
+                            // when offline or while a silent refresh is running.
                             topStudents.map((student, idx) => (
                                 <TopStudentCard
                                     key={student.user_id}
@@ -378,8 +399,12 @@ export default function FeedSeenTop10() {
                                 />
                             ))
                         ) : (
+                            // Genuinely no data anywhere (no cache + offline or
+                            // server returned empty).
                             <div className="w-full py-8 text-center text-muted-foreground text-sm">
-                                No activity recorded yet .
+                                {isOffline()
+                                    ? "You're offline — no saved rankings yet."
+                                    : "No activity recorded yet."}
                             </div>
                         )}
                     </div>
