@@ -14,8 +14,11 @@ import {
     papersAreFresh,
     readProfileCache,
     writeProfileCache,
+    readPapersStatsCache,
+    writePapersStatsCache,
 } from "../cache";
-import type { ProfileRow, SimulationPaper } from "../types";
+import type { ProfileRow, SimulationPaper, PaperStats } from "../types";
+import { fetchPaperStats } from "./paperReactions";
 
 const papersInFlight = new Map<string, Promise<SimulationPaper[] | null>>();
 
@@ -80,16 +83,15 @@ export function usePapers() {
         getCachedPremium(user?.id)
     );
     const [loading, setLoading] = useState(true);
+    const [statsMap, setStatsMap] = useState<Record<string, PaperStats>>({});
     const aliveRef = useRef(true);
 
     useEffect(() => {
         aliveRef.current = true;
-        return () => {
-            aliveRef.current = false;
-        };
+        return () => { aliveRef.current = false; };
     }, []);
 
-    // Live updates from lib/subscription.ts (single source of truth)
+    /* live subscription updates */
     useEffect(() => {
         const unsub = subscribeToSubscription((snap) => {
             if (!aliveRef.current) return;
@@ -99,13 +101,52 @@ export function usePapers() {
         return unsub;
     }, [user?.id]);
 
-    // When the user changes, re-seed premium from cache immediately
+    /* re-seed premium on user switch */
     useEffect(() => {
         if (!user?.id) {
             setIsPremium(null);
             return;
         }
         setIsPremium(getCachedPremium(user.id));
+    }, [user?.id]);
+
+    /* seed stats from cache on user switch */
+    useEffect(() => {
+        if (!user?.id) {
+            setStatsMap({});
+            return;
+        }
+        const cached = readPapersStatsCache(user.id);
+        if (cached) setStatsMap(cached.data);
+    }, [user?.id]);
+
+    /* fetch stats for the given paper ids */
+    const loadStats = useCallback(async (paperIds: string[], uid: string) => {
+        if (paperIds.length === 0) return;
+        if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+        try {
+            const fresh = await fetchPaperStats(paperIds, uid);
+            if (!aliveRef.current) return;
+            setStatsMap((prev) => {
+                const merged = { ...prev, ...fresh };
+                writePapersStatsCache(uid, merged);
+                return merged;
+            });
+        } catch { /* ignore — keep previous */ }
+    }, []);
+
+    const refreshStats = useCallback(async (paperId: string) => {
+        if (!user?.id) return;
+        if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+        try {
+            const fresh = await fetchPaperStats([paperId], user.id);
+            if (!aliveRef.current) return;
+            setStatsMap((prev) => {
+                const merged = { ...prev, ...fresh };
+                writePapersStatsCache(user.id, merged);
+                return merged;
+            });
+        } catch { /* ignore */ }
     }, [user?.id]);
 
     const load = useCallback(
@@ -122,9 +163,10 @@ export function usePapers() {
                     setPapers(cachedPapers.data);
                     setLoading(false);
                 }
+                // hydrate stats in background
+                const ids = cachedPapers.data.map((p) => p.id);
+                void loadStats(ids, uid);
                 if (papersAreFresh(cachedPapers) && !opts?.force) {
-                    // Still resolve subscription (cheap, cached) so the
-                    // premium gate is accurate without a papers refetch.
                     resolveSubscription(uid, { force: opts?.force })
                         .then((snap) => {
                             if (aliveRef.current) setIsPremium(snap.isPremium);
@@ -138,9 +180,7 @@ export function usePapers() {
             }
 
             const cachedProfile = readProfileCache(uid);
-            if (cachedProfile && aliveRef.current) {
-                setProfile(cachedProfile.data);
-            }
+            if (cachedProfile && aliveRef.current) setProfile(cachedProfile.data);
 
             if (!isOnline) {
                 if (aliveRef.current) setLoading(false);
@@ -158,17 +198,16 @@ export function usePapers() {
             if (freshPapers) {
                 setPapers(freshPapers);
                 writePapersCache(uid, freshPapers);
+                void loadStats(freshPapers.map((p) => p.id), uid);
             }
             if (freshProfile) setProfile(freshProfile);
             if (subSnap) setIsPremium(subSnap.isPremium);
             setLoading(false);
         },
-        [user?.id, isOnline]
+        [user?.id, isOnline, loadStats]
     );
 
-    useEffect(() => {
-        load();
-    }, [load]);
+    useEffect(() => { load(); }, [load]);
 
     const markDone = useCallback(
         (paperId: string) => {
@@ -193,6 +232,8 @@ export function usePapers() {
         profile,
         isPremium,
         loading,
+        statsMap,
+        refreshStats,
         reload: load,
         markDone,
     };

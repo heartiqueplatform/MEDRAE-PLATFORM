@@ -2,7 +2,7 @@
 
 "use client";
 
-import { useCallback } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useSession } from "@supabase/auth-helpers-react";
 import { ChevronLeft, RefreshCw, Trophy, Flame, Clock, Users } from "lucide-react";
@@ -10,6 +10,8 @@ import { DuelBlockedModal } from "@/pages/challenge/DuelBlockedModal";
 import { GlobalLoader } from "@/components/GlobalLoader";
 import { UserProfileModal } from "@/components/UserProfileModal";
 import { RecentWinsStrip } from "@/components/duel/RecentWinsStrip";
+import OfflineLottie from "@/components/OfflineLottie";
+import { useConnectivity } from "@/context/ConnectivityContext";
 import { playSound } from "@/lib/soundManager";
 
 import { useChallengeData } from "./useChallengeData";
@@ -19,10 +21,13 @@ import { SubmitModal } from "./SubmitModal";
 import { WinOverlay, LossOverlay } from "./ResultOverlays";
 import { StatCardSkeleton } from "./skeleton";
 
+const LOAD_TIMEOUT_MS = 8000;
+
 export default function ChallengePage() {
     const session = useSession();
     const user = session?.user;
     const navigate = useNavigate();
+    const { isOnline } = useConnectivity();
 
     const data = useChallengeData({ user });
 
@@ -32,7 +37,94 @@ export default function ChallengePage() {
         navigate("/dashboard/student");
     }, [navigate]);
 
-    if (!user) return <GlobalLoader />;
+    // Escape hatch — if `useSession()` never resolves, don't spin forever.
+    const [timedOut, setTimedOut] = useState(false);
+    useEffect(() => {
+        if (user) {
+            setTimedOut(false);
+            return;
+        }
+        setTimedOut(false);
+        const t = setTimeout(() => setTimedOut(true), LOAD_TIMEOUT_MS);
+        return () => clearTimeout(t);
+    }, [user, isOnline]);
+
+    // ── OFFLINE — before the user check — so the page opens offline ──
+    if (!isOnline) {
+        return (
+            <div
+                className="fixed inset-0 flex flex-col
+                           bg-slate-50 dark:bg-[#0d1117]
+                           text-slate-900 dark:text-white overflow-hidden"
+                style={{ WebkitTapHighlightColor: "transparent" }}
+            >
+                <header className="shrink-0 flex items-center gap-2 px-2 h-14
+                                   bg-white dark:bg-[#0d1117]
+                                   border-0 z-30 safe-top">
+                    <button
+                        onClick={handleBack}
+                        aria-label="Go back"
+                        className="h-10 w-10 rounded-full flex items-center justify-center
+                                   text-slate-700 dark:text-slate-200
+                                   active:bg-slate-100 dark:active:bg-white/5
+                                   transition-colors"
+                        style={{ touchAction: "manipulation" }}
+                    >
+                        <ChevronLeft className="h-5 w-5" strokeWidth={2.5} />
+                    </button>
+                    <div className="flex-1 min-w-0">
+                        <h1 className="text-base font-bold leading-tight truncate">
+                            Challenge
+                        </h1>
+                    </div>
+                </header>
+                <div className="flex-1 flex flex-col items-center justify-center px-6 text-center">
+                    <div className="w-40 h-40 sm:w-52 sm:h-52">
+                        <OfflineLottie />
+                    </div>
+                    <p className="mt-4 font-semibold text-gray-700 dark:text-gray-300">
+                        You're offline
+                    </p>
+                    <p className="mt-1 text-sm text-gray-500 dark:text-gray-400 max-w-xs mx-auto">
+                        Challenges need a connection to load. Reconnect to view your battles,
+                        send challenges, and keep your streak alive.
+                    </p>
+                </div>
+            </div>
+        );
+    }
+
+    // ── Still no user — loader, then timeout fallback ──
+    if (!user) {
+        if (timedOut) {
+            return (
+                <div
+                    className="fixed inset-0 flex flex-col
+                               bg-slate-50 dark:bg-[#0d1117]
+                               text-slate-900 dark:text-white"
+                >
+                    <div className="flex-1 flex flex-col items-center justify-center px-6 text-center">
+                        <div className="w-40 h-40 sm:w-52 sm:h-52">
+                            <OfflineLottie />
+                        </div>
+                        <p className="mt-4 font-semibold text-gray-700 dark:text-gray-300">
+                            Couldn't load your challenges
+                        </p>
+                        <p className="mt-1 text-sm text-gray-500 dark:text-gray-400 max-w-xs mx-auto">
+                            The connection might be unstable. Check your internet and try again.
+                        </p>
+                        <button
+                            onClick={() => window.location.reload()}
+                            className="mt-5 px-5 py-2.5 rounded-full bg-primary text-white text-sm font-semibold active:scale-95 transition-transform"
+                        >
+                            Retry
+                        </button>
+                    </div>
+                </div>
+            );
+        }
+        return <GlobalLoader />;
+    }
 
     const inviteCards = [{ id: "invite-whatsapp", name: "Invite via WhatsApp", type: "whatsapp" }];
 

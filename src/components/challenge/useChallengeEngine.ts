@@ -42,6 +42,7 @@ export function useChallengeEngine() {
     });
     const [search, setSearch] = useState("");
     const [onlyOnline, setOnlyOnline] = useState(false);
+
     const [tempQuestions, setTempQuestions] = useState<any[]>([]);
     const [pendingTargetUser, setPendingTargetUser] = useState<string | null>(null);
     const [activeChallenge, setActiveChallenge] = useState<any | null>(null);
@@ -111,7 +112,11 @@ export function useChallengeEngine() {
     const pendingChallengesRef = useRef(false);
     const pendingPlayersRef = useRef(false);
 
-    const { isFollowing } = useFollowingList();
+    const {
+        isFollowing,
+        sortFollowing,
+        refresh: followingRefresh,
+    } = useFollowingList();
 
     useEffect(() => {
         const cached = loadCache(PLAYERS_CACHE_KEY);
@@ -325,14 +330,18 @@ export function useChallengeEngine() {
                 patch(PLAYERS_CACHE_KEY);
             } catch { /* */ }
 
-            await Promise.all([fetchChallenges(), fetchPlayers()]);
+            await Promise.all([
+                fetchChallenges(),
+                fetchPlayers(),
+                followingRefresh(),   // refreshes the snapshot → re-sorts the list
+            ]);
             if (navigator.vibrate) navigator.vibrate(50);
         } catch (err) {
             if (isOnline) console.error("Error updating data:", err);
         } finally {
             setIsUpdating(false);
         }
-    }, [fetchChallenges, fetchPlayers, isUpdating, isOnline]);
+    }, [fetchChallenges, fetchPlayers, followingRefresh, isUpdating, isOnline]);
 
     useEffect(() => {
         if (!user) return;
@@ -603,7 +612,9 @@ export function useChallengeEngine() {
         isOnline,
     ]);
 
-    const filteredPlayers = useMemo(() => {
+    // Base list: search + online filter only. Tab filtering happens below.
+    // Base list: search + online filter only.
+    const baseFilteredPlayers = useMemo(() => {
         let filtered = [...players];
         const term = search.trim().toLowerCase();
         if (term) {
@@ -614,19 +625,44 @@ export function useChallengeEngine() {
             });
         }
         if (onlyOnline) filtered = filtered.filter((p) => p.is_online);
-        return filtered.sort((a, b) => {
+        return filtered;
+    }, [players, search, onlyOnline]);
+
+    // Stable sort — uses the SNAPSHOT (sortFollowing) for the following
+    // position. Follow taps do not change the snapshot → the sort does not
+    // re-run → rows do not jump. Snapshot refreshes on fresh open /
+    // focus / Update.
+    const sortedFilteredPlayers = useMemo(() => {
+        return [...baseFilteredPlayers].sort((a, b) => {
             if (a.is_pinned && !b.is_pinned) return -1;
             if (!a.is_pinned && b.is_pinned) return 1;
             if (a.is_same_school && !b.is_same_school) return -1;
             if (!a.is_same_school && b.is_same_school) return 1;
-            const aFollow = isFollowing(a.user_id);
-            const bFollow = isFollowing(b.user_id);
+            const aFollow = sortFollowing(a.user_id);
+            const bFollow = sortFollowing(b.user_id);
             if (aFollow && !bFollow) return -1;
             if (!aFollow && bFollow) return 1;
             return (a.name || "").localeCompare(b.name || "");
         });
-    }, [players, search, onlyOnline, isFollowing]);
+    }, [baseFilteredPlayers, sortFollowing]);
 
+    // List of people you follow (top-level "Following" tab).
+    const followingPlayers = useMemo(
+        () => sortedFilteredPlayers.filter((p) => sortFollowing(p.user_id)),
+        [sortedFilteredPlayers, sortFollowing]
+    );
+
+    // List of people you do NOT follow (top-level "Find" tab).
+    const otherPlayers = useMemo(
+        () => sortedFilteredPlayers.filter((p) => !sortFollowing(p.user_id)),
+        [sortedFilteredPlayers, sortFollowing]
+    );
+
+    // List exposed to the active list tab. The top-level active tab is owned
+    // by ChallengeTabs (initialTab / activeTab); the list it consumes via
+    // `filteredPlayers` is the **find** list (not-following).
+    // The Following list is exposed separately as `followingPlayers`.
+    const filteredPlayers = otherPlayers;
     const handleInvite = useCallback((type: string) => {
         playSound("ui-tap");
         const message = `Hey 👋\n\nJoin me on Medrae 🚀\n\nCompete in challenges:\nhttps://medrae.vercel.app/challenge\n\nSign up here:\nhttps://medrae.vercel.app`;
@@ -972,7 +1008,9 @@ export function useChallengeEngine() {
         unseenIncomingCount,
         pendingSentCount,
         filteredPlayers,
+        followingPlayers,
         isFollowing,
+
         fetchChallenges,
         fetchPlayers,
         handleManualUpdate,

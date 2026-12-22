@@ -685,11 +685,12 @@ function QuickDuelStripBase({ userId, initialHistory, initialPlayers }: Props) {
                                     <p className="text-[11px] font-medium text-slate-400 truncate w-full mt-0.5">
                                         @{p.username}
                                     </p>
-                                    {p.is_same_school && (
-                                        <span className="inline-flex items-center gap-0.5 mt-0.5 text-[9px] font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400">
-                                            Same campus
-                                        </span>
-                                    )}
+                                    <span
+                                        aria-hidden={!p.is_same_school}
+                                        className={`inline-flex items-center gap-0.5 mt-0.5 text-[9px] font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400 ${p.is_same_school ? "visible" : "invisible"}`}
+                                    >
+                                        Same campus
+                                    </span>
                                 </button>
 
                                 <button

@@ -18,8 +18,13 @@ export interface InviteCard {
     type: "whatsapp" | "link";
 }
 
-export type ChallengeTab = "find" | "pinned" | "incoming" | "sent" | "completed";
-
+export type ChallengeTab =
+    | "find"
+    | "following"
+    | "pinned"
+    | "incoming"
+    | "sent"
+    | "completed";
 export interface Challenge {
     id: string;
     from_user_id: string;

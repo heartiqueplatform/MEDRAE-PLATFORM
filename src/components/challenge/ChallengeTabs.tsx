@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Users, Star, Inbox, Send, History } from "lucide-react";
+import { Users, Star, Inbox, Send, History, UserCheck } from "lucide-react";
 import { FindTab } from "./tabs/FindTab";
 import { PinnedTab } from "./tabs/PinnedTab";
 import { IncomingTab } from "./tabs/IncomingTab";
@@ -21,7 +21,10 @@ interface ChallengeTabsProps {
     setSearch: (s: string) => void;
     onlyOnline: boolean;
     setOnlyOnline: (b: boolean) => void;
+    /** List for the currently-active list tab (Find or Following). */
     filteredPlayers: any[];
+    /** List for the top-level Following tab (only people you follow). */
+    followingPlayers: any[];
     sendChallenge: (userId: string) => void;
     inviteCards: any[];
     handleInvite: (type: string) => void;
@@ -34,7 +37,7 @@ interface ChallengeTabsProps {
     togglePin: (userId: string) => void;
     onUpdateList: () => void;
     isUpdating: boolean;
-    isOnline?: boolean; // 👈 NEW
+    isOnline?: boolean;
     onSelectUser: (userId: string) => void;
     initialTab?: ChallengeTab;
 }
@@ -51,6 +54,7 @@ export function ChallengeTabs({
     onlyOnline,
     setOnlyOnline,
     filteredPlayers,
+    followingPlayers,
     sendChallenge,
     inviteCards,
     handleInvite,
@@ -63,13 +67,12 @@ export function ChallengeTabs({
     togglePin,
     onUpdateList,
     isUpdating,
-    isOnline = true, // 👈 NEW (defaults to online)
+    isOnline = true,
     onSelectUser,
     initialTab = "find",
 }: ChallengeTabsProps) {
     const [activeTab, setActiveTab] = useState<ChallengeTab>(initialTab);
 
-    // When parent passes a new initialTab, honor it
     useEffect(() => {
         if (initialTab && initialTab !== activeTab) {
             setActiveTab(initialTab);
@@ -90,10 +93,29 @@ export function ChallengeTabs({
                         handleInvite={handleInvite}
                         onUpdateList={onUpdateList}
                         isUpdating={isUpdating}
-                        isOnline={isOnline} // 👈 NEW
+                        isOnline={isOnline}
                         onSelectUser={onSelectUser}
                         togglePin={togglePin}
                         sendChallenge={sendChallenge}
+                        listKind="find"
+                    />
+                );
+            case "following":
+                return (
+                    <FindTab
+                        search={search}
+                        setSearch={setSearch}
+                        loading={loading}
+                        filteredPlayers={followingPlayers}
+                        inviteCards={[]}
+                        handleInvite={handleInvite}
+                        onUpdateList={onUpdateList}
+                        isUpdating={isUpdating}
+                        isOnline={isOnline}
+                        onSelectUser={onSelectUser}
+                        togglePin={togglePin}
+                        sendChallenge={sendChallenge}
+                        listKind="following"
                     />
                 );
             case "pinned":
@@ -121,6 +143,7 @@ export function ChallengeTabs({
             <div className="flex p-1.5 bg-slate-100 dark:bg-slate-800/50 rounded-2xl mb-1 gap-1 overflow-x-auto custom-scrollbar">
                 {[
                     { id: "find", label: "Find", icon: Users },
+                    { id: "following", label: "Following", icon: UserCheck, badge: followingPlayers.length, color: "bg-indigo-500" },
                     { id: "pinned", label: "Pinned", icon: Star, badge: pinnedUsers.length, color: "bg-amber-500" },
                     { id: "incoming", label: "Incoming", icon: Inbox, badge: unseenIncomingCount, color: "bg-rose-500" },
                     { id: "sent", label: "Sent", icon: Send, badge: pendingSentCount, color: "bg-blue-500" },

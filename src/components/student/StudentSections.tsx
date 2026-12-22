@@ -39,8 +39,11 @@ type Props = {
     // ✅ NEW — loading + retry passed through from dashboard
     simulationLoading?: boolean;
     onRetryPapers?: () => void;
+    // ✅ NEW — social stats passed through from dashboard
+    simulationStatsMap?: Record<string, any>;
+    simulationStatsRefresh?: (paperId: string) => void;
+    currentUserId?: string | null;
 };
-
 const isVisible = (activeFilter: string | null, id: string) =>
     !activeFilter || activeFilter === "all" || activeFilter === id;
 
@@ -53,6 +56,7 @@ export default function StudentSections({
     topStudents, loadingTopStudents, setSelectedUserId, selectedUserId,
     simulationPapers, simulationProgress, onOpenPaper,
     simulationLoading, onRetryPapers,
+    simulationStatsMap, simulationStatsRefresh, currentUserId,
 }: Props) {
     return (
         <>
@@ -118,6 +122,9 @@ export default function StudentSections({
                         onOpenPaper={onOpenPaper}
                         loading={simulationLoading}
                         onRetry={onRetryPapers}
+                        statsMap={simulationStatsMap}
+                        currentUserId={currentUserId}
+                        onRefreshStats={simulationStatsRefresh}
                     />
                 </div>
             )}

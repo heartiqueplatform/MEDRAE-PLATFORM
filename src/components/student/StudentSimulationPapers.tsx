@@ -1,9 +1,13 @@
+// src/components/student/StudentSimulationPapers.tsx
 import { useEffect, useState } from "react";
 import { Layout, Clock, ListChecks, ArrowRight, WifiOff, RefreshCw, ShieldCheck, Monitor } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { formatDistanceToNow } from "date-fns";
 import { useConnectivity } from "@/context/ConnectivityContext";
+import { PaperSocialRow } from "@/components/simulation/PaperSocialRow";
+import { PaperCommentsModal } from "@/components/simulation/PaperCommentsModal";
+import type { PaperStats } from "@/components/simulation/types";
 
 type Props = {
     papers: any[];
@@ -11,6 +15,9 @@ type Props = {
     onOpenPaper: (id: string) => void;
     loading?: boolean;
     onRetry?: () => void;
+    statsMap?: Record<string, PaperStats>;
+    currentUserId?: string | null;
+    onRefreshStats?: (paperId: string) => void;
 };
 
 const DEFAULT_COVER =
@@ -50,9 +57,14 @@ export default function StudentSimulationPapers({
     onOpenPaper,
     loading = false,
     onRetry,
+    statsMap = {},
+    currentUserId = null,
+    onRefreshStats,
 }: Props) {
     const { isOnline } = useConnectivity();
     const isOffline = !isOnline;
+
+    const [commentsPaper, setCommentsPaper] = useState<{ id: string; title: string } | null>(null);
 
     return (
         <section className="mt-1 space-y-2">
@@ -184,6 +196,20 @@ export default function StudentSimulationPapers({
                                     </span>
                                 </div>
 
+                                {/* ── Social row — compact icons ── */}
+                                <div className="mt-3 pt-3 border-t border-slate-100 dark:border-white/5">
+                                    <PaperSocialRow
+                                        paperId={paper.id}
+                                        stats={statsMap[paper.id] ?? null}
+                                        currentUserId={currentUserId}
+                                        onRefreshStats={onRefreshStats}
+                                        onOpenComments={() =>
+                                            setCommentsPaper({ id: paper.id, title: paper.title })
+                                        }
+                                        variant="compact"
+                                    />
+                                </div>
+
                                 <div className="mt-3 flex items-center justify-between">
                                     <span className="text-[10px] text-slate-400 font-medium italic">
                                         Added {formatDistanceToNow(new Date(paper.created_at))} ago
@@ -242,6 +268,19 @@ export default function StudentSimulationPapers({
                     "Every simulation you complete brings you one step closer to exam success."
                 </p>
             </div>
+
+            {commentsPaper && (
+                <PaperCommentsModal
+                    paperId={commentsPaper.id}
+                    paperTitle={commentsPaper.title}
+                    currentUserId={currentUserId}
+                    onClose={() => {
+                        const pid = commentsPaper.id;
+                        setCommentsPaper(null);
+                        onRefreshStats?.(pid);
+                    }}
+                />
+            )}
         </section>
     );
 }

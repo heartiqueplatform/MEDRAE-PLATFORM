@@ -205,9 +205,10 @@ export default function StudentDashboard() {
     papers: simulationPapers,
     progress: simulationProgress,
     loading: simulationLoading,
+    statsMap: simulationStatsMap,
+    refreshStats: refreshSimulationStats,
     refresh: fetchSimulationPapers,
   } = useSimulationPapers(user?.id);
-
   // ─── Filter ───
   const [activeFilter, setActiveFilter] = useState<string | null>("all");
   const handleFilterChange = useCallback((filter: StudentFilter) => {
@@ -425,6 +426,9 @@ export default function StudentDashboard() {
           simulationLoading={simulationLoading}
           onRetryPapers={() => fetchSimulationPapers()}
           onOpenPaper={(id) => handleSmoothNavigate(`/simulation/${id}`)}
+          simulationStatsMap={simulationStatsMap}
+          simulationStatsRefresh={refreshSimulationStats}
+          currentUserId={user?.id ?? null}
         />
         <StudentCommunityCards />
 

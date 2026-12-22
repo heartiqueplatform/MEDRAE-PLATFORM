@@ -6,7 +6,7 @@ import {
     profileCacheKey,
     PROFILE_TTL_MS,
 } from "./constants";
-import type { SimulationPaper, ProfileRow } from "./types";
+import type { SimulationPaper, ProfileRow, PaperStats } from "./types";
 
 type Entry<T> = { data: T; fetchedAt: number };
 
@@ -70,4 +70,26 @@ export function clearPaperCache(uid: string): void {
     } catch {
         /* ignore */
     }
+}
+
+/* ── paper stats cache ──────────────────────────────────────── */
+
+function papersStatsCacheKey(uid: string): string {
+    return `sim_papers_stats_${uid}`;
+}
+
+export function readPapersStatsCache(
+    uid: string
+): Entry<Record<string, PaperStats>> | null {
+    return readEntry<Record<string, PaperStats>>(
+        papersStatsCacheKey(uid),
+        PAPERS_HARD_STALE_MS
+    );
+}
+
+export function writePapersStatsCache(
+    uid: string,
+    stats: Record<string, PaperStats>
+): void {
+    writeEntry(papersStatsCacheKey(uid), stats);
 }

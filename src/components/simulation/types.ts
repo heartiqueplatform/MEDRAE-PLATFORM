@@ -30,3 +30,15 @@ export type ProfileRow = {
 };
 
 export type UserRole = "student" | "tutor" | "staff";
+
+export type ReactionKind = "like" | "love" | "fire" | "clap" | "wow";
+
+export type PaperStats = {
+    paper_id: string;
+    like_count: number;
+    comment_count: number;
+    rating_avg: number;
+    rating_count: number;
+    my_reaction_kinds: ReactionKind[];
+    my_rating: number | null;
+};

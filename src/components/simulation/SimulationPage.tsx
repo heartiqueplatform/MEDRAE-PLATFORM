@@ -54,8 +54,7 @@ export default function SimulationPage() {
     const navigate = useNavigate();
     const home = useHomeRoute();
     const { user } = useAuth();
-    const { papers, profile, isPremium, loading, reload, markDone } = usePapers();
-
+    const { papers, profile, isPremium, loading, statsMap, refreshStats, reload, markDone } = usePapers();
     const [selectedPaper, setSelectedPaper] = useState<SimulationPaper | null>(null);
     const [isLaptop, setIsLaptop] = useState(true);
     const [showMobileBlock, setShowMobileBlock] = useState(false);
@@ -515,6 +514,9 @@ export default function SimulationPage() {
                 }}
                 resettingId={resettingId}
                 paperTitleCount={papers.length}
+                statsMap={statsMap}
+                currentUserId={user?.id ?? null}
+                onRefreshStats={refreshStats}
             />
         );
     }

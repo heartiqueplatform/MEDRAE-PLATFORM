@@ -10,10 +10,22 @@ import { ChatBubbleIcon } from "@/components/icons/ChatBubbleIcon";
 import { haptic } from "@/lib/haptics";
 import { useUnreadDMCount } from "@/components/chatroom/useUnreadDMCount";
 
-const loadFloatingChat = () => import("@/components/FloatingChat");
+/* ── lazy chunk with offline-safe preload ─────────────────── */
+const loadFloatingChat = () =>
+    import("@/components/FloatingChat").catch((err) => {
+        // Chunk not cached + offline → don't crash the tree.
+        console.warn("[FloatingChat] chunk load failed:", err);
+        throw err; // still let ErrorBoundary handle the *open* case
+    });
+
 const FloatingChat = lazy(loadFloatingChat);
 
-/* Routes where the chat FAB is hidden — those pages have their own add FAB. */
+/* Safe preload: never let a rejected import bubble as unhandled. */
+const preloadFloatingChat = () => {
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+    void loadFloatingChat().catch(() => { /* handled on open */ });
+};
+
 const HIDE_FAB_ROUTES = [
     "/survival-hub/housing",
     "/survival-hub/placements",
@@ -31,6 +43,10 @@ const softTap = () => {
     try { haptic(6); } catch { /* ignore */ }
 };
 
+function isOffline(): boolean {
+    return typeof navigator !== "undefined" && navigator.onLine === false;
+}
+
 class ChatErrorBoundary extends Component<
     { children: ReactNode; onRetry: () => void },
     { hasError: boolean }
@@ -47,20 +63,25 @@ class ChatErrorBoundary extends Component<
     }
     render() {
         if (this.state.hasError) {
+            const offline = isOffline();
             return (
                 <div className="flex h-full w-full flex-col items-center justify-center gap-3 rounded-2xl bg-white dark:bg-[#161b22] p-6 text-center">
                     <p className="text-sm font-bold text-slate-900 dark:text-white">
-                        Chat couldn't load
+                        {offline ? "You're offline" : "Chat couldn't load"}
                     </p>
                     <p className="text-[12px] text-slate-500 dark:text-slate-400">
-                        Check your connection and try again.
+                        {offline
+                            ? "Connect to the internet to open chat. It'll work once loaded."
+                            : "Check your connection and try again."}
                     </p>
                     <button
                         onClick={() => {
+                            if (isOffline()) return;
                             this.setState({ hasError: false });
                             this.props.onRetry();
                         }}
-                        className="h-9 px-4 rounded-full bg-blue-600 text-white text-[12px] font-bold active:scale-[0.97] transition-transform"
+                        disabled={offline}
+                        className="h-9 px-4 rounded-full bg-blue-600 text-white text-[12px] font-bold active:scale-[0.97] transition-transform disabled:opacity-40 disabled:cursor-not-allowed"
                         style={{ touchAction: "manipulation" }}
                     >
                         Try again
@@ -152,7 +173,7 @@ export function FloatingChatButton({ userId }: FloatingChatButtonProps) {
         softTap();
         setIsOpen(true);
         dispatchChatVisibility(true);
-        void loadFloatingChat();
+        preloadFloatingChat();
     }, []);
 
     const handleClose = useCallback(() => {
@@ -164,17 +185,20 @@ export function FloatingChatButton({ userId }: FloatingChatButtonProps) {
         }, 400);
     }, []);
 
+    // Idle preload — never fire when offline (chunk can't be fetched anyway).
     useEffect(() => {
         if (typeof window === "undefined") return;
+        if (isOffline()) return;
+
         const w = window as unknown as {
             requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
             cancelIdleCallback?: (id: number) => void;
         };
         if (typeof w.requestIdleCallback === "function") {
-            const id = w.requestIdleCallback(() => void loadFloatingChat(), { timeout: 3000 });
+            const id = w.requestIdleCallback(() => preloadFloatingChat(), { timeout: 3000 });
             return () => w.cancelIdleCallback?.(id);
         }
-        const t = window.setTimeout(() => void loadFloatingChat(), 2000);
+        const t = window.setTimeout(() => preloadFloatingChat(), 2000);
         return () => window.clearTimeout(t);
     }, []);
 
@@ -193,7 +217,7 @@ export function FloatingChatButton({ userId }: FloatingChatButtonProps) {
         const onOpenDM = () => {
             setIsOpen(true);
             dispatchChatVisibility(true);
-            void loadFloatingChat();
+            preloadFloatingChat();
         };
         window.addEventListener("open-dm-user", onOpenDM);
         return () => window.removeEventListener("open-dm-user", onOpenDM);
@@ -206,8 +230,8 @@ export function FloatingChatButton({ userId }: FloatingChatButtonProps) {
             {!shouldHideFab && (
                 <button
                     onClick={handleOpen}
-                    onPointerEnter={() => void loadFloatingChat()}
-                    onTouchStart={() => void loadFloatingChat()}
+                    onPointerEnter={preloadFloatingChat}
+                    onTouchStart={preloadFloatingChat}
                     aria-label={
                         unreadCount > 0
                             ? `Open chat (${unreadCount} unread)`
@@ -276,7 +300,7 @@ export function FloatingChatButton({ userId }: FloatingChatButtonProps) {
                         "opacity-100 pointer-events-auto"
                     )}
                 >
-                    <ChatErrorBoundary onRetry={() => void loadFloatingChat()}>
+                    <ChatErrorBoundary onRetry={() => preloadFloatingChat()}>
                         <Suspense fallback={<ChatLoadingSkeleton />}>
                             <FloatingChat
                                 currentUserId={userId}
