@@ -13,7 +13,7 @@ import "@fontsource/poppins/700.css";
 import "@fontsource/poppins/800.css";
 import { HelmetProvider } from "react-helmet-async";
 
-const APP_VERSION = "2.0.2";
+const APP_VERSION = "2.0.221";
 
 const CACHE_NAMES = {
     static: `medrae-static-${APP_VERSION}`,
