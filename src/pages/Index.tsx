@@ -5,6 +5,7 @@ import {
   GraduationCap, Stethoscope, Users, ArrowRight, Coins,
   CheckCircle, Star, Shield, Briefcase,
 } from "lucide-react";
+
 const ROLES = [
   {
     id: "student",
@@ -208,12 +209,33 @@ export default function Index() {
         }
         .spot:hover::before { opacity: 1; }
 
+        /* ── Sophisticated background transitions ─────────────── */
+        .slide {
+          position: absolute;
+          inset: 0;
+          background-size: cover;
+          background-position: center;
+          opacity: 0;
+          transition: opacity 2400ms cubic-bezier(.45,.05,.25,1);
+          will-change: opacity, transform;
+        }
+        .slide.is-active { opacity: 1; }
+
+        .slide-base {
+          position: absolute;
+          inset: 0;
+          background: #0e0b09;
+        }
+
         @media (prefers-reduced-motion: reduce) {
           .kb-a, .kb-b, .blob, .accent-grad, .rise { animation: none !important; }
+          .slide { transition: opacity 600ms ease; }
         }
       `}</style>
 
+      {/* ── Background stack ─────────────────────────────────── */}
       <div className="fixed inset-0 z-0 overflow-hidden">
+        <div className="slide-base" />
 
         <div
           className="absolute -inset-6 will-change-transform"
@@ -225,13 +247,8 @@ export default function Index() {
           {SLIDESHOW.map((img, i) => (
             <div
               key={i}
-              className={`absolute inset-0 bg-cover bg-center will-change-transform ${i % 2 === 0 ? "kb-a" : "kb-b"
-                }`}
-              style={{
-                backgroundImage: `url('${img}')`,
-                opacity: i === slideIdx ? 1 : 0,
-                transition: "opacity 1800ms cubic-bezier(.4,0,.2,1)",
-              }}
+              className={`slide ${i % 2 === 0 ? "kb-a" : "kb-b"} ${i === slideIdx ? "is-active" : ""}`}
+              style={{ backgroundImage: `url('${img}')` }}
             />
           ))}
         </div>
@@ -254,155 +271,144 @@ export default function Index() {
         <div className="absolute inset-0 pointer-events-none grain" />
       </div>
 
-      <main className="relative z-10 w-full max-w-4xl mx-auto px-5 md:px-8 py-10 md:py-14">
-
-        {/* BRAND */}
-        <div className="flex items-center mb-10 md:mb-14 rise" style={{ animationDelay: "0.05s" }}>
-          <div className="flex items-center gap-3.5 md:gap-4">
-            <img
-              src="/pwa-192x192.jpeg"
-              alt="Medrae"
-              className="h-12 w-12 md:h-16 md:w-16 rounded-2xl"
-            />
-            <div>
-              <p className="text-2xl md:text-3xl font-black tracking-tight leading-none">
-                <span className="text-red-500">MEDRAE</span>{" "}
-                <span className="text-white">NURSING</span>
-              </p>
-              <p className="mt-1.5 text-[10px] md:text-[11px] font-bold uppercase tracking-[0.28em] text-stone-400">
-                Kenya Nursing Network
-              </p>
+      {/* ── Main content — centered 672px column on desktop ──── */}
+      <main className="relative z-10 w-full px-5 md:px-8 py-10 md:py-14 flex flex-col items-center">
+        <div className="w-full max-w-2xl">
+          {/* BRAND */}
+          <div className="flex items-center mb-10 md:mb-14 rise" style={{ animationDelay: "0.05s" }}>
+            <div className="flex items-center gap-3.5 md:gap-4">
+              <img
+                src="/pwa-192x192.jpeg"
+                alt="Medrae"
+                className="h-12 w-12 md:h-16 md:w-16 rounded-2xl"
+              />
+              <div>
+                <p className="text-2xl md:text-3xl font-black tracking-tight leading-none">
+                  <span className="text-red-500">MEDRAE</span>{" "}
+                  <span className="text-white">NURSING</span>
+                </p>
+                <p className="mt-1.5 text-[10px] md:text-[11px] font-bold uppercase tracking-[0.28em] text-stone-400">
+                  Kenya Nursing Network
+                </p>
+              </div>
             </div>
           </div>
-        </div>
 
-        {/* HERO */}
-        <div className="max-w-3xl mb-10 md:mb-12">
-          <h1
-            className="text-[32px] sm:text-4xl lg:text-5xl font-bold tracking-[-0.03em] leading-[1.05] text-white rise"
-            style={{ animationDelay: "0.15s" }}
+          {/* HERO */}
+          <div className="mb-10 md:mb-12 rise" style={{ animationDelay: "0.15s" }}>
+            <h1 className="text-[32px] sm:text-4xl lg:text-5xl font-bold tracking-[-0.03em] leading-[1.05] text-white">
+              Everything a Kenyan
+              <br />
+              <span className="accent-grad">nurse needs to succeed.</span>
+            </h1>
+
+            <p className="mt-4 text-[14px] md:text-[16px] italic font-semibold text-stone-300 leading-[1.7]">
+              We learn with love. We care with heart.
+            </p>
+
+            <p className="mt-2.5 text-[13.5px] md:text-[15px] text-stone-400 max-w-xl leading-relaxed">
+              From nursing school to NCK licensure to CPD, one platform, one place.
+            </p>
+          </div>
+
+          {/* TRUST STRIP */}
+          <div
+            className="flex flex-wrap items-center gap-x-5 gap-y-2 mb-8 md:mb-10 text-[11px] md:text-[12px] text-stone-300 rise"
+            style={{ animationDelay: "0.55s" }}
           >
-            Everything a Kenyan
-            <br />
-            <span className="accent-grad">nurse needs to succeed.</span>
-          </h1>
+            <span className="inline-flex items-center gap-1.5">
+              <CheckCircle className="w-3.5 h-3.5 text-emerald-400" />
+              Trusted by 2K+ nurses
+            </span>
+            <span className="hidden sm:inline text-stone-600">·</span>
+            <span className="inline-flex items-center gap-1.5">
+              <Shield className="w-3.5 h-3.5 text-amber-400" />
+              NCK aligned
+            </span>
+            <span className="hidden sm:inline text-stone-600">·</span>
+            <span className="inline-flex items-center gap-1.5">
+              <Star className="w-3.5 h-3.5 text-amber-400 fill-amber-400" />
+              4.8 rating
+            </span>
+          </div>
 
-          <p
-            className="mt-4 text-[14px] md:text-[16px] italic font-semibold text-stone-300 leading-[1.7] rise"
-            style={{ animationDelay: "0.30s" }}
-          >
-            We learn with love. We care with heart.
-          </p>
+          {/* SMART ROWS */}
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-stone-500 mb-3 rise"
+              style={{ animationDelay: "0.65s" }}>
+              Choose your path
+            </p>
 
-          <p
-            className="mt-2.5 text-[13.5px] md:text-[15px] text-stone-400 max-w-xl leading-relaxed rise"
-            style={{ animationDelay: "0.40s" }}
-          >
-            From nursing school to NCK licensure to CPD, one platform, one place.
-          </p>
-        </div>
-
-        {/* TRUST STRIP */}
-        <div
-          className="flex flex-wrap items-center gap-x-5 gap-y-2 mb-8 md:mb-10 text-[11px] md:text-[12px] text-stone-300 rise"
-          style={{ animationDelay: "0.55s" }}
-        >
-          <span className="inline-flex items-center gap-1.5">
-            <CheckCircle className="w-3.5 h-3.5 text-emerald-400" />
-            Trusted by 2K+ nurses
-          </span>
-          <span className="hidden sm:inline text-stone-600">·</span>
-          <span className="inline-flex items-center gap-1.5">
-            <Shield className="w-3.5 h-3.5 text-amber-400" />
-            NCK aligned
-          </span>
-          <span className="hidden sm:inline text-stone-600">·</span>
-          <span className="inline-flex items-center gap-1.5">
-            <Star className="w-3.5 h-3.5 text-amber-400 fill-amber-400" />
-            4.8 rating
-          </span>
-        </div>
-
-        {/* SMART ROWS */}
-        <div>
-          <p
-            className="text-[10px] font-bold uppercase tracking-[0.2em] text-stone-500 mb-3 rise"
-            style={{ animationDelay: "0.65s" }}
-          >
-            Choose your path
-          </p>
-
-          <div className="flex flex-col gap-2 max-w-2xl">
-            {ROLES.map(
-              ({ id, Icon, title, meta, desc, accent, accentBg, rowBg }, i) => (
-                <button
-                  key={id}
-                  onClick={() => pick(id)}
-                  onMouseMove={onRowMove}
-                  className={`group w-full text-left rounded-2xl rise spot
+            <div className="flex flex-col gap-2">
+              {ROLES.map(
+                ({ id, Icon, title, meta, desc, accent, accentBg, rowBg }, i) => (
+                  <button
+                    key={id}
+                    onClick={() => pick(id)}
+                    onMouseMove={onRowMove}
+                    className={`group w-full text-left rounded-2xl rise spot
                               ${rowBg}
                               px-3.5 py-3 md:px-4 md:py-3.5
                               flex items-center gap-3 md:gap-4
                               transition-colors duration-300
                               active:scale-[0.99]`}
-                  style={{
-                    touchAction: "manipulation",
-                    animationDelay: `${0.75 + i * 0.06}s`,
-                  }}
-                >
-                  {/* Icon chip */}
-                  <div
-                    className={`shrink-0 w-10 h-10 md:w-11 md:h-11 rounded-xl
+                    style={{
+                      touchAction: "manipulation",
+                      animationDelay: `${0.75 + i * 0.06}s`,
+                    }}
+                  >
+                    <div
+                      className={`shrink-0 w-10 h-10 md:w-11 md:h-11 rounded-xl
                                 ${accentBg}
                                 flex items-center justify-center
                                 transition-transform duration-500
                                 group-hover:scale-105 group-hover:-rotate-3`}
-                  >
-                    <Icon className={`w-4.5 h-4.5 md:w-5 md:h-5 ${accent}`} strokeWidth={2.2} />
-                  </div>
-
-                  {/* Text */}
-                  <div className="relative z-10 min-w-0 flex-1">
-                    <div className="flex items-baseline gap-2 flex-wrap">
-                      <p className="text-[14px] md:text-[15px] font-bold leading-tight text-white">
-                        {title}
-                      </p>
-                      <span className="text-[9.5px] md:text-[10px] font-bold uppercase tracking-wider text-stone-400/90">
-                        {meta}
-                      </span>
+                    >
+                      <Icon className={`w-4.5 h-4.5 md:w-5 md:h-5 ${accent}`} strokeWidth={2.2} />
                     </div>
-                    <p className="text-[12px] md:text-[12.5px] text-stone-300/85 leading-snug mt-0.5 truncate">
-                      {desc}
-                    </p>
-                  </div>
 
-                  {/* Chevron */}
-                  <ArrowRight className="shrink-0 w-4 h-4 text-stone-400
+                    <div className="relative z-10 min-w-0 flex-1">
+                      <div className="flex items-baseline gap-2 flex-wrap">
+                        <p className="text-[14px] md:text-[15px] font-bold leading-tight text-white">
+                          {title}
+                        </p>
+                        <span className="text-[9.5px] md:text-[10px] font-bold uppercase tracking-wider text-stone-400/90">
+                          {meta}
+                        </span>
+                      </div>
+                      <p className="text-[12px] md:text-[12.5px] text-stone-300/85 leading-snug mt-0.5 truncate">
+                        {desc}
+                      </p>
+                    </div>
+
+                    <ArrowRight className="shrink-0 w-4 h-4 text-stone-400
                                          group-hover:text-white
                                          group-hover:translate-x-0.5
                                          transition-all duration-300" />
-                </button>
-              )
-            )}
+                  </button>
+                )
+              )}
+            </div>
+          </div>
+
+          {/* FOOTNOTE */}
+          <div className="mt-10 md:mt-14 space-y-2.5 rise" style={{ animationDelay: "1.15s" }}>
+            <p className="text-[12px] md:text-[13px] italic font-semibold text-stone-400">
+              Care begins with love.
+            </p>
+            <p className="text-[12px] md:text-[13px] text-stone-400">
+              Already have an account?{" "}
+              <button
+                onClick={() => nav("/login")}
+                className="text-amber-400 font-bold hover:underline"
+              >
+                Sign in
+              </button>
+            </p>
           </div>
         </div>
-
-        {/* FOOTNOTE */}
-        <div className="mt-10 md:mt-14 space-y-2.5 rise" style={{ animationDelay: "1.15s" }}>
-          <p className="text-[12px] md:text-[13px] italic font-semibold text-stone-400">
-            Care begins with love.
-          </p>
-          <p className="text-[12px] md:text-[13px] text-stone-400">
-            Already have an account?{" "}
-            <button
-              onClick={() => nav("/login")}
-              className="text-amber-400 font-bold hover:underline"
-            >
-              Sign in
-            </button>
-          </p>
-        </div>
       </main>
+
       {/* SLIDESHOW DOTS */}
       <div className="fixed bottom-5 right-5 z-20 flex items-center gap-2
                       px-3 py-2 rounded-full
