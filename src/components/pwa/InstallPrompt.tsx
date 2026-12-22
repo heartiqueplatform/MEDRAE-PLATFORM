@@ -23,6 +23,7 @@ import { CenteredModal } from "@/components/ui/CenteredModal";
    - Not on the first page they land on
    - Not during exam / simulation / quiz / challenge / assessment
    - Not if installed
+   - Not inside a wrapped APK / TWA / Capacitor / Cordova / WebView
    - Not within 3 days of "Not now"
    ============================================================ */
 
@@ -57,11 +58,57 @@ function detectPlatform(): Platform {
 
 function isStandalone(): boolean {
     if (typeof window === "undefined") return false;
-    return (
-        window.matchMedia("(display-mode: standalone)").matches ||
-        (window.navigator as any).standalone === true ||
-        document.referrer.startsWith("android-app://")
-    );
+    try {
+        return (
+            window.matchMedia("(display-mode: standalone)").matches ||
+            window.matchMedia("(display-mode: fullscreen)").matches ||
+            window.matchMedia("(display-mode: minimal-ui)").matches ||
+            (window.navigator as any).standalone === true ||
+            document.referrer.startsWith("android-app://")
+        );
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * Detects contexts where the app is ALREADY installed / wrapped,
+ * even after a cache clear (which wipes localStorage).
+ * Covers:
+ *   - Android Trusted Web Activity (Play Store APK)
+ *   - iOS home-screen web app
+ *   - Capacitor / Cordova native shell
+ *   - Android WebView embedded in another app
+ */
+function isWrappedOrInstalledContext(): boolean {
+    if (typeof window === "undefined") return false;
+    try {
+        // 1. TWA / Play Store APK referrer
+        if (document.referrer.startsWith("android-app://")) return true;
+
+        // 2. iOS standalone
+        if ((window.navigator as any).standalone === true) return true;
+
+        // 3. Capacitor / Cordova bridges
+        const w = window as any;
+        if (w.Capacitor?.isNativePlatform?.()) return true;
+        if (w.cordova) return true;
+
+        // 4. Android WebView UA marker: "Android ... ; wv)"
+        const ua = navigator.userAgent || "";
+        if (/\bwv\b/i.test(ua)) return true;
+
+        // 5. Explicit TWA query param
+        if (document.location?.search?.includes("twa=1")) return true;
+
+        // 6. TWA-specific referrer host
+        if (document.referrer.includes("android-app://com.android.chrome") ||
+            document.referrer.includes("android-app://com.google.android")) return true;
+
+        return false;
+    } catch {
+        return false;
+    }
 }
 
 function isInCriticalFlow(): boolean {
@@ -79,6 +126,7 @@ function isInCriticalFlow(): boolean {
 function canShowPrompt(): boolean {
     try {
         if (isStandalone()) return false;
+        if (isWrappedOrInstalledContext()) return false;
         if (localStorage.getItem(STORAGE_KEYS.installed) === "1") return false;
         if (isInCriticalFlow()) return false;
 
@@ -136,6 +184,23 @@ export default function InstallPrompt() {
     const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
     const [installing, setInstalling] = useState(false);
 
+    /* ---- Early bail-out for installed/wrapped contexts ---- */
+    useEffect(() => {
+        if (typeof window === "undefined") return;
+
+        if (isStandalone() || isWrappedOrInstalledContext()) {
+            try {
+                localStorage.setItem(STORAGE_KEYS.installed, "1");
+            } catch {
+                /* ignore */
+            }
+            setPlatform("other");
+            return;
+        }
+
+        setPlatform(detectPlatform());
+    }, []);
+
     /* ---- Capture native install prompt ---- */
     useEffect(() => {
         const handler = (e: Event) => {
@@ -154,7 +219,9 @@ export default function InstallPrompt() {
         const handler = () => {
             try {
                 localStorage.setItem(STORAGE_KEYS.installed, "1");
-            } catch { }
+            } catch {
+                /* ignore */
+            }
             setOpen(false);
             toast.success("Medrae installed", {
                 description: "You can now open it from your home screen.",
@@ -166,7 +233,7 @@ export default function InstallPrompt() {
 
     /* ---- Show only after engaged time ---- */
     useEffect(() => {
-        setPlatform(detectPlatform());
+        if (platform === "other") return;
 
         let activeMs = 0;
         let lastTick = Date.now();
@@ -201,7 +268,9 @@ export default function InstallPrompt() {
             setOpen(true);
             try {
                 sessionStorage.setItem(STORAGE_KEYS.sessionSeen, "1");
-            } catch { }
+            } catch {
+                /* ignore */
+            }
         };
 
         intervalId = setInterval(tick, 2000);
@@ -209,7 +278,7 @@ export default function InstallPrompt() {
         return () => {
             if (intervalId) clearInterval(intervalId);
         };
-    }, []);
+    }, [platform]);
 
     /* ---- Dismiss (3-day cooldown) ---- */
     const dismiss = useCallback(() => {
@@ -218,7 +287,9 @@ export default function InstallPrompt() {
                 STORAGE_KEYS.dismissedUntil,
                 String(Date.now() + CONFIG.dismissDays * 24 * 60 * 60 * 1000)
             );
-        } catch { }
+        } catch {
+            /* ignore */
+        }
         setOpen(false);
     }, []);
 
@@ -231,7 +302,9 @@ export default function InstallPrompt() {
                 if (choice.outcome === "accepted") {
                     try {
                         localStorage.setItem(STORAGE_KEYS.installed, "1");
-                    } catch { }
+                    } catch {
+                        /* ignore */
+                    }
                     setOpen(false);
                 } else {
                     dismiss();

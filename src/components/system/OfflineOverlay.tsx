@@ -3,9 +3,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { WifiOff, Wifi, Check } from "lucide-react";
+import { Wifi, Check } from "lucide-react";
 import { useConnectivity } from "@/context/ConnectivityContext";
-import { playSound } from "@/lib/soundManager";
 import OfflineLottie from "@/components/OfflineLottie";
 
 const vibrate = (pattern: number | number[] = 20) => {
@@ -14,48 +13,77 @@ const vibrate = (pattern: number | number[] = 20) => {
     }
 };
 const tap = () => vibrate(15);
+
 const DISMISSED_KEY = "offline_overlay_dismissed";
-const SHOW_DELAY_MS = 900; // don't flash the overlay on transient blips
+const SHOW_DELAY_MS = 900; // don't flash on transient blips
 
 export function OfflineOverlay() {
     const { isOnline, recheck } = useConnectivity();
 
     const [open, setOpen] = useState(false);
-    const [showRecovered, setShowRecovered] = useState(false);
     const [mounted, setMounted] = useState(false);
-    const wasOfflineRef = useRef(false);
+
+    /**
+     * Was the user offline when this session first mounted?
+     * - `null`  → not yet determined (first render)
+     * - `true`  → cold‑opened offline → full overlay allowed
+     * - `false` → started online → NEVER show the full overlay this session;
+     *             mid‑session losses are handled by <OfflineBanner />
+     */
+    const startedOfflineRef = useRef<boolean | null>(null);
     const showTimerRef = useRef<number | null>(null);
 
-    useEffect(() => { setMounted(true); }, []);
-
     useEffect(() => {
-        if (!isOnline) {
-            // Delay the overlay. If we flip back online within the delay,
-            // the user never sees it. This kills the flash on slow networks.
+        setMounted(true);
+    }, []);
+
+    /* ---- Snapshot initial connectivity exactly once ---- */
+    useEffect(() => {
+        if (!mounted) return;
+        if (startedOfflineRef.current === null) {
+            startedOfflineRef.current = !isOnline;
+        }
+    }, [mounted, isOnline]);
+
+    /* ---- Decide whether to show the blocking overlay ---- */
+    useEffect(() => {
+        if (!mounted) return;
+
+        // Determine session-start state if not yet set.
+        if (startedOfflineRef.current === null) {
+            startedOfflineRef.current = !isOnline;
+        }
+
+        const startedOffline = startedOfflineRef.current === true;
+
+        if (!isOnline && startedOffline) {
+            // Cold-opened offline. Give a short grace period so a quick
+            // reconnect during boot doesn't flash the overlay.
             if (showTimerRef.current !== null) window.clearTimeout(showTimerRef.current);
             showTimerRef.current = window.setTimeout(() => {
                 const dismissed =
                     typeof sessionStorage !== "undefined" &&
                     sessionStorage.getItem(DISMISSED_KEY) === "1";
                 if (!dismissed) setOpen(true);
-                wasOfflineRef.current = true;
             }, SHOW_DELAY_MS);
-        } else {
-            if (showTimerRef.current !== null) {
-                window.clearTimeout(showTimerRef.current);
-                showTimerRef.current = null;
-            }
-            setOpen(false);
-            if (wasOfflineRef.current) {
-                setShowRecovered(true);
-                vibrate([10, 40, 10]);
-                try { sessionStorage.removeItem(DISMISSED_KEY); } catch { /* silent */ }
-                const t = window.setTimeout(() => setShowRecovered(false), 3000);
-                wasOfflineRef.current = false;
-                return () => window.clearTimeout(t);
-            }
+            return;
         }
-    }, [isOnline]);
+
+        // If we got here:
+        //   • started online (any subsequent offline is banner-only), OR
+        //   • back online after a cold-offline boot
+        if (showTimerRef.current !== null) {
+            window.clearTimeout(showTimerRef.current);
+            showTimerRef.current = null;
+        }
+
+        if (isOnline && open) {
+            // Connection came back while the overlay was up — auto-dismiss.
+            setOpen(false);
+            vibrate([10, 40, 10]);
+            try { sessionStorage.removeItem(DISMISSED_KEY); } catch { /* silent */ }
+        }
+    }, [isOnline, mounted, open]);
 
     useEffect(() => () => {
         if (showTimerRef.current !== null) window.clearTimeout(showTimerRef.current);
@@ -69,27 +97,8 @@ export function OfflineOverlay() {
 
     const handleRetry = async () => {
         tap();
-        // Re-probe in place instead of a full reload — keeps state, faster on 3G.
         await recheck();
     };
-
-    if (showRecovered && isOnline && mounted) {
-        return createPortal(
-            <div className="fixed top-3 inset-x-0 z-[2147483647] px-3 pointer-events-none flex justify-center">
-                <div
-                    className="pointer-events-auto rounded-full px-2.5 py-1 bg-emerald-50 dark:bg-emerald-400/10 flex items-center gap-1.5"
-                    role="status"
-                    aria-live="polite"
-                >
-                    <Wifi className="h-3 w-3 text-emerald-600 dark:text-emerald-400 shrink-0" strokeWidth={2.4} />
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
-                        Online
-                    </span>
-                </div>
-            </div>,
-            document.body
-        );
-    }
 
     if (!open || !mounted) return null;
 
@@ -114,7 +123,7 @@ export function OfflineOverlay() {
                         <p id="offline-desc" className="text-sm sm:text-base text-slate-500 dark:text-slate-400 leading-relaxed">
                             <span className="font-bold text-red-600 dark:text-red-500">Medrae</span>{" "}
                             <span className="font-bold text-slate-900 dark:text-white">Nursing</span>{" "}
-                            works best when connected. No internet connection detected — you can still browse what's already loaded. New content will sync once you're back online.
+                            needs a connection to load. You can continue offline to browse what's already cached, or retry once you're back on Wi‑Fi or mobile data.
                         </p>
                     </div>
 
