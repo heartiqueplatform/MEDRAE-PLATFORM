@@ -3,7 +3,7 @@ import { useEffect, useState, useRef } from "react";
 import { Lottie } from "lottie-react";
 import loaderAnimation from "@/assets/lottie/loader.json";
 
-const BRAND = "MEDRAE NURSING";
+const BRAND = "Medrae Nursing";
 
 const TAGLINES = [
   // --- Identity ---
