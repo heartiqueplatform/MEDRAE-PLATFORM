@@ -590,7 +590,7 @@ export function HolidayPartyRibbon({
                 <div className="holiday-msg-in text-center w-full">
                     <div
                         className={`holiday-msg-pill inline-flex items-center justify-center gap-2
-                        px-4 py-2 rounded-full
+                        px-4 py-2 rounded-sm
                         text-white text-[13px] sm:text-[14px]
                         font-semibold tracking-wide
                         shadow-[0_10px_30px_-10px_rgba(0,0,0,0.5)]
@@ -599,7 +599,9 @@ export function HolidayPartyRibbon({
                         style={{ backgroundSize: "300% 100%" }}
                     >
                         <span className="text-[15px] shrink-0">{day.emoji}</span>
-                        <span className="truncate">{day.message}</span>
+                        <span className="min-w-0 whitespace-normal break-words text-center leading-snug">
+                            {day.message}
+                        </span>
                     </div>
                 </div>
             </div>

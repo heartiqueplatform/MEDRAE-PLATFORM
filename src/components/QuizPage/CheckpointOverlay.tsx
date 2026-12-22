@@ -11,7 +11,8 @@ import {
 import confetti from "canvas-confetti";
 import { playSound } from "@/lib/soundManager";
 import { CenteredModal } from "@/components/ui/CenteredModal";
-
+import { Lottie } from "lottie-react";
+import checkpointAnimation from "@/assets/lottie/Cat_playing_animation.json";
 /* ------------------------------------------------------------------ */
 /*  Tap helper                                                        */
 /* ------------------------------------------------------------------ */
@@ -366,6 +367,16 @@ export function CheckpointOverlay({
                     maxWidthClass="max-w-md"
                 >
                     <div className="px-4 pt-2 pb-4 space-y-4">
+
+                        <div className="flex items-center justify-center mx-auto w-[min(340px,84vw)] h-[min(340px,84vw)]">
+                            <Lottie
+                                src={checkpointAnimation}
+                                loop
+                                autoplay
+                                rendererSettings={{ preserveAspectRatio: "xMidYMid meet" }}
+                                style={{ width: "100%", height: "100%" }}
+                            />
+                        </div>
                         <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed text-center">
                             Your last {checkpointOverlay?.total ?? 10} answers have been saved.
                         </p>

@@ -1,5 +1,7 @@
 "use client";
 import { useEffect, useState, useRef } from "react";
+import { Lottie } from "lottie-react";
+import loaderAnimation from "@/assets/lottie/loader.json";
 
 const BRAND = "MEDRAE NURSING";
 
@@ -58,7 +60,6 @@ function shuffle<T>(arr: T[]): T[] {
 }
 
 export function GlobalLoader() {
-  const [theme, setTheme] = useState<"light" | "dark">("light");
   const [phase, setPhase] = useState<Phase>("typing-brand");
 
   const [displayedBrand, setDisplayedBrand] = useState("");
@@ -71,14 +72,6 @@ export function GlobalLoader() {
     shuffledRef.current = shuffle(TAGLINES);
   }
   const SEQUENCE = shuffledRef.current;
-
-  /* ---------- Theme ---------- */
-  useEffect(() => {
-    const savedTheme = localStorage.getItem("theme");
-    if (savedTheme === "dark" || savedTheme === "light") {
-      setTheme(savedTheme);
-    }
-  }, []);
 
   /* ---------- Phase 1: type brand ---------- */
   useEffect(() => {
@@ -176,26 +169,25 @@ export function GlobalLoader() {
     };
   }, [phase, taglineIndex, SEQUENCE]);
 
-  const borderColors =
-    theme === "dark"
-      ? "border-t-red-500 border-r-yellow-500 border-b-green-500 border-l-blue-500"
-      : "border-t-red-400 border-r-yellow-400 border-b-green-400 border-l-blue-400";
-
   const currentGradient =
     TAGLINE_GRADIENTS[taglineIndex % TAGLINE_GRADIENTS.length];
 
   return (
-    <div className="relative flex flex-col items-center justify-center min-h-screen w-full gap-6 overflow-hidden bg-transparent">
-      {/* Spinning Loader */}
-      <div className="relative flex items-center justify-center h-24 w-24">
-        <div
-          className={`animate-spin rounded-full h-24 w-24 ${borderColors} border-8`}
+    <div className="relative flex flex-col items-center justify-center min-h-screen w-full gap-2 overflow-hidden bg-transparent">
+      {/* Lottie Loader */}
+      <div className="relative flex items-center justify-center w-[min(640px,96vw)] h-[min(640px,96vw)] overflow-visible">
+        <Lottie
+          src={loaderAnimation}
+          loop
+          autoplay
+          rendererSettings={{ preserveAspectRatio: "xMidYMid meet" }}
+          style={{ width: "130%", height: "130%" }}
         />
       </div>
 
       {/* === PHASE 1–3: BRAND === */}
       {phase !== "taglines" && (
-        <h1 className="text-xl md:text-2xl font-extrabold bg-gradient-to-r from-blue-500 via-purple-500 to-pink-500 bg-clip-text text-transparent tracking-widest min-h-[1.2em]">
+        <h1 className="text-sm md:text-sm font-extrabold bg-gradient-to-r from-blue-500 via-purple-500 to-pink-500 bg-clip-text text-transparent tracking-widest min-h-[1.2em]">
           {displayedBrand}
           <span className="animate-blink text-gray-900 dark:text-white">|</span>
         </h1>

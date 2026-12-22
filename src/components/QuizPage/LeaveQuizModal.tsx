@@ -17,7 +17,8 @@ import { CenteredModal } from "@/components/ui/CenteredModal";
 import { playSound } from "@/lib/soundManager";
 import { useReferral } from "./useReferral";
 import { useQuizEngagement, type ReactionType } from "@/hooks/useQuizEngagement";
-
+import { Lottie } from "lottie-react";
+import leavingAnimation from "@/assets/lottie/Cat_feeling_loved.json";
 interface LeaveQuizModalProps {
     open: boolean;
     onClose: () => void;
@@ -167,15 +168,24 @@ export function LeaveQuizModal({
             <div className="relative px-4 pb-4 pt-1 space-y-4">
                 {/* ── Leaving overlay — covers the whole modal so the user
                        sees a spinner until the next page is mounted ─── */}
+
                 {leaving && (
                     <div
                         className="absolute inset-0 z-20 -mx-4 -mb-4 rounded-b-2xl
-                                   bg-white/85 dark:bg-[#0d1117]/85 backdrop-blur-sm
-                                   flex flex-col items-center justify-center gap-3"
+                   bg-white/85 dark:bg-[#0d1117]/85 backdrop-blur-sm
+                   flex flex-col items-center justify-center gap-3"
                         aria-live="polite"
                         aria-busy="true"
                     >
-                        <Loader2 className="h-7 w-7 text-blue-600 dark:text-blue-400 animate-spin" />
+                        <div className="flex items-center justify-center w-[min(260px,70vw)] h-[min(260px,70vw)]">
+                            <Lottie
+                                src={leavingAnimation}
+                                loop
+                                autoplay
+                                rendererSettings={{ preserveAspectRatio: "xMidYMid meet" }}
+                                style={{ width: "100%", height: "100%" }}
+                            />
+                        </div>
                         <p className="text-[12px] font-bold text-slate-700 dark:text-slate-200">
                             Taking you back…
                         </p>
@@ -187,9 +197,14 @@ export function LeaveQuizModal({
 
                 {/* ── Header ─────────────────────────────────────── */}
                 <div className="text-center space-y-2">
-                    <div className="h-14 w-14 rounded-full bg-teal-50 dark:bg-teal-400/10
-                                    flex items-center justify-center mx-auto">
-                        <Timer className="h-6 w-6 text-teal-600 dark:text-teal-400" />
+                    <div className="flex items-center justify-center mx-auto w-[min(260px,70vw)] h-[min(260px,70vw)]">
+                        <Lottie
+                            src={leavingAnimation}
+                            loop
+                            autoplay
+                            rendererSettings={{ preserveAspectRatio: "xMidYMid meet" }}
+                            style={{ width: "100%", height: "100%" }}
+                        />
                     </div>
                     <p className="text-[13px] font-bold text-slate-900 dark:text-white">
                         Serious nurses finish what they start.
