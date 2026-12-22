@@ -11,6 +11,7 @@ import { useNavigate } from "react-router-dom";
 import { UserProfileModal } from "@/components/UserProfileModal";
 import { useToast } from "@/components/ui/use-toast";
 import OfflineLottie from "@/components/OfflineLottie";
+import { pushTriviaWidget } from "@/lib/widgetBridge";
 
 import type { TriviaQuestion, TopStudent, ReactionType } from "./types";
 import { CACHE_DURATION, REACTION_DEBOUNCE } from "./types";
@@ -425,6 +426,49 @@ export const DailyTriviaCard = () => {
     useEffect(() => {
         cleanOldTriviaCache(today);
     }, [today]);
+
+    // ── Push trivia status to home-screen widget ────────────
+    useEffect(() => {
+        if (loading) return;
+
+        const todayKey = `trivia_widget_${today}`;
+        const lastPushed = localStorage.getItem(todayKey);
+
+        let title = "Daily MindRush";
+        let body = `${questions.length} questions ready`;
+        let sub = "Tap to play";
+
+        if (attemptedToday && savedScore) {
+            const pct = Math.round(
+                (savedScore.correct_answers / savedScore.total_questions) * 100
+            );
+            title = "✓ Completed today";
+            body = `${savedScore.correct_answers}/${savedScore.total_questions}  (${pct}%)`;
+            sub = "Come back tomorrow";
+        } else if (questions.length === 0) {
+            title = "Daily MindRush";
+            body = "Loading…";
+            sub = "";
+        } else if (started) {
+            title = "In progress";
+            body = `Q ${currentIndex + 1}/${questions.length}`;
+            sub = "Keep going!";
+        }
+
+        const payload = JSON.stringify({ title, body, sub });
+        if (lastPushed !== payload) {
+            localStorage.setItem(todayKey, payload);
+            pushTriviaWidget({ title, body, sub });
+        }
+    }, [
+        loading,
+        questions.length,
+        attemptedToday,
+        savedScore,
+        started,
+        currentIndex,
+        today,
+    ]);
 
     // ── Timer + auto-submit ─────────────────────────────────
     useEffect(() => {

@@ -38,6 +38,10 @@ import {
   deleteNotification as apiDeleteNotification,
   type NotificationRow,
 } from "@/lib/notifications/api";
+import {
+  ensureNativePermission,
+  showNativeNotification,
+} from "@/lib/notifications/nativePush";
 
 const CACHE_PREFIX = "notifs_page_";
 const CACHE_TS_PREFIX = "notifs_page_ts_";
@@ -250,6 +254,15 @@ export function Notifications() {
     try {
       const rows = await fetchNotificationsPage(userId);
       if (!mounted.current || seq !== fetchSeq.current) return;
+
+      // ── Native push: fire for rows that are NEW + UNREAD ──
+      const prevIds = new Set(notifications.map((n) => n.id));
+      const fresh = rows.filter((r) => !r.is_read && !prevIds.has(r.id));
+      for (const r of fresh) {
+        showNativeNotification(r);
+      }
+      // ──────────────────────────────────────────────────────
+
       setNotifications(rows);
       cacheWrite(rows);
       setFetchState("ready");
@@ -259,7 +272,7 @@ export function Notifications() {
     } finally {
       if (mounted.current && seq === fetchSeq.current) setLoading(false);
     }
-  }, [userId, cacheWrite]);
+  }, [userId, cacheWrite, notifications]);
 
   // ── Initial load ────────────────────────────────────────
   useEffect(() => {
@@ -268,6 +281,9 @@ export function Notifications() {
       setFetchState("ready");
       return;
     }
+    // Ask Android 13+ for notification permission (no-op on web)
+    ensureNativePermission();
+
     const cached = cacheRead();
     if (cached.length > 0) {
       setNotifications(cached);

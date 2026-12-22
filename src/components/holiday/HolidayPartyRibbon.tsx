@@ -2,7 +2,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Lottie } from "lottie-react";
 import MerryChristmasSplash from "@/components/holiday/MerryChristmasSplash";
+import robotHello from "@/assets/lottie/Robot_says_hello.json";
 
 /**
  * ─────────────────────────────────────────────────────────────
@@ -21,8 +23,10 @@ import MerryChristmasSplash from "@/components/holiday/MerryChristmasSplash";
  *   └───────────────────────────────────────────────────────────┘
  *
  *   ┌─ MINOR days (Dec 1–23, Dec 26–31, Jan 1–7) ─────────────┐
- *   │  • Small floating pill at the top                         │
- *   │  • Text + emoji only — NO Lottie                          │
+ *   │  • Centered modal card (smaller than major)               │
+ *   │  • Robot_says_hello Lottie in a rounded-square stage      │
+ *   │  • Animated gradient message pill                         │
+ *   │  • Confetti on Jan 1                                      │
  *   │  • Auto-hides after 8s, ✕ to dismiss early                │
  *   └───────────────────────────────────────────────────────────┘
  *
@@ -102,7 +106,7 @@ type DayConfig = {
     bg: string;
     confetti: boolean;
     /** true → full-screen Lottie splash (Dec 24 & 25) */
-    /** false → small floating pill only (all other days) */
+    /** false → centered modal card with Robot_says_hello */
     major: boolean;
 };
 
@@ -499,67 +503,144 @@ export function HolidayPartyRibbon({
         );
     }
 
-    // ── MODE 2: MINOR DAY — small floating pill at the top ──
+    // ── MODE 2: MINOR DAY — centered modal card with Robot_says_hello ──
     return (
         <div
-            className={`fixed top-0 left-0 right-0 z-[9998]
-                  flex justify-center px-4 pointer-events-none
-                  holiday-pill-wrap ${hiding ? "holiday-pill-out" : ""}`}
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Holiday greeting: ${day.message}`}
+            className={`fixed inset-0 z-[9998] flex items-center justify-center
+                px-4 pointer-events-none select-none
+                holiday-modal ${hiding ? "holiday-modal-out" : ""}`}
             style={hidden ? { display: "none" } : undefined}
         >
+            {/* Soft backdrop — lighter than major, no blur so page stays readable */}
             <div
-                className={`pointer-events-auto mt-2 rounded-full px-3.5 py-1.5
-                    flex items-center gap-2 shadow-lg
-                    holiday-pill ${day.bg}`}
-                style={{ backgroundSize: "300% 100%" }}
-                role="status"
-                aria-label={`Holiday greeting: ${day.message}`}
+                aria-hidden
+                className="absolute inset-0"
+                style={{
+                    background:
+                        "radial-gradient(80% 60% at 50% 45%, rgba(0,0,0,0.18) 0%, rgba(0,0,0,0.42) 100%)",
+                }}
+            />
+
+            {/* Modal card — rounded square stage + message pill */}
+            <div
+                className="holiday-card-in relative pointer-events-auto
+                    flex flex-col items-center gap-4
+                    w-[min(340px,88vw)]
+                    rounded-3xl
+                    bg-white/95 dark:bg-slate-900/95
+                    shadow-[0_30px_80px_-20px_rgba(0,0,0,0.55)]
+                    ring-1 ring-black/5
+                    px-5 pt-5 pb-6"
             >
-                <span className="text-[11px] sm:text-xs font-semibold tracking-wide text-white">
-                    <span className="mr-1">{day.emoji}</span>
-                    {day.message}
-                </span>
+                {/* ✕ Close — anchored to the card, not the viewport */}
                 <button
                     onClick={handleDismiss}
                     disabled={hiding}
-                    aria-label="Dismiss holiday greeting"
-                    className="ml-0.5 rounded-full bg-white/20 hover:bg-white/30
-                     px-1.5 py-0.5 text-[10px] leading-none text-white
-                     transition-colors disabled:opacity-50"
+                    aria-label="Close holiday greeting"
+                    title="Close"
+                    className="absolute -top-3 -right-3 z-20
+                     h-9 w-9 rounded-full
+                     flex items-center justify-center
+                     bg-slate-900/90 hover:bg-slate-900 active:bg-black
+                     text-white/90 hover:text-white
+                     shadow-lg
+                     active:scale-95 transition-all
+                     disabled:opacity-50 disabled:pointer-events-none"
                     style={{
                         WebkitTapHighlightColor: "transparent",
                         touchAction: "manipulation",
                     }}
                 >
-                    ✕
+                    <svg
+                        viewBox="0 0 24 24"
+                        className="w-4 h-4"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.4"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                    >
+                        <path d="M6 6l12 12M18 6L6 18" />
+                    </svg>
                 </button>
+
+                {/* Rounded-square Lottie stage */}
+                <div className="holiday-lottie-in w-full flex items-center justify-center">
+                    <div
+                        className="rounded-2xl overflow-hidden
+                            w-[220px] h-[220px] sm:w-[240px] sm:h-[240px]
+                            flex items-center justify-center
+                            bg-gradient-to-br from-slate-50 to-slate-100
+                            dark:from-slate-800 dark:to-slate-900"
+                    >
+                        <Lottie
+                            src={robotHello}
+                            loop
+                            autoplay
+                            rendererSettings={{ preserveAspectRatio: "xMidYMid meet" }}
+                            style={{ width: "100%", height: "100%" }}
+                        />
+                    </div>
+                </div>
+
+                {/* Message pill */}
+                <div className="holiday-msg-in text-center w-full">
+                    <div
+                        className={`holiday-msg-pill inline-flex items-center justify-center gap-2
+                        px-4 py-2 rounded-full
+                        text-white text-[13px] sm:text-[14px]
+                        font-semibold tracking-wide
+                        shadow-[0_10px_30px_-10px_rgba(0,0,0,0.5)]
+                        max-w-full
+                        ${day.bg}`}
+                        style={{ backgroundSize: "300% 100%" }}
+                    >
+                        <span className="text-[15px] shrink-0">{day.emoji}</span>
+                        <span className="truncate">{day.message}</span>
+                    </div>
+                </div>
             </div>
 
             <style>{`
-        .holiday-pill-wrap {
-          animation: holiday-pill-in 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+        .holiday-modal { animation: holiday-modal-in 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+        .holiday-modal-out { animation: holiday-modal-out 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+        @keyframes holiday-modal-in  { from { opacity: 0; } to { opacity: 1; } }
+        @keyframes holiday-modal-out { from { opacity: 1; } to { opacity: 0; } }
+
+        .holiday-card-in { animation: holiday-card-in 560ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+        @keyframes holiday-card-in {
+          0%   { opacity: 0; transform: translateY(18px) scale(0.92); filter: blur(6px); }
+          60%  { opacity: 1; transform: translateY(0)    scale(1.02); filter: blur(0); }
+          100% { opacity: 1; transform: translateY(0)    scale(1);    filter: blur(0); }
         }
-        .holiday-pill-out {
-          animation: holiday-pill-out 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+
+        .holiday-lottie-in { animation: holiday-lottie-in 700ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+        @keyframes holiday-lottie-in {
+          0%   { opacity: 0; transform: translateY(10px) scale(0.94); }
+          60%  { opacity: 1; transform: translateY(0)    scale(1.01); }
+          100% { opacity: 1; transform: translateY(0)    scale(1);    }
         }
-        @keyframes holiday-pill-in {
-          from { opacity: 0; transform: translateY(-12px); }
-          to   { opacity: 1; transform: translateY(0); }
+
+        .holiday-msg-in { animation: holiday-msg-in 700ms 180ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+        @keyframes holiday-msg-in {
+          0%   { opacity: 0; transform: translateY(10px); }
+          100% { opacity: 1; transform: translateY(0); }
         }
-        @keyframes holiday-pill-out {
-          from { opacity: 1; transform: translateY(0); }
-          to   { opacity: 0; transform: translateY(-12px); }
-        }
-        .holiday-pill {
-          animation: holiday-flow 8s ease-in-out infinite;
-        }
+
+        .holiday-msg-pill { animation: holiday-flow 8s ease-in-out infinite; }
         @keyframes holiday-flow {
           0%   { background-position:   0% 50%; }
           50%  { background-position: 100% 50%; }
           100% { background-position:   0% 50%; }
         }
+
         @media (prefers-reduced-motion: reduce) {
-          .holiday-pill-wrap, .holiday-pill-out, .holiday-pill {
+          .holiday-modal, .holiday-modal-out,
+          .holiday-card-in, .holiday-lottie-in,
+          .holiday-msg-in, .holiday-msg-pill {
             animation: none !important;
           }
         }

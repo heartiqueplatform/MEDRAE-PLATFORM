@@ -9,7 +9,8 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <!-- 3. WORKBENCH — EXACT ALARMS (shift reminders, task pings) -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
@@ -66,7 +67,11 @@
             android:launchMode="singleTask"
             android:showWhenLocked="true"
             android:turnScreenOn="true" />
-
+        <!-- ── Pinned ongoing notification service ── -->
+        <service
+            android:name=".OngoingService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
         <!-- Disable the LocalNotifications restore receiver.
              Workbench reschedules alarms on every app open via
              resyncAll(), so we don't need the plugin's own
@@ -88,5 +93,30 @@
             android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
         </provider>
+                <!-- ── Countdown Widget ── -->
+        <receiver
+            android:name=".CountdownWidget"
+            android:exported="true"
+            android:label="Exam Countdown">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_countdown_info" />
+        </receiver>
+
+        <!-- ── Trivia Widget ── -->
+        <receiver
+            android:name=".TriviaWidget"
+            android:exported="true"
+            android:label="Daily Trivia">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_trivia_info" />
+        </receiver>
     </application>
 </manifest>

@@ -5,8 +5,7 @@ import { supabase } from "@/lib/supabaseClient";
 import { Plus, X, RefreshCw, Calendar, BookOpen, ChevronLeft, Loader2 } from "lucide-react";
 import { v4 as uuidv4 } from "uuid";
 import { AnimatePresence, motion } from "framer-motion";
-import { CenteredModal } from "@/components/ui/CenteredModal";
-
+import { pushCountdownWidget, startOngoingNotification } from "@/lib/widgetBridge";
 /* ------------------------------------------------------------------ */
 /*  Types                                                             */
 /* ------------------------------------------------------------------ */
@@ -97,21 +96,14 @@ const setHiddenExams = (hidden: string[]) => {
 
 /* ------------------------------------------------------------------ */
 /*  Exam start time parser                                            */
-/*                                                                    */
-/*  We look at the first paper string and try to pull out a start     */
-/*  time like "9am", "9:30 am", "14:00", "2pm". That becomes the     */
-/*  countdown target on the exam day. If we can't parse anything,     */
-/*  fall back to 00:00 (start of exam day).                           */
 /* ------------------------------------------------------------------ */
 
 const parseExamStartTime = (exam: CountdownPlan): Date => {
-    // Default: start of exam day, local time
     const base = new Date(exam.exam_date + "T00:00:00");
 
     const paperText = (exam.papers && exam.papers[0]) || "";
     if (!paperText) return base;
 
-    // Match patterns like "9am", "9:30am", "9 am", "14:00", "2pm", "2:15 pm"
     const match = paperText.match(/(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i);
     if (!match) return base;
 
@@ -122,7 +114,6 @@ const parseExamStartTime = (exam: CountdownPlan): Date => {
     if (meridiem === "pm" && hour < 12) hour += 12;
     if (meridiem === "am" && hour === 12) hour = 0;
 
-    // Sanity guard
     if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return base;
 
     const target = new Date(base);
@@ -149,7 +140,7 @@ const calculateCountdown = (exam: CountdownPlan): Countdown => {
 
 const isExamDay = (exam: CountdownPlan): boolean => {
     const now = new Date();
-    const examDay = exam.exam_date; // "YYYY-MM-DD"
+    const examDay = exam.exam_date;
     const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
     return examDay === today;
 };
@@ -157,7 +148,6 @@ const isExamDay = (exam: CountdownPlan): boolean => {
 const isPast = (exam: CountdownPlan): boolean => {
     const now = new Date();
     const target = parseExamStartTime(exam);
-    // Give a full day of grace after exam start
     return now.getTime() > target.getTime() + 86400000;
 };
 
@@ -275,6 +265,7 @@ export default function CountdownCards() {
     const timerInterval = useRef<NodeJS.Timeout>();
     const isSyncingRef = useRef(false);
     const syncAttempted = useRef(false);
+    const lastWidgetPush = useRef(0);
 
     /* ---- Background sync ---- */
     const syncCustomExams = useCallback(async (force = false) => {
@@ -538,6 +529,26 @@ export default function CountdownCards() {
             if (isOverlayOpen && selectedExam) {
                 const c = updated[selectedExam.id];
                 if (c) setSelectedCountdown(c);
+            }
+
+            // ── Push to home-screen widget + pinned notification (max once every 30s) ──
+            const now = Date.now();
+            if (now - lastWidgetPush.current > 30_000 && upcomingId) {
+                lastWidgetPush.current = now;
+                const exam = allExams.find((e) => e.id === upcomingId);
+                const c = updated[upcomingId];
+                if (exam && c) {
+                    const bodyText = `${c.days}d ${String(c.hours).padStart(2, "0")}h ${String(c.minutes).padStart(2, "0")}m`;
+                    pushCountdownWidget({
+                        title: exam.exam_name,
+                        body: bodyText,
+                        sub: exam.exam_type || "",
+                    });
+                    startOngoingNotification({
+                        title: exam.exam_name,
+                        body: bodyText,
+                    });
+                }
             }
         };
 
